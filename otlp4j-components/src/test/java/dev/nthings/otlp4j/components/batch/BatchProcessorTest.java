@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.components.batch;
 
-import static dev.nthings.otlp4j.components.support.BatchSupport.baseContext;
 import static dev.nthings.otlp4j.components.support.BatchSupport.batch;
 import static dev.nthings.otlp4j.components.support.BatchSupport.traces;
 import static dev.nthings.otlp4j.components.support.BatchSupport.tracesBatch;
@@ -76,14 +75,14 @@ class BatchProcessorTest {
     private static Processor<TracesData> start(
             BatchProcessorConfig config, RecordingConsumer<TracesData> next) {
         var processor = tracesBatch("batch", config, next);
-        processor.start(baseContext()).toCompletableFuture().join();
+        processor.start().toCompletableFuture().join();
         return processor;
     }
 
     private static Processor<TracesData> start(
             BatchProcessorConfig config, RecordingConsumer<TracesData> next, RecordingGatewayMetrics metrics) {
         var processor = batch("batch", config, SignalDescriptor.TRACES, next, metrics);
-        processor.start(baseContext()).toCompletableFuture().join();
+        processor.start().toCompletableFuture().join();
         return processor;
     }
 
@@ -106,7 +105,7 @@ class BatchProcessorTest {
     void mergesProfilesFromSeparateSubmissionsThenSplitsThemToTheItemCap() {
         var next = new RecordingConsumer<ProfilesData>();
         var processor = batch("batch", config(2, 2, 0, NO_TIMER, List.of()), SignalDescriptor.PROFILES, next);
-        processor.start(baseContext()).toCompletableFuture().join();
+        processor.start().toCompletableFuture().join();
         var first = Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock");
         var second = Fixtures.profile("1112131415161718191a1b1c1d1e1f20", "chargeCard");
         var third = Fixtures.profile("2122232425262728292a2b2c2d2e2f30", "shipOrder");

@@ -19,42 +19,41 @@ import java.util.function.ToLongFunction;
 /// The value set is closed: four `public static final` constants and a private constructor, so a
 /// descriptor behaves like a generic enum.
 ///
-/// A descriptor owns the signal name, the domain batch type, the wire ordinal (traces `0`, metrics
-/// `1`, logs `2`, profiles `3`), and the batch-level operations `merge`, `split`, `itemCount`,
-/// `empty`, `routingMetadata`, and `filterResources`. Merge, split, and item counting are implemented
+/// A descriptor owns the signal name, the domain batch type, and the batch-level operations `merge`,
+/// `split`, `itemCount`, `empty`, `routingMetadata`, and `filterResources`. Merge, split, and item counting are implemented
 /// here directly over the immutable model records, so the batch policy is core behaviour rather than
 /// model behaviour.
 ///
 /// @param <T> the domain batch type this signal identifies
 public final class SignalDescriptor<T> {
 
-    /// Traces, carrying `TracesData`, wire ordinal `0`.
+    /// Traces, carrying `TracesData`.
     public static final SignalDescriptor<TracesData> TRACES = new SignalDescriptor<>(
             "traces", TracesData.class, SignalDescriptor::mergeTraces, SignalDescriptor::splitTraces,
             TracesData::spanCount,
             resourceAttributes(TracesData::resourceSpans, TracesData.ResourceSpans::resource),
-            TracesData::filterResources, () -> new TracesData(List.of()), 0);
+            TracesData::filterResources, () -> new TracesData(List.of()));
 
-    /// Metrics, carrying `MetricsData`, wire ordinal `1`.
+    /// Metrics, carrying `MetricsData`.
     public static final SignalDescriptor<MetricsData> METRICS = new SignalDescriptor<>(
             "metrics", MetricsData.class, SignalDescriptor::mergeMetrics, SignalDescriptor::splitMetrics,
             MetricsData::dataPointCount,
             resourceAttributes(MetricsData::resourceMetrics, MetricsData.ResourceMetrics::resource),
-            MetricsData::filterResources, () -> new MetricsData(List.of()), 1);
+            MetricsData::filterResources, () -> new MetricsData(List.of()));
 
-    /// Logs, carrying `LogsData`, wire ordinal `2`.
+    /// Logs, carrying `LogsData`.
     public static final SignalDescriptor<LogsData> LOGS = new SignalDescriptor<>(
             "logs", LogsData.class, SignalDescriptor::mergeLogs, SignalDescriptor::splitLogs,
             LogsData::logRecordCount,
             resourceAttributes(LogsData::resourceLogs, LogsData.ResourceLogs::resource),
-            LogsData::filterResources, () -> new LogsData(List.of()), 2);
+            LogsData::filterResources, () -> new LogsData(List.of()));
 
-    /// Profiles, carrying `ProfilesData`, wire ordinal `3`.
+    /// Profiles, carrying `ProfilesData`.
     public static final SignalDescriptor<ProfilesData> PROFILES = new SignalDescriptor<>(
             "profiles", ProfilesData.class, SignalDescriptor::mergeProfiles, SignalDescriptor::splitProfiles,
             ProfilesData::profileCount,
             resourceAttributes(ProfilesData::resourceProfiles, ProfilesData.ResourceProfiles::resource),
-            ProfilesData::filterResources, () -> new ProfilesData(List.of()), 3);
+            ProfilesData::filterResources, () -> new ProfilesData(List.of()));
 
     private static final List<SignalDescriptor<?>> VALUES = List.of(TRACES, METRICS, LOGS, PROFILES);
 
@@ -66,13 +65,12 @@ public final class SignalDescriptor<T> {
     private final Function<T, List<Attributes>> resourceAttributes;
     private final BiFunction<T, Predicate<? super Resource>, T> resourceFilter;
     private final Supplier<T> empty;
-    private final int wireOrdinal;
 
     private SignalDescriptor(String signalName, Class<T> batchType, Merger<T> merger,
                              Splitter<T> splitter, ToLongFunction<T> itemCounter,
                              Function<T, List<Attributes>> resourceAttributes,
                              BiFunction<T, Predicate<? super Resource>, T> resourceFilter,
-                             Supplier<T> empty, int wireOrdinal) {
+                             Supplier<T> empty) {
         this.signalName = signalName;
         this.batchType = batchType;
         this.merger = merger;
@@ -81,7 +79,6 @@ public final class SignalDescriptor<T> {
         this.resourceAttributes = resourceAttributes;
         this.resourceFilter = resourceFilter;
         this.empty = empty;
-        this.wireOrdinal = wireOrdinal;
     }
 
     /// The lowercase signal name (`traces`/`metrics`/`logs`/`profiles`), for logs and diagnostics.
@@ -96,13 +93,6 @@ public final class SignalDescriptor<T> {
     /// @return the batch class
     public Class<T> batchType() {
         return batchType;
-    }
-
-    /// The signal's position in wire order: traces `0`, metrics `1`, logs `2`, profiles `3`.
-    ///
-    /// @return the wire ordinal
-    public int wireOrdinal() {
-        return wireOrdinal;
     }
 
     /// Merges a snapshot of batches into one downstream batch, keeping each batch's resource groups in

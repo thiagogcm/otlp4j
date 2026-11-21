@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.service;
 
 import dev.nthings.otlp4j.core.component.Component;
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.FlushContext;
@@ -12,9 +11,7 @@ import dev.nthings.otlp4j.core.consumer.TelemetryInput;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.service.config.ServiceOptions;
 import dev.nthings.otlp4j.service.internal.ApplicationInput;
-import dev.nthings.otlp4j.service.internal.graph.ServiceGraph;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -34,15 +31,15 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
-/// Owns one validated component graph. Start runs downstream first; shutdown runs upstream first.
+/// Owns the components of one validated gateway. Start runs downstream first; shutdown runs upstream
+/// first.
 /// Every lifecycle operation has one total monotonic budget, including synchronous component code.
 /// A runtime starts once and shutdown is idempotent. Failures are observable from flush and close.
 /// If component code outlives its deadline, cleanup continues best-effort after that code yields;
 /// the caller still observes the timeout. Lifecycle invocations never overlap on that component.
 public final class GatewayRuntime implements AutoCloseable {
     private enum State { NEW, STARTING, RUNNING, CLOSED }
-    private final ServiceGraph graph;
-    private final ComponentContext base;
+    private final List<PipelineSpec> pipelines;
     private final ServiceOptions options;
     private final List<ComponentRef> dataPathStartOrder;
     private final Map<ComponentKey, Component> byKey;
@@ -55,12 +52,11 @@ public final class GatewayRuntime implements AutoCloseable {
     // At most one outstanding flush per component. A caller timeout never discards its report.
     private final Map<Component, CompletableFuture<FlushReport>> pendingFlushes = new IdentityHashMap<>();
 
-    GatewayRuntime(ServiceGraph graph, ComponentContext base, ServiceOptions options,
-                   List<ComponentRef> dataPathStartOrder) {
-        this.graph = graph;
-        this.base = base;
+    /// @param dataPathStartOrder the components in creation order, each after everything downstream of it
+    GatewayRuntime(List<PipelineSpec> pipelines, ServiceOptions options, List<ComponentRef> dataPathStartOrder) {
+        this.pipelines = pipelines;
         this.options = options;
-        // An actual shared component owns its lifecycle once, even when several nodes reference it.
+        // A component a factory shares between registrations owns its lifecycle once.
         var seen = new IdentityHashMap<Component, Boolean>();
         var unique = new ArrayList<ComponentRef>();
         var keyed = new LinkedHashMap<ComponentKey, Component>();
@@ -86,7 +82,7 @@ public final class GatewayRuntime implements AutoCloseable {
             try {
                 for (var ref : dataPathStartOrder) {
                     if (closing) { throw new IllegalStateException("shutdown requested during start"); }
-                    await(ref, () -> ref.component().start(base), budget, "start");
+                    await(ref, ref.component()::start, budget, "start");
                 }
                 if (closing) { throw new IllegalStateException("shutdown requested during start"); }
                 state = State.RUNNING;
@@ -269,8 +265,7 @@ public final class GatewayRuntime implements AutoCloseable {
                 : OptionalInt.empty();
     }
 
-
-    public String describe() { return graph.describe(); }
+    public String describe() { return PipelineSpec.toDot(pipelines); }
 
     @Override
     public void close() {

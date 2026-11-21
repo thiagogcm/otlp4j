@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.components.memory;
 
 import dev.nthings.otlp4j.components.internal.MemoryLimiter;
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Processor;
@@ -108,7 +107,7 @@ public final class MemoryLimiterProcessor<T> implements Processor<T> {
     }
 
     @Override
-    public CompletionStage<Void> start(ComponentContext context) {
+    public CompletionStage<Void> start() {
         var exec = Executors.newSingleThreadScheduledExecutor(runnable -> {
             var thread = new Thread(runnable, "memory-limiter-" + provenance.componentId());
             thread.setDaemon(true);

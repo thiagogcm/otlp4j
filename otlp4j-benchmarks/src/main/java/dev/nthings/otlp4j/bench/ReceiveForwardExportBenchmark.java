@@ -19,14 +19,12 @@ import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayRuntime;
-import dev.nthings.otlp4j.service.config.PipelineConfig;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpExporterFactory;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -94,7 +92,7 @@ public class ReceiveForwardExportBenchmark {
         var gatewayPort = boundPort(gateway);
 
         client = buildClient(protocol, gatewayPort);
-        client.start(base).toCompletableFuture().join();
+        client.start().toCompletableFuture().join();
     }
 
     /// Exports one batch end-to-end and blocks until the backend acknowledges.
@@ -124,19 +122,20 @@ public class ReceiveForwardExportBenchmark {
 
     private static GatewayRuntime buildBackend(String protocol) {
         var gw = Gateway.builder();
-        gw.receiver(RECV, receiverFactory(protocol), ephemeralReceiver(protocol));
+        var in = gw.receiver(RECV, receiverFactory(protocol), ephemeralReceiver(protocol));
         // The backend's terminal exporter accepts every batch immediately, standing in for a backend
         // store while keeping the forwarding path fully exercised.
-        gw.exporter(SINK, ExporterFactory.of("accept", (ctx, data, provenance) -> DeliveryResult.acceptedStage(provenance)));
-        gw.pipeline(PipelineId.of(TRACES), new PipelineConfig(List.of(RECV), List.of(), List.of(SINK)));
+        var out = gw.exporter(
+                SINK, ExporterFactory.of("accept", (ctx, data, provenance) -> DeliveryResult.acceptedStage(provenance)));
+        gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
         return gw.build();
     }
 
     private static GatewayRuntime buildGateway(String protocol, int backendPort) {
         var gw = Gateway.builder();
-        gw.receiver(RECV, receiverFactory(protocol), ephemeralReceiver(protocol));
-        gw.exporter(SINK, exporterFactory(protocol), OtlpExporterConfig.defaults(backendPort));
-        gw.pipeline(PipelineId.of(TRACES), new PipelineConfig(List.of(RECV), List.of(), List.of(SINK)));
+        var in = gw.receiver(RECV, receiverFactory(protocol), ephemeralReceiver(protocol));
+        var out = gw.exporter(SINK, exporterFactory(protocol), OtlpExporterConfig.defaults(backendPort));
+        gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
         return gw.build();
     }
 

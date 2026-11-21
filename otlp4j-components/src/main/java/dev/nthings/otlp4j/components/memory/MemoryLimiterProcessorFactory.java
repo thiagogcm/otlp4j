@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.components.memory;
 
 import dev.nthings.otlp4j.components.internal.MemoryLimiter;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Processor;
 import dev.nthings.otlp4j.core.component.ProcessorFactory;
@@ -19,11 +18,6 @@ public final class MemoryLimiterProcessorFactory implements ProcessorFactory<Mem
 
     /// Creates a memory limiter processor factory.
     public MemoryLimiterProcessorFactory() {
-    }
-
-    @Override
-    public ComponentKind kind() {
-        return ComponentKind.PROCESSOR;
     }
 
     @Override

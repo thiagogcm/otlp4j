@@ -1,23 +1,9 @@
 package dev.nthings.otlp4j.service.validation;
 
-/// The classified reasons a gateway configuration is rejected before startup. These carry over and
-/// sharpen the fluent pipeline's advisory validation kinds into a declarative set the graph checks
-/// before any component is constructed. The opaque-terminal and double-attach kinds the fluent path
-/// needed disappear, because a declarative graph cannot hide a resource behind a lambda or attach one
-/// twice.
+/// The classified reasons a gateway is rejected before any component is constructed. A pipeline is
+/// wired from typed handles, so it cannot name an unregistered component or use one in the wrong
+/// position; these codes cover what the handle types cannot express.
 public enum DiagnosticCode {
-
-    /// A pipeline names a receiver id that no registered receiver (or connector) matches.
-    UNKNOWN_RECEIVER_REF,
-
-    /// A pipeline names a processor id that no registered processor matches.
-    UNKNOWN_PROCESSOR_REF,
-
-    /// A pipeline names an exporter id that no registered exporter (or connector) matches.
-    UNKNOWN_EXPORTER_REF,
-
-    /// A pipeline routes a connector id that no registered connector matches.
-    UNKNOWN_CONNECTOR_REF,
 
     /// A pipeline has no receivers, no processors, and no exporters.
     EMPTY_PIPELINE,
@@ -50,16 +36,16 @@ public enum DiagnosticCode {
 
     /// A connector's exporting pipelines span more than one distinct input signal, or its receiving
     /// pipelines span more than one distinct output signal, so it would bridge more than one distinct
-    /// signal pair. The graph represents a connector as a single node carrying one signal pair, so
-    /// it cannot faithfully attribute the several input or output signals to one shared instance.
+    /// signal pair. One connector instance bridges one signal pair, so it cannot attribute several
+    /// input or output signals to one shared instance.
     CONNECTOR_MULTIPLE_DISTINCT_PAIRS,
 
     /// The same processor id appears more than once in one pipeline's processor list.
     DUPLICATE_PROCESSOR_IN_PIPELINE,
 
-    /// A connector edge would close a cycle in the pipeline graph.
+    /// A connector routes a pipeline into a pipeline that already feeds it.
     CYCLE_DETECTED,
 
-    /// A component is configured but is not on any path from a receiver to an exporter.
+    /// A component is registered but no pipeline references it.
     ORPHANED_COMPONENT
 }

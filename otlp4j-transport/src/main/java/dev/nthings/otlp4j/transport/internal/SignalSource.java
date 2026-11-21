@@ -22,9 +22,9 @@ import org.jspecify.annotations.Nullable;
 /// forwarded verbatim to the attached consumer, whose [DeliveryResult] flows back to the transport
 /// unchanged. When no consumer is attached, dispatch answers a retryable [DeliveryReason#NO_CONSUMER]
 /// rejection attributed to the receiver, which the transport renders as gRPC `UNAVAILABLE` / HTTP
-/// `503`. A directly attached consumer's throw or failed stage becomes a rejection through
-/// `DeliveryResult.fromFailure`, as it does at a graph boundary, so the transport classifies every
-/// failure in one place: retryable (`UNAVAILABLE` / `503`) unless the payload was undecodable.
+/// `503`. The attached consumer passes through [SignalConsumer#guarded], as a gateway's own edges do,
+/// so its throw or failed stage reaches the transport as a rejection: retryable (`UNAVAILABLE` /
+/// `503`) unless the payload was undecodable.
 ///
 /// @param <T> the domain batch type this signal identifies
 public final class SignalSource<T> {
@@ -52,8 +52,7 @@ public final class SignalSource<T> {
     ///
     /// @param consumer the graph consumer routed for this signal
     public void attach(SignalConsumer<T> consumer) {
-        Objects.requireNonNull(consumer, "consumer");
-        if (!attached.compareAndSet(null, consumer)) {
+        if (!attached.compareAndSet(null, SignalConsumer.guarded(consumer, provenance))) {
             throw new IllegalStateException(
                     "source for " + signal.batchType().getSimpleName() + " already has a consumer");
         }
@@ -66,21 +65,8 @@ public final class SignalSource<T> {
     /// @return a stage completing with the delivery result
     public CompletionStage<DeliveryResult> dispatch(ConsumeContext context, Payload<T> payload) {
         var consumer = attached.get();
-        if (consumer == null) {
-            return CompletableFuture.completedFuture(noConsumerResult);
-        }
-        try {
-            var stage = consumer.consume(context, payload);
-            if (stage == null) {
-                // A null stage is a defect in the consumer, not a transient fault: retrying repeats it.
-                return CompletableFuture.completedFuture(DeliveryResult.permanent(
-                        "consumer returned a null completion stage", provenance));
-            }
-            return stage.exceptionally(
-                    failure -> DeliveryResult.fromFailure("consume failed", failure, provenance));
-        } catch (RuntimeException failure) {
-            return CompletableFuture.completedFuture(
-                    DeliveryResult.fromFailure("consume threw", failure, provenance));
-        }
+        return consumer == null
+                ? CompletableFuture.completedFuture(noConsumerResult)
+                : consumer.consume(context, payload);
     }
 }

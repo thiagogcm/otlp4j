@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.service;
 
 import dev.nthings.otlp4j.core.component.ComponentConfig;
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Connector;
@@ -131,7 +130,7 @@ final class Fakes {
         }
 
         @Override
-        public CompletionStage<Void> start(ComponentContext context) {
+        public CompletionStage<Void> start() {
             return startStage(log, id, config);
         }
 
@@ -160,11 +159,6 @@ final class Fakes {
             this.type = type;
             this.log = log;
             this.supported = supported;
-        }
-
-        @Override
-        public ComponentKind kind() {
-            return ComponentKind.RECEIVER;
         }
 
         @Override
@@ -210,7 +204,7 @@ final class Fakes {
         }
 
         @Override
-        public CompletionStage<Void> start(ComponentContext context) {
+        public CompletionStage<Void> start() {
             return startStage(log, id, config);
         }
 
@@ -234,11 +228,6 @@ final class Fakes {
             this.type = type;
             this.log = log;
             this.supported = supported;
-        }
-
-        @Override
-        public ComponentKind kind() {
-            return ComponentKind.PROCESSOR;
         }
 
         @Override
@@ -292,7 +281,7 @@ final class Fakes {
         }
 
         @Override
-        public CompletionStage<Void> start(ComponentContext context) {
+        public CompletionStage<Void> start() {
             return startStage(log, id, config);
         }
 
@@ -321,11 +310,6 @@ final class Fakes {
         }
 
         @Override
-        public ComponentKind kind() {
-            return ComponentKind.EXPORTER;
-        }
-
-        @Override
         public Config defaultConfig() {
             return Config.ok();
         }
@@ -350,7 +334,7 @@ final class Fakes {
 
     // ---- connector -------------------------------------------------------------------------------
 
-    static final class ConnectorImpl<I> implements Connector, SignalConsumer<I> {
+    static final class ConnectorImpl<I> implements Connector<I> {
         private final ComponentId id;
         private final Log log;
         private final Config config;
@@ -370,7 +354,7 @@ final class Fakes {
         }
 
         @Override
-        public CompletionStage<Void> start(ComponentContext context) {
+        public CompletionStage<Void> start() {
             return startStage(log, id, config);
         }
 
@@ -397,11 +381,6 @@ final class Fakes {
         }
 
         @Override
-        public ComponentKind kind() {
-            return ComponentKind.CONNECTOR;
-        }
-
-        @Override
         public Config defaultConfig() {
             return Config.ok();
         }
@@ -417,7 +396,8 @@ final class Fakes {
         }
 
         @Override
-        public Connector create(CreateContext ctx, Config config, SignalPair<?, ?> pair, SignalConsumer<?> next) {
+        public <I, O> Connector<I> create(
+                CreateContext ctx, Config config, SignalPair<I, O> pair, SignalConsumer<O> next) {
             log.record("create:" + ctx.id());
             return new ConnectorImpl<>(ctx.id(), log, config, pair);
         }

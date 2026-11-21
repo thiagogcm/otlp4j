@@ -21,7 +21,7 @@ import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayRuntime;
-import dev.nthings.otlp4j.service.config.PipelineConfig;
+import dev.nthings.otlp4j.service.ExporterHandle;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
 import java.time.Clock;
@@ -145,14 +145,14 @@ class QueuedExporterWireTest {
         var receiverFactory = grpc ? OtlpReceiverFactory.grpc() : OtlpReceiverFactory.http();
         var exporterFactory = grpc ? OtlpExporterFactory.grpc() : OtlpExporterFactory.http();
         var gw = Gateway.builder();
-        gw.receiver(IN, receiverFactory, OtlpReceiverConfig.defaults(receiverFactory.defaultPort()).withEphemeralPort());
-        var ids = new ArrayList<ComponentId>();
+        var in = gw.receiver(
+                IN, receiverFactory, OtlpReceiverConfig.defaults(receiverFactory.defaultPort()).withEphemeralPort());
+        var outs = new ArrayList<ExporterHandle>();
         for (var i = 0; i < exporters.size(); i++) {
             var id = exporters.size() == 1 ? OUT : ComponentId.parse("out" + i);
-            gw.exporter(id, exporterFactory, exporters.get(i));
-            ids.add(id);
+            outs.add(gw.exporter(id, exporterFactory, exporters.get(i)));
         }
-        gw.pipeline(PipelineId.of(TRACES), new PipelineConfig(List.of(IN), List.of(), ids));
+        gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(outs.toArray(ExporterHandle[]::new)));
         var runtime = cleanup.runtime(gw.build(new ComponentContext(metrics, Clock.systemUTC())));
         runtime.start();
         return runtime;

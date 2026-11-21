@@ -1,38 +1,33 @@
 package dev.nthings.otlp4j.service;
 
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.service.config.PipelineConfig;
-import java.util.ArrayList;
+import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import java.util.List;
-import java.util.function.Function;
 
-/// The small typed DSL a [GatewayBuilder#pipeline(dev.nthings.otlp4j.core.pipeline.PipelineId,
-/// java.util.function.Consumer)] block receives to wire one pipeline from registration handles rather
-/// than raw ids: `p -> p.from(in).via(enrich, redact).to(out, spanCount)`. Every argument is a typed
-/// handle, so referencing an unregistered or wrong-kind component is a compile error here, where the
-/// raw [PipelineConfig] path leaves it a runtime validation diagnostic.
+/// The typed DSL a [GatewayBuilder#pipeline] block receives to wire one pipeline from registration
+/// handles: `p -> p.from(in).via(enrich, redact).to(out, spanCount)`. Every argument is a handle its
+/// builder returned, so referencing an unregistered or wrong-kind component is a compile error.
 ///
-/// The three clauses may each be called at most once and compile straight down to the ordered id lists
-/// of a [PipelineConfig].
+/// Each of the three clauses may be called at most once.
 public final class PipelineBuilder {
 
-    private List<ComponentId> receivers;
-    private List<ComponentId> processors;
-    private List<ComponentId> exporters;
+    private final GatewayBuilder owner;
+    private List<PipelineSource> sources;
+    private List<ProcessorHandle> processors;
+    private List<PipelineTarget> sinks;
 
-    private final Object owner;
+    PipelineBuilder(GatewayBuilder owner) {
+        this.owner = owner;
+    }
 
-    PipelineBuilder(Object owner) { this.owner = owner; }
-
-    /// Sets the pipeline's head from receiver and connector-as-receiver handles.
+    /// Sets the pipeline's head from receiver, input, and connector handles.
     ///
     /// @param sources the pipeline sources feeding this pipeline
     /// @return this builder
     public PipelineBuilder from(PipelineSource... sources) {
-        if (receivers != null) {
+        if (this.sources != null) {
             throw new IllegalStateException("from(...) was already set for this pipeline");
         }
-        receivers = ids(sources, PipelineSource::id);
+        this.sources = owned(sources);
         return this;
     }
 
@@ -44,48 +39,39 @@ public final class PipelineBuilder {
         if (processors != null) {
             throw new IllegalStateException("via(...) was already set for this pipeline");
         }
-        processors = ids(chain, ProcessorHandle::id);
+        processors = owned(chain);
         return this;
     }
 
-    /// Sets the pipeline's terminals from exporter and connector-as-exporter handles.
+    /// Sets the pipeline's terminals from exporter and connector handles.
     ///
     /// @param targets the pipeline targets this pipeline feeds
     /// @return this builder
     public PipelineBuilder to(PipelineTarget... targets) {
-        if (exporters != null) {
+        if (sinks != null) {
             throw new IllegalStateException("to(...) was already set for this pipeline");
         }
-        exporters = ids(targets, PipelineTarget::id);
+        sinks = owned(targets);
         return this;
     }
 
-    PipelineConfig toConfig() {
-        return new PipelineConfig(
-                receivers == null ? List.of() : receivers,
+    PipelineSpec toSpec(PipelineId id) {
+        return new PipelineSpec(
+                id,
+                sources == null ? List.of() : sources,
                 processors == null ? List.of() : processors,
-                exporters == null ? List.of() : exporters);
+                sinks == null ? List.of() : sinks);
     }
 
-    private <H> List<ComponentId> ids(H[] handles, Function<H, ComponentId> id) {
-        var result = new ArrayList<ComponentId>(handles.length);
+    private <H> List<H> owned(H[] handles) {
         for (var handle : handles) {
             if (handle == null) {
                 throw new IllegalArgumentException("pipeline handle must be non-null");
             }
-            Object handleOwner = switch (handle) {
-                case ReceiverHandle h -> h.owner();
-                case ProcessorHandle h -> h.owner();
-                case ExporterHandle h -> h.owner();
-                case ConnectorHandle h -> h.owner();
-                case InputHandle<?> h -> h.owner();
-                default -> throw new IllegalArgumentException("unknown component handle");
-            };
-            if (handleOwner != owner) {
+            if (!(handle instanceof ComponentHandle component) || component.owner() != owner) {
                 throw new IllegalArgumentException("component handle belongs to another builder");
             }
-            result.add(id.apply(handle));
         }
-        return result;
+        return List.of(handles);
     }
 }

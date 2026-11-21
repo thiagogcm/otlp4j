@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.transport.internal;
 
 import dev.nthings.otlp4j.codec.PayloadWire;
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Exporter;
@@ -52,8 +51,8 @@ public final class MemoizingExporter<T> implements Exporter<T> {
     }
 
     @Override
-    public CompletionStage<Void> start(ComponentContext context) {
-        return delegate.start(context);
+    public CompletionStage<Void> start() {
+        return delegate.start();
     }
 
     @Override

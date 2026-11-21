@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.core.component;
 
-import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.util.Objects;
@@ -24,11 +23,6 @@ final class FunctionProcessorFactory<M> implements ProcessorFactory<ComponentCon
         this.signal = signal;
         this.mapper = mapper;
         this.predicate = predicate;
-    }
-
-    @Override
-    public ComponentKind kind() {
-        return ComponentKind.PROCESSOR;
     }
 
     @Override

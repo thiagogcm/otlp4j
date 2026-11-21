@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.components.routing;
 
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Processor;
 import dev.nthings.otlp4j.core.component.ProcessorFactory;
@@ -18,11 +17,6 @@ public final class FilterProcessorFactory implements ProcessorFactory<FilterConf
 
     /// Creates a filter processor factory.
     public FilterProcessorFactory() {
-    }
-
-    @Override
-    public ComponentKind kind() {
-        return ComponentKind.PROCESSOR;
     }
 
     @Override

@@ -1,21 +1,46 @@
 package dev.nthings.otlp4j.service;
 
+import dev.nthings.otlp4j.core.component.ComponentConfig;
+import dev.nthings.otlp4j.core.component.ComponentFactory;
 import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.ComponentKind;
+import dev.nthings.otlp4j.core.component.CreateContext;
+import dev.nthings.otlp4j.core.component.Receiver;
+import dev.nthings.otlp4j.core.component.ReceiverFactory;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 
-/// A component registration owned by the builder that created it.
-public final class ReceiverHandle implements PipelineSource {
-    private final ComponentId id;
-    private final Object owner;
+/// A registered receiver, usable as a pipeline source.
+public sealed class ReceiverHandle extends ComponentHandle implements PipelineSource permits InputHandle {
 
-    ReceiverHandle(ComponentId id, Object owner) {
-        this.id = id;
-        this.owner = owner;
+    private final Bound<?> bound;
+
+    <C extends ComponentConfig> ReceiverHandle(
+            ComponentId id, GatewayBuilder owner, ReceiverFactory<C> factory, C config) {
+        super(id, owner);
+        this.bound = new Bound<>(factory, config);
     }
 
-    public ComponentId id() { return id; }
-
-    Object owner() { return owner; }
+    final Receiver create(CreateContext ctx, SignalConsumers consumers) {
+        return bound.create(ctx, consumers);
+    }
 
     @Override
-    public String toString() { return id.toString(); }
+    final ComponentKind kind() {
+        return ComponentKind.RECEIVER;
+    }
+
+    @Override
+    final ComponentFactory<?> factory() {
+        return bound.factory();
+    }
+
+    private record Bound<C extends ComponentConfig>(ReceiverFactory<C> factory, C config) {
+        Bound {
+            requireRegistration("receiver", factory, config);
+        }
+
+        Receiver create(CreateContext ctx, SignalConsumers consumers) {
+            return factory.create(ctx, config, consumers);
+        }
+    }
 }

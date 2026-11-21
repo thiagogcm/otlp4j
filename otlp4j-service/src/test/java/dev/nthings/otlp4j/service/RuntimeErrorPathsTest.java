@@ -7,11 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
-import dev.nthings.otlp4j.service.config.GatewayConfig;
-import dev.nthings.otlp4j.service.config.PipelineConfig;
-import dev.nthings.otlp4j.service.config.ServiceOptions;
 import java.time.Duration;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /// The runtime's error and edge paths: a failing shutdown rethrown after best-effort completion, a
@@ -27,10 +23,10 @@ class RuntimeErrorPathsTest {
 
     private GatewayRuntime gateway(Fakes.Config exporterConfig, ServiceOptions options) {
         var gw = Gateway.builder();
-        gw.receiver(R, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
-        gw.exporter(E, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), exporterConfig);
+        var in = gw.receiver(R, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
+        var out = gw.exporter(E, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), exporterConfig);
         gw.service(options);
-        gw.pipeline(TRACES_PIPE, new PipelineConfig(List.of(R), List.of(), List.of(E)));
+        gw.pipeline(TRACES_PIPE, p -> p.from(in).to(out));
         return gw.build();
     }
 
@@ -61,10 +57,10 @@ class RuntimeErrorPathsTest {
     void startTimeoutRollsBack() {
         // The receiver hangs on start; it starts last, so the exporter is already up and rolled back.
         var gw = Gateway.builder();
-        gw.receiver(R, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.hangingStart());
-        gw.exporter(E, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), Fakes.Config.ok());
+        var in = gw.receiver(R, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.hangingStart());
+        var out = gw.exporter(E, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), Fakes.Config.ok());
         gw.service(options(Duration.ofMillis(100)));
-        gw.pipeline(TRACES_PIPE, new PipelineConfig(List.of(R), List.of(), List.of(E)));
+        gw.pipeline(TRACES_PIPE, p -> p.from(in).to(out));
         var runtime = gw.build();
 
         var failure = catchThrowableOfType(GatewayLifecycleException.class, runtime::start);
@@ -90,17 +86,8 @@ class RuntimeErrorPathsTest {
     }
 
     @Test
-    void compileRejectsNullConfigAndContext() {
-        assertThatThrownBy(() -> Gateway.compile(null)).isInstanceOf(IllegalArgumentException.class);
-        var config = gatewayConfig();
-        assertThatThrownBy(() -> Gateway.compile(config, null)).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    private GatewayConfig gatewayConfig() {
+    void buildRejectsANullContext() {
         var gw = Gateway.builder();
-        gw.receiver(R, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
-        gw.exporter(E, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), Fakes.Config.ok());
-        gw.pipeline(TRACES_PIPE, new PipelineConfig(List.of(R), List.of(), List.of(E)));
-        return gw.toConfig();
+        assertThatThrownBy(() -> gw.build(null)).isInstanceOf(IllegalArgumentException.class);
     }
 }

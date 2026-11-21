@@ -45,7 +45,7 @@ public final class ReceiverComponentAdapter implements Receiver, NetworkBound {
     }
 
     @Override
-    public CompletionStage<Void> start(ComponentContext context) {
+    public CompletionStage<Void> start() {
         try {
             receiver.start();
             return CompletableFuture.completedFuture(null);

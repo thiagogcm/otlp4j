@@ -20,10 +20,6 @@ public final class BatchSupport {
 
     private BatchSupport() {}
 
-    public static ComponentContext baseContext() {
-        return new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC());
-    }
-
     public static Processor<TracesData> tracesBatch(
             String id, BatchProcessorConfig config, SignalConsumer<TracesData> next) {
         return batch(id, config, SignalDescriptor.TRACES, next);

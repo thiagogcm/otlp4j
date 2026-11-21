@@ -1,4 +1,4 @@
-package dev.nthings.otlp4j.service.config;
+package dev.nthings.otlp4j.service;
 
 import java.time.Duration;
 

@@ -10,7 +10,6 @@ import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.service.config.ServiceOptions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;

@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.core.delivery;
 
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.ShutdownContext;
@@ -93,8 +92,8 @@ public final class QueuedExporter<T> implements Exporter<T> {
     }
 
     @Override
-    public CompletionStage<Void> start(ComponentContext context) {
-        return delegate.start(context).thenRun(() -> {
+    public CompletionStage<Void> start() {
+        return delegate.start().thenRun(() -> {
             queue.start();
             depth = observer.depth(queue::size);
         });

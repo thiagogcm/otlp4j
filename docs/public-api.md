@@ -10,15 +10,15 @@ Public library modules use explicit JPMS exports. Reference types are non-null b
 | --- | --- | --- |
 | One in-process signal flow | `Pipeline<T>`, `Pipeline.Builder<T>` | [Pipelines](pipelines.md) |
 | Several component paths | `Gateway`, `GatewayBuilder`, `PipelineBuilder`, `GatewayRuntime` | [Gateways](gateways.md) |
-| Typed component references | `InputHandle<T>`, `ReceiverHandle`, `ProcessorHandle`, `ExporterHandle`, `ConnectorHandle` | [Gateway wiring](gateways.md#wire-named-components) |
-| Programmatic graph configuration | `GatewayConfig`, `PipelineConfig`, component entry records, `ServiceOptions` | [Validation and inspection](gateways.md#validate-and-inspect-a-graph) |
+| Typed component references | `ComponentHandle` and its kinds: `ReceiverHandle`, `InputHandle<T>`, `ProcessorHandle`, `ExporterHandle`, `ConnectorHandle` | [Gateway wiring](gateways.md#wire-named-components) |
+| Lifecycle budgets | `ServiceOptions` | [Lifecycle and deadlines](delivery.md#lifecycle-and-deadlines) |
 | Graph diagnostics | `GraphValidationException`, `Diagnostic`, `DiagnosticCode` in `service.validation` | [Gateway validation](gateways.md#validate-and-inspect-a-graph) |
 | Standalone wire ownership | `OtlpReceiver`, `OtlpExporter` | [Owned transports](transport.md#owned-transports) |
 | Graph wire components | `OtlpReceiverFactory`, `OtlpExporterFactory` | [Transport](transport.md) |
 | SDK exporter adaptation | `SdkExporters` | [SDK integration](sdk-integration.md) |
 | Telemetry values | Types in `dev.nthings.otlp4j.model` | [Domain model](model.md) |
 
-Service builders, handles, and runtimes are in `dev.nthings.otlp4j.service`; configuration records are in `.service.config`. Transport types are in `.transport`; SDK adapters are in `.opentelemetry`.
+Service builders, handles, options, and runtimes are in `dev.nthings.otlp4j.service`. Transport types are in `.transport`; SDK adapters are in `.opentelemetry`.
 
 ## Core contracts
 
@@ -29,7 +29,7 @@ All packages below have the prefix `dev.nthings.otlp4j.core`.
 | `.signal` | `SignalDescriptor<T>`, `SignalPair<I, O>`, `Payload<T>`, `RoutingMetadata`, `PayloadSizer` | Signal identity, batch views, and payload weight |
 | `.consumer` | `SignalConsumer<T>`, `SignalConsumers`, `TelemetryInput<T>` | Delivery callbacks and application input |
 | `.consumer` | `ConsumeContext`, `ClientMetadata`, `Deadline` | Request metadata, time budget, cancellation |
-| `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector` | Lifecycle and processing components |
+| `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector<I>` | Lifecycle and processing components |
 | `.component` | Component factories, `ComponentConfig`, `ComponentId`, `ComponentKind` | Construction, configuration, identity |
 | `.component` | `ComponentContext`, `CreateContext`, `FlushContext`, `ShutdownContext`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |
 | `.result` | `DeliveryResult`, `Disposition`, `DeliveryReason`, `Provenance`, `FlushReport` | Delivery and drain outcomes |
@@ -51,7 +51,7 @@ Choose the factory contract for the component's position:
 | `ExporterFactory<C>`  | Terminal consumer for one signal               |
 | `ConnectorFactory<C>` | Bridge for a declared input/output signal pair |
 
-A factory supplies its type, kind, default configuration, and creation method. Use an immutable record implementing `ComponentConfig`, or `ComponentConfig.NONE` when no configuration is needed. A factory can implement `SignalSupport` to restrict accepted signals; otherwise generic receiver, processor, and exporter factories are treated as signal-capable. Connectors declare `supportedPairs()`.
+A factory supplies its type, default configuration, and creation method; the factory interface it implements states the kind. Use an immutable record implementing `ComponentConfig`, or `ComponentConfig.NONE` when no configuration is needed. A factory can implement `SignalSupport` to restrict accepted signals; otherwise generic receiver, processor, and exporter factories are treated as signal-capable. Connectors declare `supportedPairs()`.
 
 The core includes helpers for small components:
 
@@ -60,6 +60,8 @@ The core includes helpers for small components:
 - `ExporterFactory.of(type, terminal)` wraps an asynchronous terminal callback.
 
 The [first pipeline](getting-started.md#run-a-first-pipeline) demonstrates a terminal callback. Use a full component implementation when you need owned resources, scheduling, buffering, or custom lifecycle.
+
+A component receives its metrics handle and clock through the `CreateContext` its factory is given, so `start()` takes no arguments. A processor, an exporter, and a connector are each a `SignalConsumer` of the signal they accept; a connector emits into the consumer it was created with.
 
 Implementations must return non-null completion stages and outcomes, release resources during shutdown, and report delayed losses when flushing buffered work. Preserve request context until ownership transfers. Use the rules in [Delivery and lifecycle](delivery.md) rather than inventing another acknowledgement contract.
 

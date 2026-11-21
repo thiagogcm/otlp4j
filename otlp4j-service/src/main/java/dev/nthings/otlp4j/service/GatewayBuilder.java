@@ -9,51 +9,44 @@ import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.component.ReceiverFactory;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.service.internal.ApplicationInput;
-import dev.nthings.otlp4j.service.config.ConnectorEntry;
-import dev.nthings.otlp4j.service.config.ExporterEntry;
-import dev.nthings.otlp4j.service.config.GatewayConfig;
-import dev.nthings.otlp4j.service.config.PipelineConfig;
-import dev.nthings.otlp4j.service.config.ProcessorEntry;
-import dev.nthings.otlp4j.service.config.ReceiverEntry;
-import dev.nthings.otlp4j.service.config.ServiceOptions;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import java.time.Clock;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/// The one fluent builder [Gateway#builder] returns. It registers components by id and collects
-/// pipelines, then compiles to a [GatewayConfig] the [GatewayCompiler] materializes; there is no
-/// second construction path (the declarative alternative builds a [GatewayConfig] directly and passes
-/// it to [Gateway#compile]).
+/// The fluent builder [Gateway#builder] returns, and the one way to describe a gateway. It registers
+/// components by id, wires pipelines from the handles those registrations return, and builds an
+/// unstarted [GatewayRuntime].
 ///
-/// Each registration returns a typed handle carrying the component's id: `receiver(...)` a
+/// Each registration returns a typed handle: `input(...)` an [InputHandle], `receiver(...)` a
 /// [ReceiverHandle], `processor(...)` a [ProcessorHandle], `exporter(...)` an [ExporterHandle], and
-/// `connector(...)` a [ConnectorHandle]. Feeding those handles to the typed
-/// [#pipeline(PipelineId, Consumer)] block wires a pipeline with the component kinds checked at compile
-/// time, so a receiver used as an exporter, or an unregistered id, is a compile error rather than one
-/// of the runtime `UNKNOWN_*` diagnostics. The raw [#pipeline(PipelineId, PipelineConfig)] overload
-/// keeps the stringly-typed path for a programmatic or declarative caller, and it keeps the runtime
-/// diagnostics.
+/// `connector(...)` a [ConnectorHandle]. A pipeline block accepts only those handles, so a pipeline
+/// cannot name an unregistered component or use one in the wrong position. Ids are unique within a
+/// component kind. What the types cannot express (an unsupported signal, an unused component, a
+/// connector cycle) is reported by [#build()] as a
+/// [dev.nthings.otlp4j.service.validation.GraphValidationException] before any component is created.
+///
+/// A builder can be built more than once; each build creates its own components.
 public final class GatewayBuilder {
 
-    private final Object owner = new Object();
-
-    private final Map<ComponentId, ReceiverEntry<?>> receivers = new LinkedHashMap<>();
-    private final Map<ComponentId, ProcessorEntry<?>> processors = new LinkedHashMap<>();
-    private final Map<ComponentId, ExporterEntry<?>> exporters = new LinkedHashMap<>();
-    private final Map<ComponentId, ConnectorEntry<?>> connectors = new LinkedHashMap<>();
-    private final Map<PipelineId, PipelineConfig> pipelines = new LinkedHashMap<>();
+    private final Map<ComponentKey, ComponentHandle> components = new LinkedHashMap<>();
+    private final Map<PipelineId, PipelineSpec> pipelines = new LinkedHashMap<>();
 
     private ServiceOptions service = ServiceOptions.defaults();
 
     GatewayBuilder() {}
 
     /// Registers a typed application input without opening a network listener.
+    ///
+    /// @param id     the component id
+    /// @param signal the signal the input accepts
+    /// @param <T>    the signal's domain batch type
+    /// @return a handle to the registered input
     public <T> InputHandle<T> input(ComponentId id, SignalDescriptor<T> signal) {
-        register(receivers, id, new ReceiverEntry<>(new ApplicationInput.Factory<>(signal, owner),
-                ComponentConfig.NONE));
-        return new InputHandle<>(id, signal, owner);
+        return register(new InputHandle<>(id, this, Objects.requireNonNull(signal, "signal")));
     }
 
     /// Registers a receiver under `id`, created from `config`.
@@ -65,8 +58,7 @@ public final class GatewayBuilder {
     /// @return a handle to the registered receiver
     public <C extends ComponentConfig> ReceiverHandle receiver(
             ComponentId id, ReceiverFactory<C> factory, C config) {
-        register(receivers, id, new ReceiverEntry<>(factory, config));
-        return new ReceiverHandle(id, owner);
+        return register(new ReceiverHandle(id, this, factory, config));
     }
 
     /// Registers a receiver under `id`, created from the factory's default config.
@@ -88,8 +80,7 @@ public final class GatewayBuilder {
     /// @return a handle to the registered processor
     public <C extends ComponentConfig> ProcessorHandle processor(
             ComponentId id, ProcessorFactory<C> factory, C config) {
-        register(processors, id, new ProcessorEntry<>(factory, config));
-        return new ProcessorHandle(id, owner);
+        return register(new ProcessorHandle(id, this, factory, config));
     }
 
     /// Registers a processor under `id`, created from the factory's default config.
@@ -111,8 +102,7 @@ public final class GatewayBuilder {
     /// @return a handle to the registered exporter
     public <C extends ComponentConfig> ExporterHandle exporter(
             ComponentId id, ExporterFactory<C> factory, C config) {
-        register(exporters, id, new ExporterEntry<>(factory, config));
-        return new ExporterHandle(id, owner);
+        return register(new ExporterHandle(id, this, factory, config));
     }
 
     /// Registers an exporter under `id`, created from the factory's default config.
@@ -134,8 +124,7 @@ public final class GatewayBuilder {
     /// @return a handle to the registered connector
     public <C extends ComponentConfig> ConnectorHandle connector(
             ComponentId id, ConnectorFactory<C> factory, C config) {
-        register(connectors, id, new ConnectorEntry<>(factory, config));
-        return new ConnectorHandle(id, owner);
+        return register(new ConnectorHandle(id, this, factory, config));
     }
 
     /// Registers a connector under `id`, created from the factory's default config.
@@ -148,28 +137,18 @@ public final class GatewayBuilder {
         return connector(id, factory, factory.defaultConfig());
     }
 
-    /// Adds the pipeline `id` from a typed handle block, `p -> p.from(in).via(enrich).to(out)`. The
-    /// handles are the ones the registrations returned, so a wrong-kind or unregistered reference is a
-    /// compile error.
+    /// Adds the pipeline `id` from a typed handle block, `p -> p.from(in).via(enrich).to(out)`.
     ///
     /// @param id   the pipeline id
     /// @param spec the pipeline wiring block
     /// @return this builder
     public GatewayBuilder pipeline(PipelineId id, Consumer<PipelineBuilder> spec) {
-        var pb = new PipelineBuilder(owner);
-        spec.accept(pb);
-        register(pipelines, id, pb.toConfig());
-        return this;
-    }
-
-    /// Adds the pipeline `id` from a raw [PipelineConfig], the stringly-typed path a programmatic or
-    /// declarative caller uses; a wrong-kind or unregistered id is a runtime validation diagnostic.
-    ///
-    /// @param id   the pipeline id
-    /// @param spec the pipeline wiring
-    /// @return this builder
-    public GatewayBuilder pipeline(PipelineId id, PipelineConfig spec) {
-        register(pipelines, id, spec);
+        Objects.requireNonNull(id, "id");
+        var builder = new PipelineBuilder(this);
+        spec.accept(builder);
+        if (pipelines.putIfAbsent(id, builder.toSpec(id)) != null) {
+            throw new IllegalArgumentException("duplicate registration: " + id);
+        }
         return this;
     }
 
@@ -185,36 +164,31 @@ public final class GatewayBuilder {
         return this;
     }
 
-    /// Compiles the registered state into a [GatewayConfig], the declarative artifact a future config
-    /// loader also produces.
-    ///
-    /// @return the gateway config
-    public GatewayConfig toConfig() {
-        return new GatewayConfig(receivers, processors, exporters, connectors, pipelines, service);
-    }
-
     /// Validates and materializes the gateway with a default component context, returning an unstarted
     /// runtime.
     ///
     /// @return the unstarted runtime
     public GatewayRuntime build() {
-        return new GatewayCompiler(toConfig()).build();
+        return build(new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC()));
     }
 
     /// Validates and materializes the gateway with the given base component context, returning an
     /// unstarted runtime.
     ///
-    /// @param base the base component context
+    /// @param base the base component context every component is created with
     /// @return the unstarted runtime
     public GatewayRuntime build(ComponentContext base) {
-        return new GatewayCompiler(toConfig()).build(base);
+        if (base == null) {
+            throw new IllegalArgumentException("base component context must be non-null");
+        }
+        return new GatewayCompiler(List.copyOf(components.values()), List.copyOf(pipelines.values()))
+                .compile(service, base);
     }
 
-    private static <K, V> void register(Map<K, V> entries, K id, V value) {
-        Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(value, "value");
-        if (entries.putIfAbsent(id, value) != null) {
-            throw new IllegalArgumentException("duplicate registration: " + id);
+    private <H extends ComponentHandle> H register(H handle) {
+        if (components.putIfAbsent(new ComponentKey(handle.kind(), handle.id()), handle) != null) {
+            throw new IllegalArgumentException("duplicate registration: " + handle.id());
         }
+        return handle;
     }
 }

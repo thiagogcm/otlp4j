@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.components.batch;
 
 import dev.nthings.otlp4j.components.internal.ExactBatchSplitter;
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.FlushContext;
@@ -359,7 +358,7 @@ public final class BatchProcessor<M> implements Processor<M> {
     }
 
     @Override
-    public CompletionStage<Void> start(ComponentContext context) {
+    public CompletionStage<Void> start() {
         this.scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
             var thread = new Thread(runnable, "batch-flush-" + provenance.componentId());
             thread.setDaemon(true);

@@ -52,11 +52,6 @@ public interface ExporterFactory<C extends ComponentConfig> extends ComponentFac
         }
 
         @Override
-        public ComponentKind kind() {
-            return ComponentKind.EXPORTER;
-        }
-
-        @Override
         public ComponentConfig.None defaultConfig() {
             return ComponentConfig.NONE;
         }
@@ -90,7 +85,7 @@ public interface ExporterFactory<C extends ComponentConfig> extends ComponentFac
         }
 
         @Override
-        public CompletionStage<Void> start(ComponentContext context) {
+        public CompletionStage<Void> start() {
             return CompletableFuture.completedFuture(null);
         }
 

@@ -85,7 +85,7 @@
             <artifactId>slf4j-api</artifactId>
         </dependency>
 
-        <!-- Shared OTLP test fixtures (Fixtures, TransportFixtures, FlowSubscribers). -->
+        <!-- Shared OTLP test fixtures (Fixtures, TransportFixtures). -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-testing</artifactId>

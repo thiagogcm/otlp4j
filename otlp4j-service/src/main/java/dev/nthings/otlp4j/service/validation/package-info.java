@@ -1,4 +1,4 @@
-/// The validation diagnostics the graph builder reports before any component is constructed.
+/// The validation diagnostics a gateway build reports before any component is constructed.
 ///
 /// A [dev.nthings.otlp4j.service.validation.Diagnostic] pairs a classified
 /// [dev.nthings.otlp4j.service.validation.DiagnosticCode] with a message and the component or

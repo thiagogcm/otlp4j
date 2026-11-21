@@ -10,7 +10,7 @@ Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where th
 | --- | --- | --- |
 | `otlp4j-model` | Immutable telemetry records and common values | Construct and inspect batches |
 | `otlp4j-core` | Typed signals, payloads, contexts, results, policies, the delivery queue, and component contracts | Implement processing and extensions |
-| `otlp4j-service` | Pipeline builder, gateway compiler, graph validation, and lifecycle | Assemble and own processing runtimes |
+| `otlp4j-service` | Pipeline and gateway builders, validation, and lifecycle | Assemble and own processing runtimes |
 | `otlp4j-transport` | Armeria OTLP receivers and exporters | Exchange telemetry over gRPC or HTTP |
 | `otlp4j-components` | Built-in processors and span-count connector | Add configured processing stages |
 | `otlp4j-opentelemetry` | Official Java SDK exporter adapters | Feed local inputs from instrumentation |
@@ -45,15 +45,17 @@ flowchart TD
     Codec --> Model
 ```
 
-The model and core have no protobuf, network, service, or official SDK dependency. The service depends only on core. It represents and orders the graph with its own internal structure, and graph types do not appear in public signatures.
+The model and core have no protobuf, network, service, or official SDK dependency. The service depends only on core.
 
 Transport uses Armeria and Netty for network machinery. Virtual threads support lifecycle waits and delivery workers. These implementation dependencies are outside the public configuration and consumer contracts.
 
 ## Composition and execution
 
-`Pipeline<T>` creates a typed application input and an ordered processor chain terminating in one or more exporters. It builds a gateway graph and owns that graph's runtime.
+`Pipeline<T>` creates a typed application input and an ordered processor chain terminating in one or more exporters. It is a one-pipeline gateway and owns that gateway's runtime.
 
-`Gateway.builder()` adds named components and multiple pipelines. A receiver can feed several paths, exporters can be shared, and a connector can carry data from one signal pipeline to another. The compiled graph is acyclic. Validation happens before component construction.
+`Gateway.builder()` adds named components and multiple pipelines. A receiver can feed several paths, exporters can be shared, and a connector can carry data from one signal pipeline to another.
+
+Every pipeline is a chain from its sources, through its processors, to its sinks, and pipelines meet only at the components they share. The builder therefore compiles pipelines directly: it orders them by their connector dependencies, rejects a connector cycle, and builds each chain from its sinks back to its head, so every component is created after everything downstream of it. That creation order is the start order, and its reverse is the flush and shutdown order. Validation happens before component construction.
 
 Factory registrations create signal-specific consumers. A processor receives its downstream consumer at creation; a receiver is attached to its downstream route. Shared transports can expose several signal facets backed by one wire owner.
 
@@ -79,7 +81,7 @@ Some implementation dependencies are automatic modules, including dependencies o
 
 ## Extension and visibility boundaries
 
-New receiver, processor, exporter, and connector factories implement the core contracts. The service compiler assembles them without requiring a transport-specific implementation. Configuration belongs to the component and uses `ComponentConfig`; delivery outcomes use core result types.
+New receiver, processor, exporter, and connector factories implement the core contracts. The gateway builder assembles them without requiring a transport-specific implementation. Configuration belongs to the component and uses `ComponentConfig`; delivery outcomes use core result types.
 
 An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with redelivery, as the OTLP exporter factory does; see [Delivery](delivery.md#exporter-queues-and-redelivery). The queue reports losses to a listener its owner supplies, which keeps core free of logging and metrics dependencies.
 

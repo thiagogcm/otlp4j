@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.transport;
 
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
@@ -46,11 +45,6 @@ public final class OtlpExporterFactory implements ExporterFactory<OtlpExporterCo
     /// @return the default endpoint port
     public int defaultPort() {
         return defaultPort;
-    }
-
-    @Override
-    public ComponentKind kind() {
-        return ComponentKind.EXPORTER;
     }
 
     @Override

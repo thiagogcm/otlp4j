@@ -1,25 +1,27 @@
 package dev.nthings.otlp4j.service;
 
+import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.service.internal.ApplicationInput;
 
-/// A builder-owned application input, resolved through [GatewayRuntime#input].
+/// A registered application input: a receiver the application submits to inside the JVM. Resolve it
+/// to a typed input through [GatewayRuntime#input].
+///
 /// @param <T> the domain batch type
-public final class InputHandle<T> implements PipelineSource {
-    private final ComponentId id;
-    private final SignalDescriptor<T> signal;
-    private final Object owner;
+public final class InputHandle<T> extends ReceiverHandle {
 
-    InputHandle(ComponentId id, SignalDescriptor<T> signal, Object owner) {
-        this.id = id;
+    private final SignalDescriptor<T> signal;
+
+    InputHandle(ComponentId id, GatewayBuilder owner, SignalDescriptor<T> signal) {
+        super(id, owner, new ApplicationInput.Factory<>(signal, owner), ComponentConfig.NONE);
         this.signal = signal;
-        this.owner = owner;
     }
 
-    @Override
-    public ComponentId id() { return id; }
-
-    public SignalDescriptor<T> signal() { return signal; }
-
-    Object owner() { return owner; }
+    /// The signal this input accepts.
+    ///
+    /// @return the signal descriptor
+    public SignalDescriptor<T> signal() {
+        return signal;
+    }
 }

@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.transport;
 
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Receiver;
 import dev.nthings.otlp4j.core.component.ReceiverFactory;
@@ -45,11 +44,6 @@ public final class OtlpReceiverFactory implements ReceiverFactory<OtlpReceiverCo
     /// @return the default bind port
     public int defaultPort() {
         return defaultPort;
-    }
-
-    @Override
-    public ComponentKind kind() {
-        return ComponentKind.RECEIVER;
     }
 
     @Override

@@ -15,7 +15,6 @@ import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.SignalPair;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.TracesData;
-import dev.nthings.otlp4j.service.config.PipelineConfig;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -44,21 +43,23 @@ class RuntimeBehaviourTest {
         var exp1 = new Fakes.ExporterFactoryImpl("otlpexp", log, null, null);
         var exp2 = new Fakes.ExporterFactoryImpl("otlpexp", log, null, secondOutcome);
         var gw = Gateway.builder();
-        gw.receiver(R, recv, Fakes.Config.ok());
-        gw.exporter(E1, exp1, Fakes.Config.ok());
-        gw.exporter(E2, exp2, Fakes.Config.ok());
-        gw.pipeline(TRACES_PIPE, new PipelineConfig(List.of(R), List.of(), List.of(E1, E2)));
+        var in = gw.receiver(R, recv, Fakes.Config.ok());
+        var first = gw.exporter(E1, exp1, Fakes.Config.ok());
+        var second = gw.exporter(E2, exp2, Fakes.Config.ok());
+        gw.pipeline(TRACES_PIPE, p -> p.from(in).to(first, second));
         return gw;
     }
 
     @Test
-    void describeRendersNodesAndEdges() {
+    void describeRendersEveryHopAPayloadCanTake() {
         var runtime = fanOutGateway(null).build();
-        var dump = runtime.describe();
-        assertThat(dump).contains("digraph gateway");
-        assertThat(dump).contains("receiver otlp");
-        assertThat(dump).contains("exporter otlpexp/a");
-        assertThat(dump).contains("fanout");
+
+        assertThat(runtime.describe()).isEqualTo("""
+                digraph gateway {
+                  "receiver otlp" -> "exporter otlpexp/a (traces)" [signal=traces];
+                  "receiver otlp" -> "exporter otlpexp/b (traces)" [signal=traces];
+                }""");
+        runtime.close();
     }
 
     @Test
@@ -83,10 +84,10 @@ class RuntimeBehaviourTest {
         var recv = new Fakes.ReceiverFactoryImpl("otlp", log, null);
         var exp = new Fakes.ExporterFactoryImpl("otlpexp", log, null, null);
         var gw = Gateway.builder();
-        gw.receiver(R, recv, Fakes.Config.ok());
-        gw.exporter(E1, exp, Fakes.Config.ok());
-        gw.pipeline(TRACES_PIPE, new PipelineConfig(List.of(R), List.of(), List.of(E1)));
-        gw.pipeline(PipelineId.of(TRACES, "second"), new PipelineConfig(List.of(R), List.of(), List.of(E1)));
+        var in = gw.receiver(R, recv, Fakes.Config.ok());
+        var out = gw.exporter(E1, exp, Fakes.Config.ok());
+        gw.pipeline(TRACES_PIPE, p -> p.from(in).to(out));
+        gw.pipeline(PipelineId.of(TRACES, "second"), p -> p.from(in).to(out));
         var runtime = gw.build();
         runtime.start();
 
@@ -99,6 +100,47 @@ class RuntimeBehaviourTest {
         // The second pipeline repeats an edge the graph already holds, so the exporter is fed once.
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(log.events()).filteredOn("consume:otlpexp/a"::equals).hasSize(1);
+        runtime.close();
+    }
+
+    @Test
+    void anExporterSharedByOverlappingProcessorlessPipelinesReceivesAPayloadOnce() {
+        var gw = Gateway.builder();
+        var in = gw.receiver(R, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
+        var first = gw.exporter(E1, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), Fakes.Config.ok());
+        var second = gw.exporter(E2, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), Fakes.Config.ok());
+        gw.pipeline(TRACES_PIPE, p -> p.from(in).to(first, second));
+        gw.pipeline(PipelineId.of(TRACES, "second"), p -> p.from(in).to(first));
+        var runtime = gw.build();
+        runtime.start();
+
+        var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
+        tracesConsumer(receiver.consumers()).consume(new TestConsumeContext(), payload).toCompletableFuture().join();
+
+        assertThat(log.events()).filteredOn(event -> event.startsWith("consume:"))
+                .containsExactlyInAnyOrder("consume:otlpexp/a", "consume:otlpexp/b");
+        runtime.close();
+    }
+
+    @Test
+    void aProcessorHandleUsedByTwoPipelinesGetsOneInstancePerPipeline() {
+        var p = ComponentId.parse("redact");
+        var gw = Gateway.builder();
+        var in = gw.receiver(R, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
+        var redact = gw.processor(p, new Fakes.ProcessorFactoryImpl("redact", log, null), Fakes.Config.ok());
+        var first = gw.exporter(E1, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), Fakes.Config.ok());
+        var second = gw.exporter(E2, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), Fakes.Config.ok());
+        gw.pipeline(TRACES_PIPE, path -> path.from(in).via(redact).to(first));
+        gw.pipeline(PipelineId.of(TRACES, "second"), path -> path.from(in).via(redact).to(second));
+        var runtime = gw.build();
+        runtime.start();
+
+        var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
+        tracesConsumer(receiver.consumers()).consume(new TestConsumeContext(), payload).toCompletableFuture().join();
+
+        assertThat(log.events()).filteredOn("create:redact"::equals).hasSize(2);
+        assertThat(log.events()).filteredOn(event -> event.startsWith("consume:")).containsExactlyInAnyOrder(
+                "consume:redact", "consume:redact", "consume:otlpexp/a", "consume:otlpexp/b");
         runtime.close();
     }
 
@@ -131,12 +173,12 @@ class RuntimeBehaviourTest {
 
         // The receiver feeds both a processor branch and a direct exporter branch.
         var gw = Gateway.builder();
-        gw.receiver(R, recv, Fakes.Config.ok());
-        gw.processor(p, processor, Fakes.Config.ok());
-        gw.exporter(E1, exp1, Fakes.Config.ok());
-        gw.exporter(eSecond, exp2, Fakes.Config.ok());
-        gw.pipeline(TRACES_PIPE, new PipelineConfig(List.of(R), List.of(p), List.of(E1)));
-        gw.pipeline(PipelineId.of(TRACES, "second"), new PipelineConfig(List.of(R), List.of(), List.of(eSecond)));
+        var in = gw.receiver(R, recv, Fakes.Config.ok());
+        var redact = gw.processor(p, processor, Fakes.Config.ok());
+        var first = gw.exporter(E1, exp1, Fakes.Config.ok());
+        var second = gw.exporter(eSecond, exp2, Fakes.Config.ok());
+        gw.pipeline(TRACES_PIPE, path -> path.from(in).via(redact).to(first));
+        gw.pipeline(PipelineId.of(TRACES, "second"), path -> path.from(in).to(second));
         var runtime = gw.build();
         runtime.start();
 
@@ -161,11 +203,11 @@ class RuntimeBehaviourTest {
                 "spanmetrics", log, Fakes.pairs(new SignalPair<>(TRACES, METRICS)));
 
         var gw = Gateway.builder();
-        gw.receiver(R, recv, Fakes.Config.ok());
-        gw.exporter(eMetrics, exp, Fakes.Config.ok());
-        gw.connector(connectorId, connector, Fakes.Config.ok());
-        gw.pipeline(TRACES_PIPE, new PipelineConfig(List.of(R), List.of(), List.of(connectorId)));
-        gw.pipeline(PipelineId.of(METRICS), new PipelineConfig(List.of(connectorId), List.of(), List.of(eMetrics)));
+        var in = gw.receiver(R, recv, Fakes.Config.ok());
+        var out = gw.exporter(eMetrics, exp, Fakes.Config.ok());
+        var bridge = gw.connector(connectorId, connector, Fakes.Config.ok());
+        gw.pipeline(TRACES_PIPE, p -> p.from(in).to(bridge));
+        gw.pipeline(PipelineId.of(METRICS), p -> p.from(bridge).to(out));
         var runtime = gw.build();
         runtime.start();
 

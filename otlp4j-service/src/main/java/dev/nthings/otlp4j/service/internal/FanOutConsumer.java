@@ -9,8 +9,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
-/// The runtime realization of a [dev.nthings.otlp4j.service.internal.graph.FanOutNode]: a consumer
-/// that delivers one payload to every downstream peer and merges their results with
+/// A consumer that delivers one payload to every downstream peer and merges their results with
 /// [DeliveryResult#fanOutMerge], preserving the merged provenance and downstream marker. Each peer is
 /// a guarded consumer, so a peer failure is already a delivery result rather than an escaped throw by
 /// the time it reaches the merge.
@@ -32,6 +31,13 @@ public final class FanOutConsumer<T>
             throw new IllegalArgumentException("a fan-out requires at least one peer");
         }
         this.peers = List.copyOf(peers);
+    }
+
+    /// The peers this fan-out delivers to.
+    ///
+    /// @return the downstream consumers
+    public List<SignalConsumer<T>> peers() {
+        return peers;
     }
 
     @Override

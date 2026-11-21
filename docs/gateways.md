@@ -40,12 +40,12 @@ The block illustrates ownership and port lookup. A serving application must keep
 
 ## Wire named components
 
-Registration returns handles tied to the builder that created them. Pipeline wiring uses those handles:
+Registration returns handles tied to the builder that created them. Handles are the only way to wire a pipeline, so a pipeline cannot name a component that is not registered or use one in the wrong position:
 
 | Registration | Returned handle | Pipeline position |
 | --- | --- | --- |
-| `input(id, signal)` | `InputHandle<T>` | `from(...)` |
 | `receiver(id, factory, config)` | `ReceiverHandle` | `from(...)` |
+| `input(id, signal)` | `InputHandle<T>`, a `ReceiverHandle` | `from(...)` |
 | `processor(id, factory, config)` | `ProcessorHandle` | `via(...)` |
 | `exporter(id, factory, config)` | `ExporterHandle` | `to(...)` |
 | `connector(id, factory, config)` | `ConnectorHandle` | `to(...)` in the source signal; `from(...)` in the destination signal |
@@ -54,7 +54,7 @@ Factory registrations also accept an overload that uses `defaultConfig()`. IDs a
 
 In each pipeline block, call `from`, `via`, and `to` at most once. Pass several handles in one call for multiple sources, an ordered processor chain, or multiple terminals. Omit `via` when no processor is needed.
 
-Multiple pipelines can share a receiver or exporter registration. The OTLP exporter shares one underlying client across its signal facets and releases it after the last facet shuts down. Each facet has its own [queue](delivery.md#exporter-queues-and-redelivery) in front of that client, so a registration has one queue per signal, and a destination that is down holds back only its own queues. Use separate registrations when endpoints or policies must differ, and `noQueue()` on the exporter config when a downstream failure must reach the sender synchronously.
+Multiple pipelines can share a receiver or exporter registration. An exporter that two pipelines of one signal reach without a processor in between receives each payload once. A processor handle used in several pipelines gets one processor instance per pipeline. The OTLP exporter shares one underlying client across its signal facets and releases it after the last facet shuts down. Each facet has its own [queue](delivery.md#exporter-queues-and-redelivery) in front of that client, so a registration has one queue per signal, and a destination that is down holds back only its own queues. Use separate registrations when endpoints or policies must differ, and `noQueue()` on the exporter config when a downstream failure must reach the sender synchronously.
 
 ## Submit inside the JVM
 
@@ -112,8 +112,8 @@ See [Span counting](components.md#span-counting) for the metric's meaning and li
 
 ## Validate and inspect a graph
 
-The typed DSL checks component kinds at compile time and handle ownership during wiring. Graph compilation validates references, endpoint presence, supported signals, connector pairs, and cycles before creating components. `GraphValidationException` carries the validation diagnostics.
+The handle types check component kinds at compile time, and wiring rejects a handle from another builder. `build()` validates what the types cannot express before creating any component: endpoint presence, supported signals, connector usage and pairs, unreferenced components, and connector cycles. `GraphValidationException` carries every diagnostic of a rejected gateway.
 
-`graph.toConfig()` returns the immutable `GatewayConfig`. Call `Gateway.compile(config)` when your application constructs configuration records directly; this path applies the same validation and does not require the fluent builder.
+An application that assembles a gateway from its own configuration format drives the same builder: register each configured component, keep the returned handles by name, and wire each configured pipeline from them.
 
-After build, `runtime.describe()` renders nodes and edges, `component(...)` finds registered components, and `boundPort(id)` finds a receiver's assigned port. Lifecycle ordering and budgets are documented in [Delivery and lifecycle](delivery.md#lifecycle-and-deadlines).
+After build, `runtime.describe()` renders every hop a payload can take as a Graphviz digraph, `component(...)` finds registered components, and `boundPort(id)` finds a receiver's assigned port. Lifecycle ordering and budgets are documented in [Delivery and lifecycle](delivery.md#lifecycle-and-deadlines).

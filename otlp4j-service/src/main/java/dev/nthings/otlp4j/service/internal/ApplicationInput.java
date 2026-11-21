@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.service.internal;
 
 import dev.nthings.otlp4j.core.component.ComponentConfig;
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.CreateContext;
@@ -39,8 +38,8 @@ public final class ApplicationInput<T> implements Receiver {
     private ApplicationInput(SignalDescriptor<T> signal, SignalConsumer<T> downstream,
                              ComponentId id, Object owner) {
         this.signal = signal;
-        this.downstream = downstream;
         this.provenance = new Provenance(id, ComponentKind.RECEIVER, signal);
+        this.downstream = SignalConsumer.guarded(downstream, provenance);
         this.owner = owner;
     }
 
@@ -63,7 +62,7 @@ public final class ApplicationInput<T> implements Receiver {
         }
         CompletionStage<DeliveryResult> delivery;
         try {
-            delivery = GraphNodeBoundary.deliver(downstream, provenance, context, payload);
+            delivery = downstream.consume(context, payload);
         } catch (Throwable failure) {
             settled(completion);
             throw failure;
@@ -79,7 +78,7 @@ public final class ApplicationInput<T> implements Receiver {
     }
 
     @Override
-    public synchronized CompletionStage<Void> start(ComponentContext context) {
+    public synchronized CompletionStage<Void> start() {
         accepting = true;
         return CompletableFuture.completedFuture(null);
     }
@@ -111,7 +110,6 @@ public final class ApplicationInput<T> implements Receiver {
         }
 
         @Override public String type() { return "input"; }
-        @Override public ComponentKind kind() { return ComponentKind.RECEIVER; }
         @Override public ComponentConfig.None defaultConfig() { return ComponentConfig.NONE; }
         @Override public boolean supportsSignal(SignalDescriptor<?> candidate) { return signal == candidate; }
         @Override public Receiver create(CreateContext context, ComponentConfig.None config, SignalConsumers consumers) {

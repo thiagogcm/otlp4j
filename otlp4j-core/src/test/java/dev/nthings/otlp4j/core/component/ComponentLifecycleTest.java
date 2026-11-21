@@ -28,7 +28,7 @@ class ComponentLifecycleTest {
         }
 
         @Override
-        public CompletionStage<Void> start(ComponentContext context) {
+        public CompletionStage<Void> start() {
             return CompletableFuture.completedFuture(null);
         }
 

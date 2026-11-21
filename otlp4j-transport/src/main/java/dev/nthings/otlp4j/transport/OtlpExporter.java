@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.transport;
 
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Exporter;
@@ -12,7 +11,6 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.core.policy.TimeoutPolicy;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
@@ -56,7 +54,6 @@ public final class OtlpExporter implements AutoCloseable {
     private final Protocol protocol;
     private final OtlpExporterConfig config;
     private final ComponentId id;
-    private final String exporterType;
     private final ExporterMetrics metrics;
     private final AtomicReference<State> state = new AtomicReference<>(State.NEW);
     // One wire owner can be represented by several per-signal graph facets. The owner is released
@@ -70,12 +67,10 @@ public final class OtlpExporter implements AutoCloseable {
             Protocol protocol,
             OtlpExporterConfig config,
             ComponentId id,
-            String exporterType,
             ExporterMetrics metrics) {
         this.protocol = protocol;
         this.config = config;
         this.id = id;
-        this.exporterType = exporterType;
         this.metrics = metrics;
     }
 
@@ -84,18 +79,17 @@ public final class OtlpExporter implements AutoCloseable {
             OtlpExporterConfig config,
             ComponentId id,
             GatewayMetrics telemetry) {
-        return new OtlpExporter(protocol, config, id, protocol == Protocol.GRPC ? "otlp/gRPC" : "otlp/HTTP",
-                ExporterMetrics.from(telemetry));
+        return new OtlpExporter(protocol, config, id, ExporterMetrics.from(telemetry));
     }
 
     /** Returns a gRPC exporter builder using port 4317. */
     public static Builder grpcBuilder() {
-        return new Builder(Protocol.GRPC, OtlpExporterConfig.builder(Ports.GRPC), "otlp/gRPC");
+        return new Builder(Protocol.GRPC, OtlpExporterConfig.builder(Ports.GRPC));
     }
 
     /** Returns an OTLP/HTTP exporter builder using port 4318. */
     public static Builder httpBuilder() {
-        return new Builder(Protocol.HTTP, OtlpExporterConfig.builder(Ports.HTTP), "otlp/HTTP");
+        return new Builder(Protocol.HTTP, OtlpExporterConfig.builder(Ports.HTTP));
     }
 
     /** Starts the wire client. Calls after the first successful start are idempotent. */
@@ -279,15 +273,13 @@ public final class OtlpExporter implements AutoCloseable {
 
         private final Protocol protocol;
         private OtlpExporterConfig.Builder config;
-        private final String exporterType;
-        private ComponentId id = ComponentId.parse("otlp");
+            private ComponentId id = ComponentId.parse("otlp");
         private GatewayMetrics gatewayMetrics = GatewayMetrics.noop();
 
-        private Builder(Protocol protocol, OtlpExporterConfig.Builder config, String exporterType) {
+        private Builder(Protocol protocol, OtlpExporterConfig.Builder config) {
             this.protocol = protocol;
             this.config = Objects.requireNonNull(config, "config");
-            this.exporterType = exporterType;
-        }
+            }
 
         public Builder config(OtlpExporterConfig config) {
             this.config = Objects.requireNonNull(config, "config").toBuilder();
@@ -370,8 +362,7 @@ public final class OtlpExporter implements AutoCloseable {
         }
 
         public OtlpExporter build() {
-            return new OtlpExporter(
-                    protocol, config.build(), id, exporterType, ExporterMetrics.from(gatewayMetrics));
+            return new OtlpExporter(protocol, config.build(), id, ExporterMetrics.from(gatewayMetrics));
         }
     }
 
@@ -393,7 +384,7 @@ public final class OtlpExporter implements AutoCloseable {
         }
 
         @Override
-        public CompletionStage<Void> start(ComponentContext context) {
+        public CompletionStage<Void> start() {
             owner.start();
             return CompletableFuture.completedFuture(null);
         }

@@ -107,7 +107,7 @@ class OtlpRuntimeLifecycleTest {
             throw new AssertionError("factory did not register its shared exporter");
         });
 
-        traces.start(COMPONENT_CONTEXT).toCompletableFuture().join();
+        traces.start().toCompletableFuture().join();
         assertThat(owner).isInstanceOf(OtlpExporter.class);
         var exporter = (OtlpExporter) owner;
         assertThat(exporter.isStarted()).isTrue();

@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ComponentConfig;
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.CreateContext;
@@ -28,7 +27,6 @@ import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
-import dev.nthings.otlp4j.service.config.ServiceOptions;
 import dev.nthings.otlp4j.service.validation.GraphValidationException;
 import java.time.Duration;
 import java.util.List;
@@ -300,7 +298,6 @@ class PipelineTest {
         var failure = new IllegalStateException("processor construction failed");
         var broken = new ProcessorFactory<ComponentConfig.None>() {
             @Override public String type() { return "broken"; }
-            @Override public ComponentKind kind() { return ComponentKind.PROCESSOR; }
             @Override public ComponentConfig.None defaultConfig() { return ComponentConfig.NONE; }
             @Override public <T> Processor<T> create(CreateContext context, ComponentConfig.None config,
                                                      SignalDescriptor<T> signal, SignalConsumer<T> next) {
@@ -345,7 +342,6 @@ class PipelineTest {
         private Runnable onStart = () -> {};
         private Runnable onShutdown = () -> {};
         @Override public String type() { return "sink"; }
-        @Override public ComponentKind kind() { return ComponentKind.EXPORTER; }
         @Override public ComponentConfig.None defaultConfig() { return ComponentConfig.NONE; }
         @Override public <T> Exporter<T> create(CreateContext context, ComponentConfig.None config, SignalDescriptor<T> signal) {
             return new Exporter<>() {
@@ -354,7 +350,7 @@ class PipelineTest {
                     var index = exports.getAndIncrement();
                     return index < results.size() ? results.get(index) : CompletableFuture.completedFuture(accepted());
                 }
-                @Override public CompletionStage<Void> start(ComponentContext ctx) {
+                @Override public CompletionStage<Void> start() {
                     starts.incrementAndGet();
                     onStart.run();
                     return CompletableFuture.completedFuture(null);

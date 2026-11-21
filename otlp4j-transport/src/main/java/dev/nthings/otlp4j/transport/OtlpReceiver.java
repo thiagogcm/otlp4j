@@ -9,7 +9,6 @@ import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.internal.ArmeriaOtlpServer;
 import dev.nthings.otlp4j.transport.internal.Protocol;
-import dev.nthings.otlp4j.transport.internal.ReceiverTap;
 import dev.nthings.otlp4j.transport.internal.SignalSource;
 import java.time.Clock;
 import java.time.Duration;
@@ -30,17 +29,14 @@ public final class OtlpReceiver implements AutoCloseable {
     private enum State { NEW, STARTED, STOPPING, STOPPED }
 
     private final Map<SignalDescriptor<?>, SignalSource<?>> sources = new LinkedHashMap<>();
-    private final ReceiverTap tap;
     private final ArmeriaOtlpServer server;
     private final AtomicReference<State> state = new AtomicReference<>(State.NEW);
     private CompletionStage<Void> shutdownStage;
 
     private OtlpReceiver(
             ComponentId id,
-            GatewayMetrics telemetry,
             ArmeriaOtlpServer server,
             Map<SignalDescriptor<?>, ? extends SignalConsumer<?>> routes) {
-        this.tap = new ReceiverTap(telemetry);
         for (var signal : SignalDescriptor.values()) {
             sources.put(signal, new SignalSource<>(signal, id));
         }
@@ -73,7 +69,6 @@ public final class OtlpReceiver implements AutoCloseable {
         try {
             server.start();
         } catch (Exception failure) {
-            tap.close();
             throw failure instanceof RuntimeException runtime
                     ? runtime
                     : new IllegalStateException("failed to start receiver", failure);
@@ -100,7 +95,6 @@ public final class OtlpReceiver implements AutoCloseable {
         }
         if (state.get() == State.NEW) {
             state.set(State.STOPPED);
-            tap.close();
             shutdownStage = CompletableFuture.completedStage(null);
             return shutdownStage;
         }
@@ -108,7 +102,6 @@ public final class OtlpReceiver implements AutoCloseable {
         var result = new CompletableFuture<Void>();
         shutdownStage = result.minimalCompletionStage();
         server.shutdown(timeout).whenComplete((ignored, failure) -> {
-            tap.close();
             state.set(State.STOPPED);
             if (failure == null) {
                 result.complete(null);
@@ -127,7 +120,6 @@ public final class OtlpReceiver implements AutoCloseable {
     private CompletionStage<DeliveryResult> dispatch(ConsumeContext context, Payload<?> payload) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(payload, "payload");
-        tap.publish(payload);
         return dispatchTyped(context, payload);
     }
 
@@ -252,7 +244,7 @@ public final class OtlpReceiver implements AutoCloseable {
                     telemetry,
                     protocols,
                     clock);
-            holder[0] = new OtlpReceiver(id, telemetry, server, routes);
+            holder[0] = new OtlpReceiver(id, server, routes);
             return holder[0];
         }
     }

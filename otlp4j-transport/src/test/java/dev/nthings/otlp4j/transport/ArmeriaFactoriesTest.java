@@ -13,10 +13,8 @@ import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayRuntime;
-import dev.nthings.otlp4j.service.config.PipelineConfig;
 import dev.nthings.otlp4j.testing.Fixtures;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,12 +46,12 @@ class ArmeriaFactoriesTest {
                 .start());
 
         var gw = Gateway.builder();
-        gw.receiver(R, OtlpReceiverFactory.grpc(),
+        var in = gw.receiver(R, OtlpReceiverFactory.grpc(),
                 OtlpReceiverConfig.defaults(OtlpReceiverFactory.grpc().defaultPort()).withEphemeralPort());
-        gw.exporter(E, OtlpExporterFactory.grpc(),
+        var out = gw.exporter(E, OtlpExporterFactory.grpc(),
                 OtlpExporterConfig.defaults(OtlpExporterFactory.grpc().defaultPort())
                         .toBuilder().endpoint("localhost", sink.port()).build());
-        gw.pipeline(TRACES_PIPE, new PipelineConfig(List.of(R), List.of(), List.of(E)));
+        gw.pipeline(TRACES_PIPE, p -> p.from(in).to(out));
         var runtime = cleanup.runtime(gw.build());
         runtime.start();
 
@@ -80,12 +78,12 @@ class ArmeriaFactoriesTest {
                 .start());
 
         var gw = Gateway.builder();
-        gw.receiver(R, OtlpReceiverFactory.http(),
+        var in = gw.receiver(R, OtlpReceiverFactory.http(),
                 OtlpReceiverConfig.defaults(OtlpReceiverFactory.http().defaultPort()).withEphemeralPort());
-        gw.exporter(E, OtlpExporterFactory.http(),
+        var out = gw.exporter(E, OtlpExporterFactory.http(),
                 OtlpExporterConfig.defaults(OtlpExporterFactory.http().defaultPort())
                         .toBuilder().endpoint("localhost", sink.port()).build());
-        gw.pipeline(TRACES_PIPE, new PipelineConfig(List.of(R), List.of(), List.of(E)));
+        gw.pipeline(TRACES_PIPE, p -> p.from(in).to(out));
         var runtime = cleanup.runtime(gw.build());
         runtime.start();
 

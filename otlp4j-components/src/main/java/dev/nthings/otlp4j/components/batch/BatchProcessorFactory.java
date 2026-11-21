@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.components.batch;
 
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Processor;
 import dev.nthings.otlp4j.core.component.ProcessorFactory;
@@ -15,11 +14,6 @@ public final class BatchProcessorFactory implements ProcessorFactory<BatchProces
 
     /// Creates a batch processor factory.
     public BatchProcessorFactory() {
-    }
-
-    @Override
-    public ComponentKind kind() {
-        return ComponentKind.PROCESSOR;
     }
 
     @Override

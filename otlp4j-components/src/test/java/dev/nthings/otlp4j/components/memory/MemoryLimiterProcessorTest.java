@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.components.memory;
 
-import static dev.nthings.otlp4j.components.support.BatchSupport.baseContext;
 import static dev.nthings.otlp4j.components.support.BatchSupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -101,7 +100,7 @@ class MemoryLimiterProcessorTest {
     @Test
     void startPerformsAnInitialSampleSoTheFirstPayloadSeesTheCurrentState() {
         used.set(250);
-        processor.start(baseContext()).toCompletableFuture().join();
+        processor.start().toCompletableFuture().join();
 
         assertThat(consume()).isInstanceOf(DeliveryResult.Rejected.class);
 

@@ -182,7 +182,7 @@ stateDiagram-v2
     Closed --> [*]
 ```
 
-Startup walks reverse topological order so downstream components are ready first. Failure rolls back every created component, including the failed component and components not yet started. Rollback uses the configured shutdown budget in addition to the startup budget. Shutdown walks forward topological order so input stops before downstream resources are released, and cleanup continues after a component failure.
+Startup runs downstream first: every component starts after the components it delivers to. Failure rolls back every created component, including the failed component and components not yet started. Rollback uses the configured shutdown budget in addition to the startup budget. Shutdown runs upstream first so input stops before downstream resources are released, and cleanup continues after a component failure.
 
 `close()` uses the configured shutdown budget and exposes shutdown failure. Shutdown requests are idempotent and retain their result; the runtime cannot restart after closing.
 

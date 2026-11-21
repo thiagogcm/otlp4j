@@ -85,7 +85,7 @@ class FactoryErgonomicsTest {
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(seenData.get()).isSameAs(payload);
         assertThat(seenProvenance.get()).isEqualTo(new Provenance(ID, ComponentKind.EXPORTER, TRACES));
-        assertThat(exporter.start(base()).toCompletableFuture()).isCompleted();
+        assertThat(exporter.start().toCompletableFuture()).isCompleted();
         assertThat(exporter.shutdown(new ShutdownContext(Duration.ZERO)).toCompletableFuture()).isCompleted();
     }
 

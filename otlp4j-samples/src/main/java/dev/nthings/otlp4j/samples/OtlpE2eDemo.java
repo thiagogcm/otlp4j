@@ -48,7 +48,7 @@ import org.slf4j.LoggerFactory;
 /// span-count connector are built-in components from `otlp4j-components`; the four domain transforms
 /// stay inline through the typed `ProcessorFactory.map` and `filter` helpers.
 /// Both the
-/// gateway and the backend are single [dev.nthings.otlp4j.service.config.GatewayConfig] graphs booted
+/// gateway and the backend are single [dev.nthings.otlp4j.service.GatewayBuilder] graphs booted
 /// by a [GatewayRuntime]; telemetry still crosses two real OTLP/gRPC hops, and this class never
 /// touches a proto or gRPC wire type.
 public final class OtlpE2eDemo {

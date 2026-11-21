@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.components.routing;
 
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Processor;
@@ -82,7 +81,7 @@ public final class FilterProcessor<T> implements Processor<T> {
     }
 
     @Override
-    public CompletionStage<Void> start(ComponentContext context) {
+    public CompletionStage<Void> start() {
         return CompletableFuture.completedFuture(null);
     }
 

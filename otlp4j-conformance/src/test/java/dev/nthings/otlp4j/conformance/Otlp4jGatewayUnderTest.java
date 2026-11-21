@@ -11,8 +11,7 @@ import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayRuntime;
-import dev.nthings.otlp4j.service.config.PipelineConfig;
-import dev.nthings.otlp4j.service.config.ServiceOptions;
+import dev.nthings.otlp4j.service.ServiceOptions;
 import dev.nthings.otlp4j.testing.conformance.GatewayUnderTest;
 import dev.nthings.otlp4j.testing.conformance.ProgrammedOutcome;
 import dev.nthings.otlp4j.testing.conformance.Protocol;
@@ -112,14 +111,12 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
 
         var gw = Gateway.builder()
                 .service(new ServiceOptions(Duration.ofSeconds(30), Duration.ofSeconds(5)));
-        gw.receiver(RECEIVER_ID, receiverFactory, receiverConfig(scenario));
-        gw.exporter(EXPORTER_ID, exporterFactory);
+        var in = gw.receiver(RECEIVER_ID, receiverFactory, receiverConfig(scenario));
+        var out = gw.exporter(EXPORTER_ID, exporterFactory);
         // Route every signal through the programmed exporter, so any signal a case drives is served,
         // exactly as the old seam attached the same programmed sink to all four signals.
         for (var signal : SignalDescriptor.values()) {
-            gw.pipeline(
-                    PipelineId.of(signal),
-                    new PipelineConfig(List.of(RECEIVER_ID), List.of(), List.of(EXPORTER_ID)));
+            gw.pipeline(PipelineId.of(signal), p -> p.from(in).to(out));
         }
         var runtime = gw.build();
         runtime.start();

@@ -3,9 +3,6 @@ package dev.nthings.otlp4j.components.connector;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 
-import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Connector;
 import dev.nthings.otlp4j.core.component.ConnectorFactory;
 import dev.nthings.otlp4j.core.component.CreateContext;
@@ -53,11 +50,6 @@ public final class SpanCountConnectorFactory implements ConnectorFactory<SpanCou
     }
 
     @Override
-    public ComponentKind kind() {
-        return ComponentKind.CONNECTOR;
-    }
-
-    @Override
     public SpanCountConnectorConfig defaultConfig() {
         return SpanCountConnectorConfig.defaults();
     }
@@ -74,22 +66,16 @@ public final class SpanCountConnectorFactory implements ConnectorFactory<SpanCou
 
     @Override
     @SuppressWarnings("unchecked")
-    public Connector create(
-            CreateContext ctx, SpanCountConnectorConfig config, SignalPair<?, ?> pair, SignalConsumer<?> next) {
+    public <I, O> Connector<I> create(
+            CreateContext ctx, SpanCountConnectorConfig config, SignalPair<I, O> pair, SignalConsumer<O> next) {
         if (!PAIRS.contains(pair)) {
             throw new IllegalArgumentException("unsupported connector pair: " + pair);
         }
-        // ConnectorFactory currently receives wildcard pair/consumer values because a connector can
-        // bridge arbitrary signal types. The compiler validates the pair before this factory is called;
-        // the cast is the one boundary that should disappear when that factory becomes pair-generic.
-        return new SpanCountConnector(ctx.id(), config, (SignalConsumer<MetricsData>) next);
+        // The one supported pair fixes I to TracesData and O to MetricsData.
+        return (Connector<I>) new SpanCountConnector(config, (SignalConsumer<MetricsData>) next);
     }
 
-    /// The connector component. It consumes a traces payload, counts its items through the payload's own
-    /// item count, builds a single-point delta-sum metric over the window since the last count, and
-    /// forwards it to the receiving metrics pipeline. Its result is the downstream metrics pipeline's
-    /// result, so a metric that the downstream rejects surfaces to the traces side.
-    private static final class SpanCountConnector implements Connector, SignalConsumer<TracesData> {
+    private static final class SpanCountConnector implements Connector<TracesData> {
 
         private final SpanCountConnectorConfig config;
 
@@ -97,7 +83,7 @@ public final class SpanCountConnectorFactory implements ConnectorFactory<SpanCou
 
         private final AtomicLong previousFlushNanos = new AtomicLong(nowEpochNanos());
 
-        SpanCountConnector(ComponentId id, SpanCountConnectorConfig config, SignalConsumer<MetricsData> next) {
+        SpanCountConnector(SpanCountConnectorConfig config, SignalConsumer<MetricsData> next) {
             this.config = config;
             this.next = next;
         }
@@ -126,7 +112,7 @@ public final class SpanCountConnectorFactory implements ConnectorFactory<SpanCou
         }
 
         @Override
-        public CompletionStage<Void> start(ComponentContext context) {
+        public CompletionStage<Void> start() {
             return CompletableFuture.completedFuture(null);
         }
 

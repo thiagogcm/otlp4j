@@ -6,12 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
-import dev.nthings.otlp4j.service.config.ConnectorEntry;
-import dev.nthings.otlp4j.service.config.ExporterEntry;
-import dev.nthings.otlp4j.service.config.PipelineConfig;
-import dev.nthings.otlp4j.service.config.ProcessorEntry;
-import dev.nthings.otlp4j.service.config.ReceiverEntry;
-import dev.nthings.otlp4j.service.config.ServiceOptions;
 import dev.nthings.otlp4j.service.validation.Diagnostic;
 import dev.nthings.otlp4j.service.validation.DiagnosticCode;
 import dev.nthings.otlp4j.service.validation.GraphValidationException;
@@ -20,34 +14,60 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/// Value-type and config coverage: entry accessors and validation, the component registry lookups,
-/// the config records' invariants and the diagnostic types.
+/// Registration and value-type invariants: what a builder refuses at registration and wiring time,
+/// the service options' deadlines, and the diagnostic types.
 class ValueTypesTest {
 
     private static final ComponentId ID = ComponentId.parse("x");
     private final Fakes.Log log = new Fakes.Log();
 
     @Test
-    void entriesRejectNulls() {
+    void registrationsRejectAMissingFactoryOrConfig() {
+        var gw = Gateway.builder();
         var rf = new Fakes.ReceiverFactoryImpl("otlp", log, null);
-        assertThatThrownBy(() -> new ReceiverEntry<>(null, Fakes.Config.ok())).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ReceiverEntry<>(rf, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> gw.receiver(ID, null, Fakes.Config.ok())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> gw.receiver(ID, rf, null)).isInstanceOf(IllegalArgumentException.class);
         var pf = new Fakes.ProcessorFactoryImpl("batch", log, null);
-        assertThatThrownBy(() -> new ProcessorEntry<>(null, Fakes.Config.ok())).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ProcessorEntry<>(pf, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> gw.processor(ID, null, Fakes.Config.ok())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> gw.processor(ID, pf, null)).isInstanceOf(IllegalArgumentException.class);
         var ef = new Fakes.ExporterFactoryImpl("e", log, null, null);
-        assertThatThrownBy(() -> new ExporterEntry<>(null, Fakes.Config.ok())).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ExporterEntry<>(ef, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> gw.exporter(ID, null, Fakes.Config.ok())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> gw.exporter(ID, ef, null)).isInstanceOf(IllegalArgumentException.class);
         var cf = new Fakes.ConnectorFactoryImpl("c", log, Fakes.pairs());
-        assertThatThrownBy(() -> new ConnectorEntry<>(null, Fakes.Config.ok())).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ConnectorEntry<>(cf, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> gw.connector(ID, null, Fakes.Config.ok())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> gw.connector(ID, cf, null)).isInstanceOf(IllegalArgumentException.class);
+        // A rejected registration leaves the id free.
+        assertThat(gw.receiver(ID, rf, Fakes.Config.ok()).id()).isEqualTo(ID);
     }
 
     @Test
-    void pipelineConfigCopiesAndValidates() {
-        var pc = PipelineConfig.of(List.of(ID), List.of(ID));
-        assertThat(pc.processors()).isEmpty();
-        assertThatThrownBy(() -> new PipelineConfig(null, List.of(), List.of())).isInstanceOf(IllegalArgumentException.class);
+    void anIdIsUniqueWithinItsKindOnly() {
+        var gw = Gateway.builder();
+        gw.receiver(ID, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
+        gw.exporter(ID, new Fakes.ExporterFactoryImpl("e", log, null, null), Fakes.Config.ok());
+
+        assertThatThrownBy(() -> gw.input(ID, TRACES))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("duplicate registration: x");
+        assertThatThrownBy(() -> gw.exporter(ID, new Fakes.ExporterFactoryImpl("e", log, null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aPipelineRejectsAHandleFromAnotherBuilderAndARepeatedId() {
+        var gw = Gateway.builder();
+        var in = gw.receiver(ID, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
+        var out = gw.exporter(ID, new Fakes.ExporterFactoryImpl("e", log, null, null), Fakes.Config.ok());
+        var foreign = Gateway.builder()
+                .exporter(ID, new Fakes.ExporterFactoryImpl("e", log, null, null), Fakes.Config.ok());
+
+        assertThatThrownBy(() -> gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(foreign)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("another builder");
+        gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
+        assertThatThrownBy(() -> gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("duplicate registration: traces");
     }
 
     @Test
@@ -66,7 +86,6 @@ class ValueTypesTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Diagnostic(DiagnosticCode.EMPTY_PIPELINE, null, Optional.empty(), Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class);
-
         var ex = new GraphValidationException(List.of(d));
         assertThat(ex.diagnostics()).containsExactly(d);
         assertThat(ex.getMessage()).contains("CYCLE_DETECTED");

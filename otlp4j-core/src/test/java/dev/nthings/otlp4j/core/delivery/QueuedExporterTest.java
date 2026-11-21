@@ -43,7 +43,6 @@ import org.junit.jupiter.api.Test;
 
 class QueuedExporterTest {
 
-    private static final ComponentContext START = new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC());
     private static final RedeliveryPolicy FAST = new RedeliveryPolicy(
             new BackoffPolicy(Duration.ofMillis(5), 1.0, 0.0, Duration.ofMillis(5)), Duration.ofSeconds(5));
 
@@ -66,7 +65,7 @@ class QueuedExporterTest {
         }
 
         @Override
-        public CompletionStage<Void> start(ComponentContext context) {
+        public CompletionStage<Void> start() {
             events.add("start");
             return CompletableFuture.completedFuture(null);
         }
@@ -127,7 +126,7 @@ class QueuedExporterTest {
     void acknowledgesOnEnqueueAndDeliversWithTheRequestsMetadataButNotItsLifetime() {
         var delegate = new Fake();
         var q = queued(delegate, policy(8, 1), FAST, new Recorder());
-        join(q.start(START));
+        join(q.start());
         var metadata = new ClientMetadata(Optional.empty(), Map.of("x-tenant", List.of("a")));
         var expiring = ConsumeContext.of(metadata, Deadline.after(Duration.ofSeconds(30), Clock.systemUTC()));
 
@@ -149,7 +148,7 @@ class QueuedExporterTest {
                 : DeliveryResult.accepted(PROV));
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
-        join(q.start(START));
+        join(q.start());
 
         assertThat(join(q.consume(CTX, traces(3)))).isInstanceOf(DeliveryResult.Accepted.class);
         var report = join(q.flush(new FlushContext(FIVE_SECONDS)));
@@ -168,7 +167,7 @@ class QueuedExporterTest {
         q.consume(CTX, traces(1));
         assertThat(delegate.events).doesNotContain("consume");
 
-        join(q.start(START));
+        join(q.start());
         join(q.flush(new FlushContext(FIVE_SECONDS)));
 
         assertThat(delegate.events).containsExactly("start", "consume", "flush");
@@ -184,7 +183,7 @@ class QueuedExporterTest {
         delegate.answer = attempt -> release;
         var observer = new Recorder();
         var q = queued(delegate, policy(1, 1), null, observer);
-        join(q.start(START));
+        join(q.start());
 
         q.consume(CTX, traces(1));
         await().atMost(2, TimeUnit.SECONDS).until(() -> delegate.received.size() == 1);
@@ -208,7 +207,7 @@ class QueuedExporterTest {
     void aCancelledOrExpiredRequestIsNotQueued() {
         var delegate = new Fake();
         var q = queued(delegate, policy(8, 1), FAST, new Recorder());
-        join(q.start(START));
+        join(q.start());
         var expired = ConsumeContext.of(
                 ClientMetadata.empty(), Deadline.after(Duration.ZERO, Clock.systemUTC()));
 
@@ -224,7 +223,7 @@ class QueuedExporterTest {
         delegate.flushReport = new FlushReport(0, 7, 1, null);
         delegate.answer = attempt -> CompletableFuture.completedFuture(DeliveryResult.partial(2, "two bad", PROV));
         var q = queued(delegate, policy(8, 1), FAST, new Recorder());
-        join(q.start(START));
+        join(q.start());
 
         q.consume(CTX, traces(5));
         var report = join(q.flush(new FlushContext(FIVE_SECONDS)));
@@ -240,7 +239,7 @@ class QueuedExporterTest {
         var delegate = new Fake();
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
-        join(q.start(START));
+        join(q.start());
         q.consume(CTX, traces(1));
 
         join(q.shutdown(new ShutdownContext(FIVE_SECONDS)));
@@ -260,7 +259,7 @@ class QueuedExporterTest {
         delegate.answer = attempt -> never;
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
-        join(q.start(START));
+        join(q.start());
         q.consume(CTX, traces(1));
         q.consume(CTX, traces(2));
         await().atMost(2, TimeUnit.SECONDS).until(() -> delegate.received.size() == 1);
@@ -284,7 +283,7 @@ class QueuedExporterTest {
         delegate.answer = attempt -> CompletableFuture.completedFuture(DeliveryResult.permanent("rejected", PROV));
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
-        join(q.start(START));
+        join(q.start());
         q.consume(CTX, traces(2));
 
         assertThatThrownBy(() -> join(q.shutdown(new ShutdownContext(FIVE_SECONDS))))
@@ -301,8 +300,8 @@ class QueuedExporterTest {
         var healthy = new Fake();
         var a = queued(dead, policy(64, 2), FAST, new Recorder());
         var b = queued(healthy, policy(64, 2), FAST, new Recorder());
-        join(a.start(START));
-        join(b.start(START));
+        join(a.start());
+        join(b.start());
         var allDelivered = new CountDownLatch(20);
         healthy.answer = attempt -> {
             allDelivered.countDown();
