@@ -10,6 +10,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** Shared lifecycle and result handling for the SDK exporter adapters. */
@@ -71,67 +72,48 @@ abstract class ExportLifecycle<T> {
     /** Starts one export operation, translating its terminal delivery result to SDK semantics. */
     protected final CompletableResultCode submit(
             Supplier<CompletionStage<DeliveryResult>> operation) {
-        if (!beginOperation()) {
-            return CompletableResultCode.ofFailure();
-        }
-        var result = new CompletableResultCode();
-        CompletionStage<DeliveryResult> stage;
-        try {
-            stage = Objects.requireNonNull(operation.get(), "input.submit returned null");
-        } catch (RuntimeException exception) {
-            finishOperation();
-            return result.failExceptionally(exception);
-        }
-        try {
-            stage.whenComplete((delivery, failure) -> {
-                try {
-                    if (failure != null) {
-                        result.failExceptionally(failure);
-                    } else if (delivery instanceof DeliveryResult.Accepted
-                            || delivery instanceof DeliveryResult.Partial) {
-                        result.succeed();
-                    } else {
-                        result.fail();
-                    }
-                } finally {
-                    finishOperation();
-                }
-            });
-        } catch (RuntimeException exception) {
-            finishOperation();
-            return result.failExceptionally(exception);
-        }
-        return result;
+        return track(
+                operation,
+                "input.submit returned null",
+                delivery -> delivery instanceof DeliveryResult.Accepted
+                        || delivery instanceof DeliveryResult.Partial);
     }
 
     /** Flushes accepted input work and translates aggregate loss/failure to SDK success. */
     protected final CompletableResultCode flushInput() {
+        return track(
+                () -> input.flush(INPUT_FLUSH_TIMEOUT),
+                "input.flush returned null",
+                report -> report != null && report.isSuccess());
+    }
+
+    /**
+     * Runs {@code operation} as one in-flight unit: rejected once shutdown has begun, and counted
+     * until its stage completes so shutdown can drain it. A stage that completes normally succeeds
+     * the SDK result when {@code succeeded} accepts its value and fails it otherwise; an exceptional
+     * stage, or a failure starting the operation, fails it with that cause.
+     */
+    private <R> CompletableResultCode track(
+            Supplier<CompletionStage<R>> operation, String nullMessage, Predicate<R> succeeded) {
         if (!beginOperation()) {
             return CompletableResultCode.ofFailure();
         }
         var result = new CompletableResultCode();
-        CompletionStage<FlushReport> stage;
         try {
-            stage = Objects.requireNonNull(
-                    input.flush(INPUT_FLUSH_TIMEOUT), "input.flush returned null");
-        } catch (RuntimeException exception) {
-            finishOperation();
-            return result.failExceptionally(exception);
-        }
-        try {
-            stage.whenComplete((report, failure) -> {
-                try {
-                    if (failure != null) {
-                        result.failExceptionally(failure);
-                    } else if (report != null && report.isSuccess()) {
-                        result.succeed();
-                    } else {
-                        result.fail();
-                    }
-                } finally {
-                    finishOperation();
-                }
-            });
+            Objects.requireNonNull(operation.get(), nullMessage)
+                    .whenComplete((value, failure) -> {
+                        try {
+                            if (failure != null) {
+                                result.failExceptionally(failure);
+                            } else if (succeeded.test(value)) {
+                                result.succeed();
+                            } else {
+                                result.fail();
+                            }
+                        } finally {
+                            finishOperation();
+                        }
+                    });
         } catch (RuntimeException exception) {
             finishOperation();
             return result.failExceptionally(exception);

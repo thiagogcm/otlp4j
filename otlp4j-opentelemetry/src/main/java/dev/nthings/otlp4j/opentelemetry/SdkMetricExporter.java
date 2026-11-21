@@ -33,15 +33,7 @@ final class SdkMetricExporter extends ExportLifecycle<MetricsData> implements Me
     @Override
     public CompletableResultCode export(Collection<MetricData> metrics) {
         Objects.requireNonNull(metrics, "metrics");
-        try {
-            var snapshot = ListCopy.copy(metrics);
-            if (snapshot.isEmpty()) {
-                return emptyExport();
-            }
-            return submit(() -> input().submit(SdkDataMapper.metrics(snapshot)));
-        } catch (RuntimeException exception) {
-            return CompletableResultCode.ofExceptionalFailure(exception);
-        }
+        return exportSnapshot(() -> SdkDataMapper.metrics(ListCopy.copy(metrics)));
     }
 
     @Override
