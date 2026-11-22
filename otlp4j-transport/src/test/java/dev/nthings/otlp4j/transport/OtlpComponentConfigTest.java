@@ -22,7 +22,7 @@ class OtlpComponentConfigTest {
     @Test
     void exporterBuilderCarriesKnobs() {
         var retry = new RetryPolicy(2, BackoffPolicy.defaults(), false);
-        var config = OtlpExporterConfig.defaults(4318)
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build()
                 .toBuilder()
                 .endpoint("collector", 4319)
                 .path("/otlp")
@@ -47,8 +47,8 @@ class OtlpComponentConfigTest {
     @DisplayName("queue and redelivery default to the Collector defaults in both defaults() and the builder")
     @Test
     void queueAndRedeliveryDefaults() {
-        var fromDefaults = OtlpExporterConfig.defaults(4317);
-        var fromBuilder = OtlpExporterConfig.builder(4317).build();
+        var fromDefaults = OtlpExporterConfig.defaults();
+        var fromBuilder = OtlpExporterConfig.builder().build();
 
         for (var config : new OtlpExporterConfig[] {fromDefaults, fromBuilder}) {
             assertThat(config.queue()).isEqualTo(DeliveryQueuePolicy.defaults());
@@ -62,7 +62,7 @@ class OtlpComponentConfigTest {
         var queue = new DeliveryQueuePolicy(10, 2, OverflowPolicy.DROP_OLDEST);
         var redelivery = new RedeliveryPolicy(
                 new BackoffPolicy(Duration.ofMillis(10), 2.0, 0.0, Duration.ofMillis(40)), Duration.ofSeconds(1));
-        var tuned = OtlpExporterConfig.builder(4317).queue(queue).redelivery(redelivery).build();
+        var tuned = OtlpExporterConfig.builder().queue(queue).redelivery(redelivery).build();
         assertThat(tuned.queue()).isEqualTo(queue);
         assertThat(tuned.redelivery()).isEqualTo(redelivery);
         assertThat(tuned.toBuilder().build()).isEqualTo(tuned);
@@ -73,16 +73,16 @@ class OtlpComponentConfigTest {
         assertThat(unqueued.toBuilder().build().queue()).isNull();
         assertThat(unqueued.toBuilder().queue(queue).build().queue()).isEqualTo(queue);
 
-        assertThatThrownBy(() -> OtlpExporterConfig.builder(4317).queue(null))
+        assertThatThrownBy(() -> OtlpExporterConfig.builder().queue(null))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> OtlpExporterConfig.builder(4317).redelivery(null))
+        assertThatThrownBy(() -> OtlpExporterConfig.builder().redelivery(null))
                 .isInstanceOf(NullPointerException.class);
     }
 
     @DisplayName("an unset total timeout falls back to the per-attempt bound")
     @Test
     void totalTimeoutFallsBackToPerAttempt() {
-        var config = OtlpExporterConfig.builder(4317).timeout(Duration.ofSeconds(7)).build();
+        var config = OtlpExporterConfig.builder().timeout(Duration.ofSeconds(7)).build();
         assertThat(config.timeout().perAttempt()).isEqualTo(Duration.ofSeconds(7));
         assertThat(config.timeout().total()).isEqualTo(Duration.ofSeconds(7));
     }
@@ -90,19 +90,19 @@ class OtlpComponentConfigTest {
     @DisplayName("exporter config rejects an out-of-range port and defensively copies headers")
     @Test
     void exporterConfigValidates() {
-        assertThatThrownBy(() -> OtlpExporterConfig.defaults(70000))
+        assertThatThrownBy(() -> OtlpExporterConfig.builder().port(70000).build())
                 .isInstanceOf(IllegalArgumentException.class);
         var headers = new HashMap<String, String>();
         headers.put("a", "b");
-        var config = OtlpExporterConfig.builder(4317).headers(headers).build();
+        var config = OtlpExporterConfig.builder().headers(headers).build();
         headers.put("c", "d");
         assertThat(config.headers()).containsOnlyKeys("a");
-        assertThatThrownBy(() -> OtlpExporterConfig.builder(4317)
+        assertThatThrownBy(() -> OtlpExporterConfig.builder()
                         .maxRequestBytes((long) Integer.MAX_VALUE + 1)
                         .build())
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("maxRequestBytes");
-        assertThatThrownBy(() -> OtlpExporterConfig.builder(4317)
+        assertThatThrownBy(() -> OtlpExporterConfig.builder()
                         .maxResponseBytes((long) Integer.MAX_VALUE + 1)
                         .build())
                 .isInstanceOf(IllegalArgumentException.class)

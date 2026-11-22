@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.samples;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -12,8 +13,8 @@ class LoggingGatewayMetricsTest {
     @Test
     void sameNameSharesAccumulator() {
         var registry = new LoggingGatewayMetrics();
-        var first = registry.counter("otlp4j.batcher.dropped", "drops");
-        var second = registry.counter("otlp4j.batcher.dropped", "drops");
+        var first = registry.counter("otlp4j.batcher.dropped", "drops", Map.of());
+        var second = registry.counter("otlp4j.batcher.dropped", "drops", Map.of());
 
         first.add(2);
         second.add(3);
@@ -32,8 +33,8 @@ class LoggingGatewayMetricsTest {
     @Test
     void gaugeCloseIsValueScoped() {
         var registry = new LoggingGatewayMetrics();
-        var older = registry.gauge("otlp4j.batcher.queued", "depth", () -> 1L);
-        var newer = registry.gauge("otlp4j.batcher.queued", "depth", () -> 2L);
+        var older = registry.gauge("otlp4j.batcher.queued", "depth", Map.of(), () -> 1L);
+        var newer = registry.gauge("otlp4j.batcher.queued", "depth", Map.of(), () -> 2L);
 
         // Closing the older registration must not remove the newer supplier (value-scoped remove).
         older.close();

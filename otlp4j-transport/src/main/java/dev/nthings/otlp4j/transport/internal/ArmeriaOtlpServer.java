@@ -2,17 +2,17 @@ package dev.nthings.otlp4j.transport.internal;
 
 import com.linecorp.armeria.server.HttpService;
 import com.linecorp.armeria.server.Server;
-import com.linecorp.armeria.server.ServerBuilder;
 import com.linecorp.armeria.server.grpc.GrpcService;
 import com.linecorp.armeria.server.grpc.GrpcTimeoutPolicy;
 import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.Tls;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.internal.AdmissionControl;
 import java.io.IOException;
-import java.time.Duration;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -61,6 +61,7 @@ public final class ArmeriaOtlpServer {
             new HttpRoute(SignalCodec.LOGS, OtlpHttpPaths.LOGS_PATH, UnaryOperator.identity()),
             new HttpRoute(SignalCodec.PROFILES, OtlpHttpPaths.PROFILES_PATH, ProfilesDevelopmentVersion::guard));
 
+    private final ComponentId id;
     private final OtlpReceiverConfig config;
     private final PayloadDispatch dispatch;
     private final GatewayMetrics telemetry;
@@ -74,28 +75,23 @@ public final class ArmeriaOtlpServer {
     /// Full constructor. The client-certificate authentication mode (enforced mutual TLS) is carried on
     /// the `config`, so a graph-built server honours it just as a fluent-built one does.
     ///
+    /// @param id        the receiver the server's instruments are attributed to
     /// @param config    the transport config (its [OtlpReceiverConfig#clientAuth] selects mutual TLS)
     /// @param dispatch  the per-signal dispatch seam
     /// @param telemetry the self-observability registry for admission health
     /// @param protocols the protocols to serve (at least one of [Protocol#GRPC], [Protocol#HTTP])
-    public ArmeriaOtlpServer(OtlpReceiverConfig config, PayloadDispatch dispatch, GatewayMetrics telemetry,
-            Set<Protocol> protocols, Clock clock) {
+    /// @param clock     the clock request deadlines are measured on
+    public ArmeriaOtlpServer(ComponentId id, OtlpReceiverConfig config, PayloadDispatch dispatch,
+            GatewayMetrics telemetry, Set<Protocol> protocols, Clock clock) {
         if (protocols.isEmpty()) {
             throw new IllegalArgumentException("at least one protocol must be served");
         }
+        this.id = id;
         this.config = config;
         this.dispatch = dispatch;
         this.telemetry = telemetry;
         this.protocols = EnumSet.copyOf(protocols);
         this.clock = clock;
-    }
-
-    public ArmeriaOtlpServer(
-            OtlpReceiverConfig config,
-            PayloadDispatch dispatch,
-            GatewayMetrics telemetry,
-            Set<Protocol> protocols) {
-        this(config, dispatch, telemetry, protocols, Clock.systemUTC());
     }
 
     /// Convenience constructor with no self-observability ([GatewayMetrics#noop]).
@@ -104,15 +100,19 @@ public final class ArmeriaOtlpServer {
     /// @param dispatch  the per-signal dispatch seam
     /// @param protocols the protocols to serve
     public ArmeriaOtlpServer(OtlpReceiverConfig config, PayloadDispatch dispatch, Set<Protocol> protocols) {
-        this(config, dispatch, GatewayMetrics.noop(), protocols, Clock.systemUTC());
+        this(ComponentId.parse("otlp"), config, dispatch, GatewayMetrics.noop(), protocols, Clock.systemUTC());
     }
 
+    /// Binds and starts the server. A call after a successful start does nothing; a call after
+    /// shutdown has begun throws.
+    ///
+    /// @throws IOException when the server cannot start
     public synchronized void start() throws IOException {
         if (shutdownStage != null) {
             throw new IllegalStateException("server is already stopped");
         }
         if (server != null) {
-            throw new IllegalStateException("server already started");
+            return;
         }
         var address = Transports.bindAddress(config.bindHost(), config.port());
         var sb = Server.builder();
@@ -130,7 +130,7 @@ public final class ArmeriaOtlpServer {
         sb.maxRequestLength(0);
         sb.gracefulShutdownTimeout(QUIET_PERIOD, DRAIN_WINDOW);
 
-        var admissionControl = AdmissionControl.of(config, telemetry);
+        var admissionControl = AdmissionControl.of(config, telemetry, id);
         this.admission = admissionControl;
 
         if (protocols.contains(Protocol.GRPC)) {
@@ -191,6 +191,13 @@ public final class ArmeriaOtlpServer {
         if (built != null) {
             built.closeAsync();
         }
+    }
+
+    /// Whether the server has started and shutdown has not begun.
+    ///
+    /// @return true while the server is serving
+    public synchronized boolean isStarted() {
+        return server != null && shutdownStage == null;
     }
 
     public synchronized int port() {

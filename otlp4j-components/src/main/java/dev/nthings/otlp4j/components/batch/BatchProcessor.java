@@ -15,6 +15,7 @@ import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
+import dev.nthings.otlp4j.core.result.LossLedger;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
@@ -87,7 +88,7 @@ public final class BatchProcessor<M> implements Processor<M> {
     private final Object lock = new Object();
     private final Map<MetadataBatchKey, Batch> buffers = new HashMap<>();
     private final AtomicReference<CompletableFuture<Void>> shutdownResult = new AtomicReference<>();
-    private final AtomicReference<FailureAccumulator> failures = new AtomicReference<>(new FailureAccumulator());
+    private final LossLedger losses = new LossLedger();
     private final AtomicLong pendingSubmissions = new AtomicLong();
     private final AtomicLong pendingBytes = new AtomicLong();
     private final AtomicLong pendingUnweighedItems = new AtomicLong();
@@ -117,7 +118,8 @@ public final class BatchProcessor<M> implements Processor<M> {
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         this.provenance = new Provenance(id, ComponentKind.PROCESSOR, signal);
         this.lostItems = Objects.requireNonNull(metrics, "metrics")
-                .counter(LOST_ITEMS_METRIC, "accepted items the batch processor lost before the downstream took them");
+                .counter(LOST_ITEMS_METRIC, "accepted items the batch processor lost before the downstream took them",
+                        GatewayMetrics.attributes(id, signal));
         // Unbounded on purpose: the admission limits above already cover buffered, queued and in-flight
         // work, and a second, entry-count bound could refuse a flush after its ack went out.
         this.queue = new DeliveryQueue<>(
@@ -311,9 +313,7 @@ public final class BatchProcessor<M> implements Processor<M> {
             LOG.warn("batch processor {} lost {} accepted items: delivery queue refused the flush: {}",
                     provenance.componentId(), refused, rejected.message());
             lostItems.add(refused);
-            failures.get().record(refused, rejected.cause() != null
-                    ? rejected.cause()
-                    : new IllegalStateException(rejected.message()));
+            losses.record(refused, rejected);
         }
     }
 
@@ -329,7 +329,7 @@ public final class BatchProcessor<M> implements Processor<M> {
     private void lose(long items, String what, Throwable failure) {
         LOG.warn("batch processor {} lost {} accepted items: {}", provenance.componentId(), items, what, failure);
         lostItems.add(items);
-        failures.get().record(items, failure);
+        losses.rejected(items, failure);
     }
 
     /// The output units of a flushed batch. An item can weigh more alone than inside its submission,
@@ -372,38 +372,20 @@ public final class BatchProcessor<M> implements Processor<M> {
     public CompletionStage<FlushReport> flush(FlushContext context) {
         Objects.requireNonNull(context, "context");
         var deadline = new FlushDeadline(nanoTime.getAsLong(), context.deadline());
-        final FailureAccumulator local;
         synchronized (lock) {
-            for (var key : new ArrayList<>(buffers.keySet())) {
-                var snapshot = removeLocked(key);
-                if (snapshot != null && !snapshot.parts.isEmpty()) {
-                    enqueue(snapshot);
-                }
-            }
-            // Swap under the same lock used by consume/enqueue. If a concurrent flush times out,
-            // its local failures can then be merged into whichever accumulator owns the next barrier
-            // without racing a getAndSet and orphaning the late merge.
-            local = failures.getAndSet(new FailureAccumulator());
+            enqueueAllLocked();
         }
-        var drained = queue.flush(deadline.remaining());
-        var result = new CompletableFuture<FlushReport>();
-        drained.whenComplete((ignored, failure) -> {
-            if (failure != null) {
-                // A timeout has no report result. Preserve local merge/materialisation failures for
-                // the next successful barrier instead of silently losing them with the exceptional stage.
-                synchronized (lock) {
-                    failures.get().merge(local);
-                }
-                result.completeExceptionally(failure);
-            } else {
-                try {
-                    result.complete(local.report().plus(ignored));
-                } catch (Throwable mergeFailure) {
-                    result.completeExceptionally(mergeFailure);
-                }
+        // A timed-out queue flush takes nothing from either ledger, so its losses reach the next flush.
+        return queue.flush(deadline.remaining()).thenApply(queued -> queued.plus(losses.take()));
+    }
+
+    private void enqueueAllLocked() {
+        for (var key : new ArrayList<>(buffers.keySet())) {
+            var snapshot = removeLocked(key);
+            if (snapshot != null && !snapshot.parts.isEmpty()) {
+                enqueue(snapshot);
             }
-        });
-        return result;
+        }
     }
 
     @Override
@@ -420,28 +402,18 @@ public final class BatchProcessor<M> implements Processor<M> {
 
         try {
             var deadline = new FlushDeadline(nanoTime.getAsLong(), context.deadline());
-            final FailureAccumulator local;
             synchronized (lock) {
                 closed = true;
-                for (var key : new ArrayList<>(buffers.keySet())) {
-                    var snapshot = removeLocked(key);
-                    if (snapshot != null && !snapshot.parts.isEmpty()) {
-                        enqueue(snapshot);
-                    }
-                }
-                local = failures.getAndSet(new FailureAccumulator());
+                enqueueAllLocked();
             }
             var drained = queue.drainAndStop(deadline.remaining());
             drained.whenComplete((report, failure) -> {
                 if (failure != null) {
-                    synchronized (lock) {
-                        failures.get().merge(local);
-                    }
                     terminal.completeExceptionally(failure);
                     return;
                 }
                 try {
-                    var combined = local.report().plus(report);
+                    var combined = report.plus(losses.take());
                     if (combined.isSuccess()) {
                         terminal.complete(null);
                     } else {
@@ -515,32 +487,6 @@ public final class BatchProcessor<M> implements Processor<M> {
         @Override
         public int hashCode() {
             return values.hashCode();
-        }
-    }
-
-    private final class FailureAccumulator {
-        private long rejected;
-        private long failed;
-        private @Nullable Throwable first;
-
-        synchronized void record(long items, Throwable failure) {
-            rejected += items;
-            failed++;
-            if (first == null) {
-                first = failure;
-            }
-        }
-
-        synchronized void merge(FailureAccumulator other) {
-            rejected += other.rejected;
-            failed += other.failed;
-            if (first == null) {
-                first = other.first;
-            }
-        }
-
-        synchronized FlushReport report() {
-            return new FlushReport(rejected, 0, failed, first);
         }
     }
 

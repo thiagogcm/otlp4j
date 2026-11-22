@@ -3,9 +3,9 @@ package dev.nthings.otlp4j.transport.internal;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nthings.otlp4j.testing.conformance.TlsTestMaterial;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.Tls;
-import dev.nthings.otlp4j.testing.conformance.TlsTestMaterial;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Timeout;
 class ArmeriaOtlpClientLifecycleTest {
 
     private static OtlpExporterConfig config(Tls tls) {
-        return OtlpExporterConfig.builder(4317).endpoint("localhost", 4317).tls(tls).build();
+        return OtlpExporterConfig.builder().endpoint("localhost", 4317).tls(tls).build();
     }
 
     private static void startAndShutdown(ArmeriaOtlpClient client) {
@@ -28,7 +28,7 @@ class ArmeriaOtlpClientLifecycleTest {
     @DisplayName("a plaintext gRPC client builds and drains")
     @Test
     void plaintextGrpcDrains() {
-        var client = new ArmeriaOtlpClient(config(Tls.disabled()), Protocol.GRPC);
+        var client = new ArmeriaOtlpClient(config(Tls.disabled()), ExporterMetrics.noop());
         assertThatCode(() -> startAndShutdown(client)).doesNotThrowAnyException();
         assertThatThrownBy(client::start).isInstanceOf(IllegalStateException.class);
         assertThatCode(() -> client.shutdown(Duration.ZERO).toCompletableFuture().join())
@@ -40,7 +40,7 @@ class ArmeriaOtlpClientLifecycleTest {
     void incompleteMutualRejected() {
         var tls = Tls.custom(TlsTestMaterial.clientCertPem(), (byte[]) null, TlsTestMaterial.caPem());
         assertThatThrownBy(() -> {
-            var client = new ArmeriaOtlpClient(config(tls), Protocol.GRPC);
+            var client = new ArmeriaOtlpClient(config(tls), ExporterMetrics.noop());
             client.start();
         })
                 .isInstanceOf(IllegalArgumentException.class)

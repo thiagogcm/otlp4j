@@ -23,20 +23,16 @@ import org.jspecify.annotations.Nullable;
 ///
 /// **Implemented subset.** Recognized: `OTEL_EXPORTER_OTLP_ENDPOINT`, `_HEADERS`, `_TIMEOUT`,
 /// `_COMPRESSION`, `_CERTIFICATE`, `_CLIENT_CERTIFICATE`, `_CLIENT_KEY`, `_INSECURE`, and
-/// `_PROTOCOL` (validated only; see below). Deliberately NOT implemented: the per-signal
+/// `_PROTOCOL`. Deliberately NOT implemented: the per-signal
 /// `OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_*` endpoint/header/timeout overrides, because this
 /// gateway is one endpoint, one channel, four signal routes (one [OtlpExporterConfig]), while the
 /// per-signal variables exist to route different signals to different endpoints, which this
 /// single-client model does not support; and any server-side (receiver) environment configuration.
 /// Both gaps are intentional and documented here rather than silently ignored.
 ///
-/// `OTEL_EXPORTER_OTLP_PROTOCOL` is recognized for fail-fast spec-compatibility validation only:
-/// `grpc` and `http/protobuf` are accepted, `http/json` and any other value are rejected with
-/// [IllegalArgumentException]. It does NOT select the transport; that remains the entry point the
-/// caller chose (`OtlpExporter.grpcBuilder()` vs `OtlpExporter.httpBuilder()`).
-/// Validating it here means a value that
-/// conflicts with this gateway's protobuf-only stance (see finding F12 in
-/// `docs/otlp4j-report.md`) fails fast instead of being silently ignored.
+/// `OTEL_EXPORTER_OTLP_PROTOCOL` selects the [OtlpProtocol] unless the caller set one: `grpc` or
+/// `http/protobuf`. `http/json` and any other value are rejected with [IllegalArgumentException]. An
+/// endpoint that the variables leave without a port uses the selected protocol's default port.
 final class OtlpEnv {
 
     static final String ENDPOINT = "OTEL_EXPORTER_OTLP_ENDPOINT";
@@ -80,20 +76,22 @@ final class OtlpEnv {
         }
         var protocol = value(env, PROTOCOL);
         if (protocol != null) {
-            validateProtocol(protocol);
+            var parsed = parseProtocol(protocol);
+            if (!builder.protocolExplicit) {
+                builder.protocol(parsed);
+            }
         }
     }
 
-    /// Validates `OTEL_EXPORTER_OTLP_PROTOCOL` for spec-compatibility; never assigns a builder
-    /// field, since transport selection stays with the entry point the caller chose.
-    private static void validateProtocol(String raw) {
-        switch (raw.strip().toLowerCase(Locale.ROOT)) {
-            case "grpc", "http/protobuf" -> { /* accepted; transport is chosen by the entry point */ }
+    private static OtlpProtocol parseProtocol(String raw) {
+        return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+            case "grpc" -> OtlpProtocol.GRPC;
+            case "http/protobuf" -> OtlpProtocol.HTTP_PROTOBUF;
             case "http/json" -> throw new IllegalArgumentException(
                     PROTOCOL + "=http/json is not supported; this gateway speaks OTLP over protobuf only");
             default -> throw new IllegalArgumentException(
                     PROTOCOL + " must be 'grpc' or 'http/protobuf': " + raw);
-        }
+        };
     }
 
     /// The variable's value, or null when unset. Per the OTEL spec an empty value is treated as

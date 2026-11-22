@@ -32,7 +32,7 @@ import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 
 try (var traces = Pipeline.builder(TRACES)
-        .to(OtlpExporterFactory.grpc(), OtlpExporterConfig.defaults(4317))
+        .to(new OtlpExporterFactory(), OtlpExporterConfig.defaults())
         .build()) {
     traces.start();
     try (var provider = SdkTracerProvider.builder()

@@ -14,7 +14,7 @@ Public library modules use explicit JPMS exports. Reference types are non-null b
 | Lifecycle budgets | `ServiceOptions` | [Lifecycle and deadlines](delivery.md#lifecycle-and-deadlines) |
 | Graph diagnostics | `GraphValidationException`, `Diagnostic`, `DiagnosticCode` in `service.validation` | [Gateway validation](gateways.md#validate-and-inspect-a-graph) |
 | Standalone wire ownership | `OtlpReceiver`, `OtlpExporter` | [Owned transports](transport.md#owned-transports) |
-| Graph wire components | `OtlpReceiverFactory`, `OtlpExporterFactory` | [Transport](transport.md) |
+| Graph wire components | `OtlpReceiverFactory`, `OtlpExporterFactory`, `OtlpProtocol` | [Transport](transport.md) |
 | SDK exporter adaptation | `SdkExporters` | [SDK integration](sdk-integration.md) |
 | Telemetry values | Types in `dev.nthings.otlp4j.model` | [Domain model](model.md) |
 
@@ -28,11 +28,11 @@ All packages below have the prefix `dev.nthings.otlp4j.core`.
 | --- | --- | --- |
 | `.signal` | `SignalDescriptor<T>`, `SignalPair<I, O>`, `Payload<T>`, `RoutingMetadata`, `PayloadSizer` | Signal identity, batch views, and payload weight |
 | `.consumer` | `SignalConsumer<T>`, `SignalConsumers`, `TelemetryInput<T>` | Delivery callbacks and application input |
-| `.consumer` | `ConsumeContext`, `ClientMetadata`, `Deadline` | Request metadata, time budget, cancellation |
+| `.consumer` | `ConsumeContext`, `RequestContext`, `ClientMetadata`, `Deadline` | Request metadata, time budget, cancellation |
 | `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector<I>` | Lifecycle and processing components |
 | `.component` | Component factories, `ComponentConfig`, `ComponentId`, `ComponentKind` | Construction, configuration, identity |
 | `.component` | `ComponentContext`, `CreateContext`, `FlushContext`, `ShutdownContext`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |
-| `.result` | `DeliveryResult`, `Disposition`, `DeliveryReason`, `Provenance`, `FlushReport` | Delivery and drain outcomes |
+| `.result` | `DeliveryResult`, `Disposition`, `DeliveryReason`, `Provenance`, `FlushReport`, `LossLedger` | Delivery and drain outcomes |
 | `.policy` | `BatchPolicy`, `DeliveryQueuePolicy`, `OverflowPolicy`, `RetryPolicy`, `RedeliveryPolicy`, `BackoffPolicy`, `TimeoutPolicy` | Immutable policy values |
 | `.delivery` | `DeliveryQueue<T>`, `QueuedExporter<T>`, `QueueObserver`, `LossListener` | Bounded acknowledge-on-enqueue queue with optional redelivery, and the decorator that puts one in front of an exporter |
 | `.pipeline` | `PipelineId` | Signal and optional pipeline name |
@@ -63,26 +63,28 @@ The [first pipeline](getting-started.md#run-a-first-pipeline) demonstrates a ter
 
 A component receives its metrics handle and clock through the `CreateContext` its factory is given, so `start()` takes no arguments. A processor, an exporter, and a connector are each a `SignalConsumer` of the signal they accept; a connector emits into the consumer it was created with.
 
-Implementations must return non-null completion stages and outcomes, release resources during shutdown, and report delayed losses when flushing buffered work. Preserve request context until ownership transfers. Use the rules in [Delivery and lifecycle](delivery.md) rather than inventing another acknowledgement contract.
+Implementations must return non-null completion stages and outcomes, release resources during shutdown, and report delayed losses when flushing buffered work. A buffering component records each loss after acknowledgement in a `LossLedger` and takes its contents into the report of a flush that completes, so a loss is reported exactly once even when a flush times out.
+
+A custom receiver opens a `RequestContext` per request with the request's own cancellation signal, and closes it once the response is settled. Preserve request context until ownership transfers. Use the rules in [Delivery and lifecycle](delivery.md) rather than inventing another acknowledgement contract.
 
 ## Self-observability
 
-`GatewayMetrics` defines a monotonic counter handle and a sampled gauge registration. Implementations must be thread-safe because components report from concurrent processing and delivery threads. Close gauge registrations when their owners stop.
+`GatewayMetrics` defines a monotonic counter handle and a sampled gauge registration. An instrument is identified by its name and its attributes: the bundled components report under `otlp4j.component`, the component id, and an instrument that covers one signal also under `otlp4j.signal`, so two exporters report separate series of the same instrument. Implementations must be thread-safe because components report from concurrent processing and delivery threads. Close gauge registrations when their owners stop.
 
 Install an implementation through `GatewayBuilder.build(new ComponentContext(metrics, clock))` or an owned transport builder's `.telemetry(metrics)`. Unconfigured runtimes use `GatewayMetrics.noop()`. The [`LoggingGatewayMetrics` sample](../otlp4j-samples/src/main/java/dev/nthings/otlp4j/samples/LoggingGatewayMetrics.java) illustrates an adapter.
 
 The bundled components report these instruments:
 
-| Instrument | Kind | Reports |
-| --- | --- | --- |
-| `otlp4j.exporter.export.success`, `.failure` | Counter | Batches the endpoint acknowledged, and batches rejected or failed in transit |
-| `otlp4j.exporter.export.items`, `.bytes`, `.duration.nanos`, `.retries` | Counter | Items, request bytes, send latency, and retry attempts |
-| `otlp4j.exporter.queue.size` | Gauge | Entries accepted and not yet finished, summed over the exporter queues of one registry |
-| `otlp4j.exporter.queue.refused.items` | Counter | Items refused to the sender because the queue was full or stopping |
-| `otlp4j.exporter.queue.lost.items` | Counter | Items acknowledged and then lost |
-| `otlp4j.batch.lost.items` | Counter | Items the batch processor accepted and then lost |
-| `otlp4j.receiver.admission.in_flight.requests`, `.bytes` | Gauge | Requests and bytes in flight |
-| `otlp4j.receiver.admission.rejected` | Counter | Requests refused at admission |
+| Instrument | Kind | Attributes | Reports |
+| --- | --- | --- | --- |
+| `otlp4j.exporter.export.success`, `.failure` | Counter | component | Batches the endpoint acknowledged, and batches rejected or failed in transit |
+| `otlp4j.exporter.export.items`, `.bytes`, `.duration.nanos`, `.retries` | Counter | component | Items, request bytes, send latency, and retry attempts |
+| `otlp4j.exporter.queue.size` | Gauge | component, signal | Entries accepted and not yet finished |
+| `otlp4j.exporter.queue.refused.items` | Counter | component, signal | Items refused to the sender because the queue was full or stopping |
+| `otlp4j.exporter.queue.lost.items` | Counter | component, signal | Items acknowledged and then lost |
+| `otlp4j.batch.lost.items` | Counter | component, signal | Items the batch processor accepted and then lost |
+| `otlp4j.receiver.admission.in_flight.requests`, `.bytes` | Gauge | component | Requests and bytes in flight |
+| `otlp4j.receiver.admission.rejected` | Counter | component | Requests refused at admission |
 
 `DeliveryQueue` reports each loss to a `LossListener`, and the owning component logs and counts it. The SPI is not an automatic bridge to a monitoring backend, and the SDK exporter bridge does not implement such a backend.
 

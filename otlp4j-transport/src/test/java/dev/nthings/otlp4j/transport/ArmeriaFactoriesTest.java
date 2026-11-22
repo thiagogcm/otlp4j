@@ -48,8 +48,8 @@ class ArmeriaFactoriesTest {
         var gw = Gateway.builder();
         var in = gw.receiver(R, OtlpReceiverFactory.grpc(),
                 OtlpReceiverConfig.defaults(OtlpReceiverFactory.grpc().defaultPort()).withEphemeralPort());
-        var out = gw.exporter(E, OtlpExporterFactory.grpc(),
-                OtlpExporterConfig.defaults(OtlpExporterFactory.grpc().defaultPort())
+        var out = gw.exporter(E, new OtlpExporterFactory(),
+                OtlpExporterConfig.defaults()
                         .toBuilder().endpoint("localhost", sink.port()).build());
         gw.pipeline(TRACES_PIPE, p -> p.from(in).to(out));
         var runtime = cleanup.runtime(gw.build());
@@ -58,7 +58,7 @@ class ArmeriaFactoriesTest {
         var graphPort = graphPort(runtime);
         var sent = Fixtures.traceData(Fixtures.span("GET /cart", Span.Kind.SERVER));
         var wireClient = cleanup.client(
-                OtlpExporter.grpcBuilder().endpoint("localhost", graphPort).build().start());
+                OtlpExporter.builder().endpoint("localhost", graphPort).build().start());
 
         var result = wireClient.export(TRACES, sent).toCompletableFuture().join();
 
@@ -80,8 +80,8 @@ class ArmeriaFactoriesTest {
         var gw = Gateway.builder();
         var in = gw.receiver(R, OtlpReceiverFactory.http(),
                 OtlpReceiverConfig.defaults(OtlpReceiverFactory.http().defaultPort()).withEphemeralPort());
-        var out = gw.exporter(E, OtlpExporterFactory.http(),
-                OtlpExporterConfig.defaults(OtlpExporterFactory.http().defaultPort())
+        var out = gw.exporter(E, new OtlpExporterFactory(),
+                OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build()
                         .toBuilder().endpoint("localhost", sink.port()).build());
         gw.pipeline(TRACES_PIPE, p -> p.from(in).to(out));
         var runtime = cleanup.runtime(gw.build());
@@ -90,7 +90,7 @@ class ArmeriaFactoriesTest {
         var graphPort = graphPort(runtime);
         var sent = Fixtures.traceData(Fixtures.span("GET /cart", Span.Kind.SERVER));
         var wireClient = cleanup.client(
-                OtlpExporter.httpBuilder().endpoint("localhost", graphPort).build().start());
+                OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).endpoint("localhost", graphPort).build().start());
 
         var result = wireClient.export(TRACES, sent).toCompletableFuture().join();
 

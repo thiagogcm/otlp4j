@@ -35,12 +35,12 @@ public final class EmbeddedPipelineDemo {
         if (!endpoint.contains("://")) {
             endpoint = "http://" + endpoint;
         }
-        var exporterConfig = OtlpExporterConfig.builder(4317).endpoint(endpoint).build();
+        var exporterConfig = OtlpExporterConfig.builder().endpoint(endpoint).build();
 
         try (var traces = Pipeline.builder(TRACES)
                 .filter(batch -> batch.spanCount() > 0)
                 .map(EmbeddedPipelineDemo::redactEnduserId)
-                .to(OtlpExporterFactory.grpc(), exporterConfig)
+                .to(new OtlpExporterFactory(), exporterConfig)
                 .build()) {
             traces.start();
             var batch = sampleTraces();

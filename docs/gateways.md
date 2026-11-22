@@ -24,8 +24,8 @@ var receiver = graph.receiver(
         OtlpReceiverConfig.defaults(4317).withEphemeralPort());
 var output = graph.exporter(
         ComponentId.parse("out"),
-        OtlpExporterFactory.grpc(),
-        OtlpExporterConfig.defaults(4317));
+        new OtlpExporterFactory(),
+        OtlpExporterConfig.defaults());
 graph.pipeline(PipelineId.of(TRACES), path -> path.from(receiver).to(output));
 
 try (var runtime = graph.build()) {

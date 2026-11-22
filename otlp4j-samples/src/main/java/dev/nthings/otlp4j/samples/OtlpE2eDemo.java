@@ -114,7 +114,7 @@ public final class OtlpE2eDemo {
             log.info("Gateway receiver started on port {}.", gatewayPort);
 
             // --- Client: export a mixed batch of spans to the gateway and block until it is handled.
-            try (var client = OtlpExporter.grpcBuilder().endpoint("localhost", gatewayPort).build()) {
+            try (var client = OtlpExporter.builder().endpoint("localhost", gatewayPort).build()) {
                 client.start();
                 // A wire failure is a rejected result, not an exception, so the outcome must be read.
                 var result = client.export(TRACES, sampleTraces()).toCompletableFuture().join();
@@ -205,9 +205,9 @@ public final class OtlpE2eDemo {
         var dropEmpty = gw.processor(
                 DROP_EMPTY, ProcessorFactory.filter("drop-empty", TRACES, traces -> traces.spanCount() > 0));
         var batch = gw.processor(BATCH, new BatchProcessorFactory(), batchConfig());
-        var tracesOut = gw.exporter(TRACES_OUT, OtlpExporterFactory.grpc(), OtlpExporterConfig.defaults(backendPort));
+        var tracesOut = gw.exporter(TRACES_OUT, new OtlpExporterFactory(), OtlpExporterConfig.builder().port(backendPort).build());
         var spanCount = gw.connector(SPAN_COUNT, new SpanCountConnectorFactory(), SpanCountConnectorConfig.defaults());
-        var metricsOut = gw.exporter(METRICS_OUT, OtlpExporterFactory.grpc(), OtlpExporterConfig.defaults(backendPort));
+        var metricsOut = gw.exporter(METRICS_OUT, new OtlpExporterFactory(), OtlpExporterConfig.builder().port(backendPort).build());
         gw.pipeline(PipelineId.of(TRACES),
                 p -> p.from(in).via(dropMonitor, enrich, redact, filter, dropEmpty, batch)
                         .to(tracesOut, spanCount));

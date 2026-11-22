@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.core.telemetry;
 
+import java.util.Map;
 import java.util.function.LongSupplier;
 
 /// The shared no-op [GatewayMetrics]: every instrument does nothing, so the default self-observability
@@ -16,12 +17,13 @@ final class NoopGatewayMetrics implements GatewayMetrics {
     private NoopGatewayMetrics() {}
 
     @Override
-    public LongCounter counter(String name, String description) {
+    public LongCounter counter(String name, String description, Map<String, String> attributes) {
         return NO_OP_COUNTER;
     }
 
     @Override
-    public Registration gauge(String name, String description, LongSupplier value) {
+    public Registration gauge(
+            String name, String description, Map<String, String> attributes, LongSupplier value) {
         return NO_OP_REGISTRATION;
     }
 }

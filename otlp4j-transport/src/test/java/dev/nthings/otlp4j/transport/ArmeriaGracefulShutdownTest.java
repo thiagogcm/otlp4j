@@ -3,11 +3,11 @@ package dev.nthings.otlp4j.transport;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.core.result.Disposition;
+import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -111,7 +111,7 @@ class ArmeriaGracefulShutdownTest {
     }
 
     private OtlpExporter exporterTo(boolean grpc, int port) {
-        var exporter = (grpc ? OtlpExporter.grpcBuilder() : OtlpExporter.httpBuilder())
+        var exporter = (grpc ? OtlpExporter.builder() : OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
                 .endpoint("localhost", port)
                 .timeout(Duration.ofSeconds(5))
                 .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))

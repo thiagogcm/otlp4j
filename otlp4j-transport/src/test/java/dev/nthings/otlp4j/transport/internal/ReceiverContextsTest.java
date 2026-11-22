@@ -7,13 +7,10 @@ import com.linecorp.armeria.common.HttpMethod;
 import com.linecorp.armeria.common.HttpRequest;
 import com.linecorp.armeria.common.RequestHeaders;
 import com.linecorp.armeria.server.ServiceRequestContext;
-import dev.nthings.otlp4j.core.consumer.ClientMetadata;
-import dev.nthings.otlp4j.core.consumer.Deadline;
 import io.grpc.Metadata;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -22,8 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 @Timeout(5)
-@DisplayName("ReceiverConsumeContext")
-class ReceiverConsumeContextTest {
+@DisplayName("ReceiverContexts")
+class ReceiverContextsTest {
 
     private static final Clock CLOCK = Clock.systemUTC();
 
@@ -32,7 +29,7 @@ class ReceiverConsumeContextTest {
     void httpDeadlineCallbackRunsExactlyOnce() throws Exception {
         var request = httpRequest();
         request.setRequestTimeoutMillis(50);
-        var context = ReceiverConsumeContext.http(request, CLOCK);
+        var context = ReceiverContexts.http(request, CLOCK);
         try {
             var callbacks = new AtomicInteger();
             var cancelled = new CountDownLatch(1);
@@ -47,24 +44,7 @@ class ReceiverConsumeContextTest {
                     .untilAsserted(() -> assertThat(callbacks).hasValue(2));
             assertThat(context.isCancelled()).isTrue();
         } finally {
-            context.complete();
-        }
-    }
-
-    @Test
-    @DisplayName("completing before a deadline closes the monitor without invoking cancellation")
-    void completeDoesNotTriggerDeadlineCallback() {
-        var context = new ReceiverConsumeContext(ClientMetadata.empty(),
-                Deadline.after(Duration.ofMillis(50), CLOCK), new CompletableFuture<>(), CLOCK);
-        try {
-            var callbacks = new AtomicInteger();
-            context.onCancel(callbacks::incrementAndGet);
-            context.complete();
-
-            await().pollDelay(Duration.ofMillis(100)).atMost(Duration.ofMillis(400))
-                    .untilAsserted(() -> assertThat(callbacks).hasValue(0));
-        } finally {
-            context.complete();
+            context.close();
         }
     }
 
@@ -79,7 +59,7 @@ class ReceiverConsumeContextTest {
         metadata.put(binary, new byte[] {1, 2, 3});
 
         var request = httpRequest();
-        var context = ReceiverConsumeContext.grpc(CLOCK, metadata, request);
+        var context = ReceiverContexts.grpc(CLOCK, metadata, request);
         try {
             assertThat(context.metadata().headers())
                     .containsEntry("x-tenant", List.of("acme", "backup"))
@@ -97,7 +77,7 @@ class ReceiverConsumeContextTest {
             assertThat(callbacks).hasValue(1);
             assertThat(context.isCancelled()).isTrue();
         } finally {
-            context.complete();
+            context.close();
         }
     }
 
@@ -106,7 +86,7 @@ class ReceiverConsumeContextTest {
     void grpcDeadlineCancelsOnce() throws Exception {
         var request = httpRequest();
         request.setRequestTimeoutMillis(50);
-        var context = ReceiverConsumeContext.grpc(CLOCK, new Metadata(), request);
+        var context = ReceiverContexts.grpc(CLOCK, new Metadata(), request);
         try {
             var callbacks = new AtomicInteger();
             var cancelled = new CountDownLatch(1);
@@ -119,7 +99,7 @@ class ReceiverConsumeContextTest {
             assertThat(callbacks).hasValue(1);
             assertThat(context.isCancelled()).isTrue();
         } finally {
-            context.complete();
+            context.close();
         }
     }
 
@@ -128,7 +108,7 @@ class ReceiverConsumeContextTest {
     void httpMetadataPseudoHeadersAndTimeout() throws Exception {
         var request = httpRequest();
         request.setRequestTimeoutMillis(50);
-        var context = ReceiverConsumeContext.http(request, CLOCK);
+        var context = ReceiverContexts.http(request, CLOCK);
         try {
             assertThat(context.metadata().headers())
                     .containsEntry("x-tenant", List.of("acme", "backup"))
@@ -139,7 +119,7 @@ class ReceiverConsumeContextTest {
             assertThat(cancelled.await(2, TimeUnit.SECONDS)).isTrue();
             assertThat(context.isCancelled()).isTrue();
         } finally {
-            context.complete();
+            context.close();
         }
     }
 

@@ -3,15 +3,15 @@ package dev.nthings.otlp4j.transport.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
-import dev.nthings.otlp4j.transport.Tls;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.transport.Tls;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.EnumSet;
@@ -64,16 +64,16 @@ class ArmeriaOtlpServerLifecycleTest {
         assertThatThrownBy(server::start).isInstanceOf(IllegalStateException.class);
     }
 
-    @DisplayName("double start throws IllegalStateException")
+    @DisplayName("a second start keeps the bound server")
     @Test
-    void doubleStartThrows() throws Exception {
+    void secondStartKeepsTheBoundServer() throws Exception {
         var server = new ArmeriaOtlpServer(ephemeral(), NO_OP, GRPC);
         server.start();
         try {
-            assertThat(server.port()).isPositive();
-            assertThatThrownBy(server::start)
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("already started");
+            var port = server.port();
+            server.start();
+            assertThat(server.isStarted()).isTrue();
+            assertThat(server.port()).isPositive().isEqualTo(port);
         } finally {
             server.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
         }

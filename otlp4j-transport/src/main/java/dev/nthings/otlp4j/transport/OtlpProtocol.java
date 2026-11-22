@@ -1,0 +1,25 @@
+package dev.nthings.otlp4j.transport;
+
+/// The OTLP transport an exporter speaks, as named by `OTEL_EXPORTER_OTLP_PROTOCOL`. OTLP/JSON is not
+/// supported.
+public enum OtlpProtocol {
+
+    /// OTLP/gRPC, by default on port 4317 (`grpc`).
+    GRPC(4317),
+
+    /// OTLP/HTTP with binary protobuf bodies, by default on port 4318 (`http/protobuf`).
+    HTTP_PROTOBUF(4318);
+
+    private final int defaultPort;
+
+    OtlpProtocol(int defaultPort) {
+        this.defaultPort = defaultPort;
+    }
+
+    /// The port an endpoint uses when the configuration names none.
+    ///
+    /// @return the default port
+    public int defaultPort() {
+        return defaultPort;
+    }
+}

@@ -21,6 +21,7 @@ import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayRuntime;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpExporterFactory;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 import java.time.Clock;
@@ -134,14 +135,14 @@ public class ReceiveForwardExportBenchmark {
     private static GatewayRuntime buildGateway(String protocol, int backendPort) {
         var gw = Gateway.builder();
         var in = gw.receiver(RECV, receiverFactory(protocol), ephemeralReceiver(protocol));
-        var out = gw.exporter(SINK, exporterFactory(protocol), OtlpExporterConfig.defaults(backendPort));
+        var out = gw.exporter(SINK, new OtlpExporterFactory(), exporterConfig(protocol, backendPort));
         gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
         return gw.build();
     }
 
     private Exporter<TracesData> buildClient(String protocol, int gatewayPort) {
         var ctx = new CreateContext(CLIENT, base);
-        return exporterFactory(protocol).create(ctx, OtlpExporterConfig.defaults(gatewayPort), TRACES);
+        return new OtlpExporterFactory().create(ctx, exporterConfig(protocol, gatewayPort), TRACES);
     }
 
     /// Selects the consolidated OTLP receiver for the chosen wire protocol.
@@ -153,13 +154,12 @@ public class ReceiveForwardExportBenchmark {
         };
     }
 
-    /// Selects the consolidated OTLP exporter for the chosen wire protocol.
-    private static ExporterFactory<OtlpExporterConfig> exporterFactory(String protocol) {
-        return switch (protocol) {
-            case "GRPC" -> OtlpExporterFactory.grpc();
-            case "HTTP" -> OtlpExporterFactory.http();
-            default -> throw new IllegalArgumentException("unknown protocol: " + protocol);
-        };
+    /// An exporter config speaking the chosen wire protocol to localhost `port`.
+    private static OtlpExporterConfig exporterConfig(String protocol, int port) {
+        return OtlpExporterConfig.builder()
+                .protocol(protocol.equals("GRPC") ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
+                .port(port)
+                .build();
     }
 
     /// The chosen factory's default config carries the conventional port for the protocol and is

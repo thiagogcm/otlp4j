@@ -3,13 +3,13 @@ package dev.nthings.otlp4j.transport.internal;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
 import com.google.rpc.Status;
+import com.linecorp.armeria.common.AggregatedHttpRequest;
 import com.linecorp.armeria.common.HttpData;
 import com.linecorp.armeria.common.HttpHeaderNames;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.ResponseHeaders;
-import com.linecorp.armeria.common.AggregatedHttpRequest;
 import com.linecorp.armeria.server.HttpService;
 import com.linecorp.armeria.server.ServiceRequestContext;
 import dev.nthings.otlp4j.codec.DeliveryResultStatuses;
@@ -17,16 +17,17 @@ import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.transport.internal.AdmissionControl;
-import java.io.ByteArrayOutputStream;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.time.Duration;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Locale;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.zip.GZIPInputStream;
 import org.jspecify.annotations.Nullable;
@@ -122,18 +123,18 @@ final class HttpProtocolMapping {
             return completed(text(HttpStatus.BAD_REQUEST, "malformed protobuf: " + e.getMessage()));
         }
 
-        var consumeContext = ReceiverConsumeContext.http(context, clock);
+        var consumeContext = ReceiverContexts.http(context, clock);
         try {
             return dispatch.dispatch(consumeContext, PayloadWire.proto(codec, request))
                     .handle((result, error) -> mapResult(codec, result, error))
                     .whenComplete((response, error) -> {
-                        consumeContext.complete();
+                        consumeContext.close();
                         permit.close();
                     });
         } catch (Throwable failure) {
             // A dispatcher is allowed to reject synchronously. Release admission before mapping the
             // failure so a broken consumer cannot strand the global request/byte slot.
-            consumeContext.complete();
+            consumeContext.close();
             permit.close();
             return completed(mapResult(codec, null, failure));
         }
@@ -148,22 +149,15 @@ final class HttpProtocolMapping {
             var status = HttpStatus.valueOf(DeliveryResultStatuses.httpStatus(rejected));
             log.warn("OTLP/HTTP dispatcher rejected the whole batch; responding {}: {}",
                     status.code(), rejected.message());
-            var retryAfter = DeliveryResultStatuses.retryAfterSeconds(rejected);
-            if (retryAfter.isPresent()) {
-                return textWithRetryAfter(status, retryAfter.getAsLong(), rejected.message());
-            }
-            return text(status, rejected.message());
+            return text(status, rejected.message(), DeliveryResultStatuses.retryAfterSeconds(rejected));
         }
         return HttpResponse.of(HttpStatus.OK, PROTOBUF, codec.deliveryResponse(result).toByteArray());
     }
 
     /// `429` with a `Retry-After` header when `hint` is set, otherwise a plain `429`.
     private static HttpResponse atCapacity(@Nullable Duration hint) {
-        if (hint != null) {
-            return textWithRetryAfter(HttpStatus.TOO_MANY_REQUESTS,
-                    DeliveryResultStatuses.retryAfterSeconds(hint), "receiver at capacity");
-        }
-        return text(HttpStatus.TOO_MANY_REQUESTS, "receiver at capacity");
+        return text(HttpStatus.TOO_MANY_REQUESTS, "receiver at capacity",
+                hint == null ? OptionalLong.empty() : OptionalLong.of(DeliveryResultStatuses.retryAfterSeconds(hint)));
     }
 
     /// Whether `contentType` names the OTLP/HTTP binary-protobuf media type. A null header is
@@ -223,26 +217,13 @@ final class HttpProtocolMapping {
     }
 
     static HttpResponse text(HttpStatus status, @Nullable String message) {
-        return statusResponse(status, message, null);
+        return text(status, message, OptionalLong.empty());
     }
 
-    private static HttpResponse textWithRetryAfter(HttpStatus status, long seconds, @Nullable String message) {
-        var headers = ResponseHeaders.builder(status)
-                .contentType(PROTOBUF)
-                .add(HttpHeaderNames.RETRY_AFTER, Long.toString(seconds))
-                .build();
-        return HttpResponse.of(headers, HttpData.wrap(statusBody(status, message)));
-    }
-
-    private static HttpResponse statusResponse(
-            HttpStatus status, @Nullable String message, @Nullable Duration retryAfter) {
-        var builder = ResponseHeaders.builder(status).contentType(PROTOBUF);
-        if (retryAfter != null) {
-            builder.add(
-                    HttpHeaderNames.RETRY_AFTER,
-                    Long.toString(DeliveryResultStatuses.retryAfterSeconds(retryAfter)));
-        }
-        return HttpResponse.of(builder.build(), HttpData.wrap(statusBody(status, message)));
+    private static HttpResponse text(HttpStatus status, @Nullable String message, OptionalLong retryAfterSeconds) {
+        var headers = ResponseHeaders.builder(status).contentType(PROTOBUF);
+        retryAfterSeconds.ifPresent(seconds -> headers.add(HttpHeaderNames.RETRY_AFTER, Long.toString(seconds)));
+        return HttpResponse.of(headers.build(), HttpData.wrap(statusBody(status, message)));
     }
 
     private static byte[] statusBody(HttpStatus status, @Nullable String message) {

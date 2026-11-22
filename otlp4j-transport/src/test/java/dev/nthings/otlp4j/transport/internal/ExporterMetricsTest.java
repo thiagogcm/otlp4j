@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.transport.internal;
 
+import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -8,10 +9,12 @@ import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
-import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
 import dev.nthings.otlp4j.testing.Fixtures;
+import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -21,6 +24,8 @@ import org.junit.jupiter.api.Test;
 /// [ExporterMetrics#recordRetry] directly, the single boundary through which the exporter facet writes.
 @DisplayName("Exporter self-observability")
 class ExporterMetricsTest {
+
+    private static final ComponentId EXPORTER = ComponentId.parse("otlp/out");
 
     private static final String SUCCESS = "otlp4j.exporter.export.success";
     private static final String FAILURE = "otlp4j.exporter.export.failure";
@@ -40,7 +45,7 @@ class ExporterMetricsTest {
     @Test
     void acknowledgedExportCountsSuccess() {
         var registry = new RecordingGatewayMetrics();
-        ExporterMetrics.from(registry).recordSend(
+        ExporterMetrics.from(registry, EXPORTER).recordSend(
                 tracePayload(), 42L, 1_000L, DeliveryResult.accepted(PROV), null);
         assertThat(registry.counterValue(SUCCESS)).isEqualTo(1);
         assertThat(registry.counterValue(FAILURE)).isZero();
@@ -50,7 +55,7 @@ class ExporterMetricsTest {
     @Test
     void rejectedResultCountsFailure() {
         var registry = new RecordingGatewayMetrics();
-        ExporterMetrics.from(registry).recordSend(
+        ExporterMetrics.from(registry, EXPORTER).recordSend(
                 tracePayload(), 42L, 1_000L, DeliveryResult.retryable("endpoint at capacity", PROV), null);
         assertThat(registry.counterValue(FAILURE)).isEqualTo(1);
         assertThat(registry.counterValue(SUCCESS)).isZero();
@@ -60,7 +65,7 @@ class ExporterMetricsTest {
     @Test
     void failedStageCountsFailure() {
         var registry = new RecordingGatewayMetrics();
-        ExporterMetrics.from(registry).recordSend(
+        ExporterMetrics.from(registry, EXPORTER).recordSend(
                 tracePayload(), 42L, 1_000L, null, new RuntimeException("boom"));
         assertThat(registry.counterValue(FAILURE)).isEqualTo(1);
         assertThat(registry.counterValue(SUCCESS)).isZero();
@@ -73,7 +78,7 @@ class ExporterMetricsTest {
         var payload = tracePayload();
         var expectedItems = payload.itemCount();
         var expectedBytes = 42L;
-        ExporterMetrics.from(registry).recordSend(
+        ExporterMetrics.from(registry, EXPORTER).recordSend(
                 payload, expectedBytes, 4_242L, DeliveryResult.accepted(PROV), null);
         assertThat(registry.counterValue(ITEMS)).isEqualTo(expectedItems);
         assertThat(registry.counterValue(BYTES)).isEqualTo(expectedBytes);
@@ -84,7 +89,7 @@ class ExporterMetricsTest {
     @Test
     void recordRetryCountsEachAttempt() {
         var registry = new RecordingGatewayMetrics();
-        var metrics = ExporterMetrics.from(registry);
+        var metrics = ExporterMetrics.from(registry, EXPORTER);
         metrics.recordRetry();
         metrics.recordRetry();
         metrics.recordRetry();
@@ -93,58 +98,43 @@ class ExporterMetricsTest {
 
     private static final String QUEUE_SIZE = "otlp4j.exporter.queue.size";
 
-    @DisplayName("queue refusals and losses are counted in items")
+    @DisplayName("each exporter reports its own series")
     @Test
-    void queueRefusalsAndLossesAreCounted() {
+    void eachExporterReportsItsOwnSeries() {
         var registry = new RecordingGatewayMetrics();
-        var metrics = ExporterMetrics.from(registry);
+        var other = ComponentId.parse("otlp/other");
+        ExporterMetrics.from(registry, EXPORTER).recordSend(tracePayload(), 10, 1, DeliveryResult.accepted(PROV), null);
+        ExporterMetrics.from(registry, other).recordSend(tracePayload(), 10, 1, null, new IllegalStateException());
 
-        metrics.recordQueueRefused(4);
-        metrics.recordQueueRefused(1);
-        metrics.recordQueueLost(7);
-
-        assertThat(registry.counterValue("otlp4j.exporter.queue.refused.items")).isEqualTo(5);
-        assertThat(registry.counterValue("otlp4j.exporter.queue.lost.items")).isEqualTo(7);
+        assertThat(registry.counterValue(SUCCESS, GatewayMetrics.attributes(EXPORTER))).isEqualTo(1);
+        assertThat(registry.counterValue(FAILURE, GatewayMetrics.attributes(EXPORTER))).isZero();
+        assertThat(registry.counterValue(FAILURE, GatewayMetrics.attributes(other))).isEqualTo(1);
     }
 
-    @DisplayName("the queues of one registry share one depth gauge that sums them and outlives all but the last")
+    @DisplayName("each queue reports refusals, losses and depth under its exporter and signal")
     @Test
-    void queueDepthGaugeSumsAcrossQueuesWithoutClobbering() {
+    void eachQueueReportsUnderItsExporterAndSignal() {
         var registry = new RecordingGatewayMetrics();
-        // Two exporters on one registry, each with queues of its own: a gauge is keyed by name alone,
-        // so a registration per queue would let the last replace the others.
-        var first = ExporterMetrics.from(registry);
-        var second = ExporterMetrics.from(registry);
-        var traces = new java.util.concurrent.atomic.AtomicLong(3);
-        var metricsQueue = new java.util.concurrent.atomic.AtomicLong(4);
-        var logs = new java.util.concurrent.atomic.AtomicLong(5);
+        var traces = new QueueEvents(EXPORTER, TRACES, registry);
+        var metrics = new QueueEvents(EXPORTER, METRICS, registry);
+        var tracesDepth = new AtomicLong(3);
 
-        var a = first.registerQueueSize(traces::get);
-        var b = first.registerQueueSize(metricsQueue::get);
-        var c = second.registerQueueSize(logs::get);
-        assertThat(registry.gaugeValue(QUEUE_SIZE)).isEqualTo(12);
+        traces.refused(4, (DeliveryResult.Rejected) DeliveryResult.shuttingDown("stopping", PROV));
+        traces.lost(7, "given up");
+        metrics.lost(2, "given up");
+        var tracesGauge = traces.depth(tracesDepth::get);
+        var metricsGauge = metrics.depth(() -> 5);
 
-        traces.set(0);
-        assertThat(registry.gaugeValue(QUEUE_SIZE)).isEqualTo(9);
+        var tracesSeries = GatewayMetrics.attributes(EXPORTER, TRACES);
+        assertThat(registry.counterValue("otlp4j.exporter.queue.refused.items", tracesSeries)).isEqualTo(4);
+        assertThat(registry.counterValue("otlp4j.exporter.queue.lost.items", tracesSeries)).isEqualTo(7);
+        assertThat(registry.counterValue("otlp4j.exporter.queue.lost.items")).isEqualTo(9);
+        assertThat(registry.gaugeValue(QUEUE_SIZE, tracesSeries)).isEqualTo(3);
+        assertThat(registry.gaugeValue(QUEUE_SIZE)).isEqualTo(8);
 
-        a.close();
-        a.close();
-        assertThat(registry.gaugeValue(QUEUE_SIZE)).isEqualTo(9);
-        b.close();
+        tracesGauge.close();
+        assertThat(registry.gaugeValue(QUEUE_SIZE, tracesSeries)).isZero();
         assertThat(registry.gaugeValue(QUEUE_SIZE)).isEqualTo(5);
-        c.close();
-        assertThat(registry.gaugeValue(QUEUE_SIZE)).isZero();
-
-        // A queue that starts after the gauge went away registers it afresh.
-        var d = first.registerQueueSize(() -> 2);
-        assertThat(registry.gaugeValue(QUEUE_SIZE)).isEqualTo(2);
-        d.close();
-    }
-
-    @DisplayName("the depth gauge is not registered when self-observability is off")
-    @Test
-    void queueDepthGaugeIsInertUnderNoop() {
-        ExporterMetrics.noop().registerQueueSize(() -> 1).close();
-        ExporterMetrics.from(dev.nthings.otlp4j.core.telemetry.GatewayMetrics.noop()).recordQueueLost(3);
+        metricsGauge.close();
     }
 }

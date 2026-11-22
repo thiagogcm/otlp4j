@@ -10,6 +10,7 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.TelemetryInput;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
+import dev.nthings.otlp4j.core.result.LossLedger;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.service.internal.ApplicationInput;
 import java.time.Duration;
@@ -48,7 +49,8 @@ public final class GatewayRuntime implements AutoCloseable {
     private volatile State state = State.NEW;
     private volatile boolean closing;
     private CompletionStage<Void> shutdown;
-    private FlushReport deferredReport = FlushReport.empty();
+    // Losses a failed flush collected from components; the next flush or the shutdown reports them.
+    private final LossLedger unreported = new LossLedger();
     // At most one outstanding flush per component. A caller timeout never discards its report.
     private final Map<Component, CompletableFuture<FlushReport>> pendingFlushes = new IdentityHashMap<>();
 
@@ -122,7 +124,7 @@ public final class GatewayRuntime implements AutoCloseable {
         }
         return asynchronous(budget, false, () -> {
             requireRunning();
-            var report = deferredReport;
+            var report = FlushReport.empty();
             Throwable first = null;
             for (var ref : dataPathStartOrder.reversed()) {
                 try {
@@ -143,9 +145,11 @@ public final class GatewayRuntime implements AutoCloseable {
                     if (budget.remainingNanos() == 0) { break; }
                 }
             }
-            deferredReport = first == null ? FlushReport.empty() : report;
-            rethrow(first);
-            return report;
+            if (first != null) {
+                unreported.add(report);
+                rethrow(first);
+            }
+            return unreported.take().plus(report);
         });
     }
 
@@ -156,8 +160,9 @@ public final class GatewayRuntime implements AutoCloseable {
         closing = true;
         shutdown = asynchronous(budget, true, () -> {
             if (state == State.CLOSED) { return null; }
-            Throwable first = deferredReport.isSuccess() ? null
-                    : new IllegalStateException("unreported delivery loss: " + deferredReport, deferredReport.firstFailure());
+            var lost = unreported.take();
+            Throwable first = lost.isSuccess() ? null
+                    : new IllegalStateException("unreported delivery loss: " + lost, lost.firstFailure());
             for (var ref : dataPathStartOrder.reversed()) {
                 try {
                     var pending = pendingFlushes.get(ref.component());

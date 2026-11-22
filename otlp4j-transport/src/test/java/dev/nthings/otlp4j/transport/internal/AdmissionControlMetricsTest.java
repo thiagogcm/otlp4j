@@ -3,8 +3,10 @@ package dev.nthings.otlp4j.transport.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
+import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -13,6 +15,8 @@ import org.junit.jupiter.api.Test;
 /// returns the shared no-op singleton.
 @DisplayName("AdmissionControl self-observability")
 class AdmissionControlMetricsTest {
+
+    private static final ComponentId RECEIVER = ComponentId.parse("otlp/in");
 
     private static final String REJECTED = "otlp4j.receiver.admission.rejected";
     private static final String IN_FLIGHT_REQ = "otlp4j.receiver.admission.in_flight.requests";
@@ -23,7 +27,7 @@ class AdmissionControlMetricsTest {
     void cappedControlReportsRejectionsAndInFlight() {
         var registry = new RecordingGatewayMetrics();
         var admission = AdmissionControl.of(
-                OtlpReceiverConfig.builder(4317).maxInFlightRequests(1).build(), registry);
+                OtlpReceiverConfig.builder(4317).maxInFlightRequests(1).build(), registry, RECEIVER);
 
         var permit = admission.tryAcquire(() -> 40);
         assertThat(permit).isNotNull();
@@ -32,7 +36,7 @@ class AdmissionControlMetricsTest {
 
         assertThat(admission.tryAcquire(() -> 10)).isNull();
         assertThat(admission.rejectedCount()).isEqualTo(1);
-        assertThat(registry.counterValue(REJECTED)).isEqualTo(1);
+        assertThat(registry.counterValue(REJECTED, GatewayMetrics.attributes(RECEIVER))).isEqualTo(1);
 
         permit.close();
         assertThat(registry.gaugeValue(IN_FLIGHT_REQ)).isZero();
@@ -43,7 +47,7 @@ class AdmissionControlMetricsTest {
     @Test
     void uncappedWithRegistryStillObserves() {
         var registry = new RecordingGatewayMetrics();
-        var admission = AdmissionControl.of(OtlpReceiverConfig.builder(4317).build(), registry);
+        var admission = AdmissionControl.of(OtlpReceiverConfig.builder(4317).build(), registry, RECEIVER);
 
         // Not the shared singleton: a per-instance counting control that observes but never rejects.
 
@@ -62,7 +66,7 @@ class AdmissionControlMetricsTest {
     void closeUnregistersGaugesIdempotently() {
         var registry = new RecordingGatewayMetrics();
         var admission = AdmissionControl.of(
-                OtlpReceiverConfig.builder(4317).maxInFlightBytes(1000).build(), registry);
+                OtlpReceiverConfig.builder(4317).maxInFlightBytes(1000).build(), registry, RECEIVER);
 
         var permit = admission.tryAcquire(() -> 50);
         assertThat(permit).isNotNull();

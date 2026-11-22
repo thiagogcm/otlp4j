@@ -21,14 +21,14 @@ class OtlpExporterConfigEndpointTest {
         "https://collector/otlp, 443", "https://[::1], 443", "http://[::1]:9, 9"
     })
     void urlDecidesPort(String url, int expected) {
-        assertThat(OtlpExporterConfig.builder(Ports.GRPC).endpoint(url).build().port()).isEqualTo(expected);
-        assertThat(OtlpExporterConfig.builder(Ports.HTTP).endpoint(url).build().port()).isEqualTo(expected);
+        assertThat(OtlpExporterConfig.builder().endpoint(url).build().port()).isEqualTo(expected);
+        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).endpoint(url).build().port()).isEqualTo(expected);
     }
 
     @DisplayName("a portless URL marks the port explicit, so a later environment URL cannot move it")
     @Test
     void portlessUrlIsExplicit() {
-        var cfg = OtlpExporterConfig.builder(Ports.GRPC)
+        var cfg = OtlpExporterConfig.builder()
                 .endpoint("https://ingest.example.com")
                 .fromEnvironment(Map.of(OtlpEnv.ENDPOINT, "http://other:1234")::get)
                 .build();
@@ -40,7 +40,7 @@ class OtlpExporterConfigEndpointTest {
     @DisplayName("a portless URL keeps its path and unwraps an IPv6 host")
     @Test
     void portlessUrlParts() {
-        var cfg = OtlpExporterConfig.builder(Ports.HTTP).endpoint("https://[::1]/otlp").build();
+        var cfg = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).endpoint("https://[::1]/otlp").build();
 
         assertThat(cfg.host()).isEqualTo("::1");
         assertThat(cfg.port()).isEqualTo(443);
@@ -50,8 +50,8 @@ class OtlpExporterConfigEndpointTest {
     @DisplayName("without a URL the seed port is unchanged")
     @Test
     void seedPortWithoutUrl() {
-        assertThat(OtlpExporterConfig.builder(Ports.GRPC).build().port()).isEqualTo(4317);
-        assertThat(OtlpExporterConfig.builder(Ports.HTTP).build().port()).isEqualTo(4318);
-        assertThat(OtlpExporterConfig.builder(Ports.GRPC).endpoint("example", 7).build().port()).isEqualTo(7);
+        assertThat(OtlpExporterConfig.builder().build().port()).isEqualTo(4317);
+        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build().port()).isEqualTo(4318);
+        assertThat(OtlpExporterConfig.builder().endpoint("example", 7).build().port()).isEqualTo(7);
     }
 }

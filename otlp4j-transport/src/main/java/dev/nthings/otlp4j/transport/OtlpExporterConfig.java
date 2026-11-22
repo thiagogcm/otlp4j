@@ -18,14 +18,14 @@ import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 /// The configuration for an OTLP exporter. It is the single source of truth the transport is built
-/// from: the endpoint, the OTLP/HTTP path prefix, the TLS mode, the static request headers and an
+/// from: the [OtlpProtocol], the endpoint, the OTLP/HTTP path prefix, the TLS mode, the static request headers and an
 /// optional per-export header supplier, request-body compression, the neutral [RetryPolicy] (which
 /// nests the backoff schedule), and the neutral [TimeoutPolicy] whose per-attempt bound bounds each
 /// in-flight RPC or connection and whose total bound bounds the whole retrying delivery end to end. No
 /// third-party resilience type appears on it.
 ///
-/// Both the gRPC and HTTP exporter factories accept this one record; each supplies its own default
-/// port through [#defaults(int)]. The wire client
+/// An endpoint without a port uses the protocol's default port: `4317` for gRPC, `4318` for HTTP. The
+/// wire client
 /// ([dev.nthings.otlp4j.transport.internal.ArmeriaOtlpClient]) consumes it directly.
 ///
 /// `path` is an OTLP/HTTP endpoint path prefix (e.g. `/otlp`) prepended to the per-signal paths; gRPC
@@ -42,11 +42,12 @@ import org.jspecify.annotations.Nullable;
 /// a graph exporter that must relay a downstream failure to its sender synchronously. The default is
 /// [DeliveryQueuePolicy#defaults()] and [RedeliveryPolicy#defaults()].
 ///
-/// A standalone [OtlpExporter], built with `grpcBuilder()` or `httpBuilder()` and driven by `export`, is
+/// A standalone [OtlpExporter], built with [OtlpExporter#builder()] and driven by `export`, is
 /// never queued and ignores `queue` and `redelivery`: its caller gets the real end-to-end result of the
 /// wire attempt, bounded by `retry` and `timeout`, and decides for itself what to do with a failure.
 /// The queue's redelivery wraps that bounded attempt, so one redelivery attempt is one `export`.
 ///
+/// @param protocol       the OTLP transport to speak
 /// @param host           the endpoint host
 /// @param port           the endpoint port
 /// @param path           the OTLP/HTTP endpoint path prefix (ignored by gRPC), never null
@@ -61,6 +62,7 @@ import org.jspecify.annotations.Nullable;
 /// @param queue          the per-signal queue of a graph exporter, or null for none
 /// @param redelivery     how the queue redelivers a retryable failure
 public record OtlpExporterConfig(
+        OtlpProtocol protocol,
         String host,
         int port,
         String path,
@@ -78,6 +80,7 @@ public record OtlpExporterConfig(
 
     /// Validates the components, normalizes the path, and defensively copies and validates the headers.
     public OtlpExporterConfig {
+        Objects.requireNonNull(protocol, "protocol");
         Objects.requireNonNull(host, "host");
         Objects.requireNonNull(tls, "tls");
         Objects.requireNonNull(compression, "compression");
@@ -109,16 +112,16 @@ public record OtlpExporterConfig(
         }
     }
 
-    /// The default exporter config for `port`: `localhost:port`, plaintext, no headers, no
+    /// The default exporter config: OTLP/gRPC to `localhost:4317`, plaintext, no headers, no
     /// compression, the default retry policy, a per-attempt and total timeout of ten seconds, and the
     /// default queue and redelivery.
     ///
-    /// @param port the default endpoint port for the transport (`4317` for gRPC, `4318` for HTTP)
     /// @return the default config
-    public static OtlpExporterConfig defaults(int port) {
+    public static OtlpExporterConfig defaults() {
         return new OtlpExporterConfig(
+                OtlpProtocol.GRPC,
                 "localhost",
-                port,
+                OtlpProtocol.GRPC.defaultPort(),
                 "",
                 Tls.disabled(),
                 Map.of(),
@@ -132,12 +135,11 @@ public record OtlpExporterConfig(
                 RedeliveryPolicy.defaults());
     }
 
-    /// A builder seeded with `port` as the endpoint port and all other builder defaults.
+    /// A builder seeded with the [#defaults()].
     ///
-    /// @param port the endpoint port
     /// @return a fresh builder
-    public static Builder builder(int port) {
-        return new Builder(port);
+    public static Builder builder() {
+        return new Builder();
     }
 
     /// A builder seeded with this config's fields, so a caller adjusts only what it needs. Every field
@@ -146,7 +148,10 @@ public record OtlpExporterConfig(
     ///
     /// @return a builder pre-populated from this config
     public Builder toBuilder() {
-        var b = new Builder(port);
+        var b = new Builder();
+        b.protocol = protocol;
+        b.protocolExplicit = true;
+        b.port = port;
         b.host = host;
         b.hostExplicit = true;
         b.portExplicit = true;
@@ -232,8 +237,10 @@ public record OtlpExporterConfig(
     /// reproducing the single-deadline behaviour.
     public static final class Builder {
 
+        private OtlpProtocol protocol = OtlpProtocol.GRPC;
         private String host = "localhost";
-        private int port;
+        // Negative until set: the endpoint then uses the protocol's default port.
+        private int port = -1;
         private String path = "";
         private Tls tls = Tls.disabled();
         private final Map<String, String> headers = new LinkedHashMap<>();
@@ -249,6 +256,7 @@ public record OtlpExporterConfig(
 
         // Which fields the caller set explicitly, so a deferred fromEnvironment() overrides only the
         // untouched ones (env is lowest precedence). Package-private: read/written by [OtlpEnv].
+        boolean protocolExplicit;
         boolean hostExplicit;
         boolean portExplicit;
         boolean pathExplicit;
@@ -257,8 +265,16 @@ public record OtlpExporterConfig(
         boolean compressionExplicit;
         private @Nullable UnaryOperator<String> env = null;
 
-        private Builder(int port) {
-            this.port = port;
+        private Builder() {}
+
+        /// Sets the OTLP transport. An endpoint without an explicit port uses its default port.
+        ///
+        /// @param protocol the protocol
+        /// @return this builder
+        public Builder protocol(OtlpProtocol protocol) {
+            this.protocol = Objects.requireNonNull(protocol, "protocol");
+            this.protocolExplicit = true;
+            return this;
         }
 
         /// Sets the endpoint from a `scheme://host[:port][/prefix]` URL: `https` selects system-trust
@@ -511,7 +527,7 @@ public record OtlpExporterConfig(
             }
             var total = totalTimeout == null ? perAttempt : totalTimeout;
             return new OtlpExporterConfig(
-                    host, port, path, tls, headers, compression, retry,
+                    protocol, host, port < 0 ? protocol.defaultPort() : port, path, tls, headers, compression, retry,
                     new TimeoutPolicy(perAttempt, total), headerSupplier,
                     maxRequestBytes, maxResponseBytes, queue, redelivery);
         }

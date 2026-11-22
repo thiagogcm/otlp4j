@@ -6,11 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.transport.Tls;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.testing.TransportFixtures;
 import dev.nthings.otlp4j.testing.conformance.TlsTestMaterial;
+import dev.nthings.otlp4j.transport.Tls;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,7 +33,7 @@ class ArmeriaMutualTlsTest {
     @Test
     void grpcRequireAcceptsClientCert() {
         var receiver = requireReceiver(OtlpReceiver.grpcBuilder());
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port())
                 .tls(Tls.custom(TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(),
                         TlsTestMaterial.caPem()))
@@ -50,7 +50,7 @@ class ArmeriaMutualTlsTest {
     @Test
     void grpcRequireRejectsCertlessClient() {
         var receiver = requireReceiver(OtlpReceiver.grpcBuilder());
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port())
                 .tls(Tls.trust(TlsTestMaterial.caPem()))
                 .timeout(Duration.ofSeconds(5))
@@ -70,7 +70,7 @@ class ArmeriaMutualTlsTest {
     @Test
     void httpRequireAcceptsClientCert() {
         var receiver = requireReceiver(OtlpReceiver.httpBuilder());
-        var exporter = OtlpExporter.httpBuilder()
+        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("localhost", receiver.port())
                 .tls(Tls.custom(TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(),
                         TlsTestMaterial.caPem()))
@@ -87,7 +87,7 @@ class ArmeriaMutualTlsTest {
     @Test
     void httpRequireRejectsCertlessClient() {
         var receiver = requireReceiver(OtlpReceiver.httpBuilder());
-        var exporter = OtlpExporter.httpBuilder()
+        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("localhost", receiver.port())
                 .tls(Tls.trust(TlsTestMaterial.caPem()))
                 .timeout(Duration.ofSeconds(5))
@@ -116,7 +116,7 @@ class ArmeriaMutualTlsTest {
                 .start();
         cleanup.receiver(receiver);
 
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port())
                 .tls(Tls.trust(TlsTestMaterial.caPem()))
                 .timeout(Duration.ofSeconds(5))

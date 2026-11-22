@@ -1,34 +1,27 @@
 package dev.nthings.otlp4j.transport.internal;
 
 import com.google.protobuf.MessageLite;
-import dev.nthings.otlp4j.codec.DeliveryResultStatuses;
-import dev.nthings.otlp4j.codec.SignalCodec;
-import dev.nthings.otlp4j.codec.PayloadWire;
-import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import com.linecorp.armeria.server.ServiceRequestContext;
+import dev.nthings.otlp4j.codec.DeliveryResultStatuses;
+import dev.nthings.otlp4j.codec.PayloadWire;
+import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import io.grpc.MethodDescriptor;
 import io.grpc.ServerInterceptors;
 import io.grpc.ServerServiceDefinition;
+import io.grpc.ServiceDescriptor;
 import io.grpc.Status;
+import io.grpc.stub.ServerCalls;
 import io.grpc.stub.StreamObserver;
-import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
-import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceResponse;
 import io.opentelemetry.proto.collector.logs.v1.LogsServiceGrpc;
-import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
-import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceResponse;
 import io.opentelemetry.proto.collector.metrics.v1.MetricsServiceGrpc;
-import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
-import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceResponse;
 import io.opentelemetry.proto.collector.profiles.v1development.ProfilesServiceGrpc;
-import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
-import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
 import io.opentelemetry.proto.collector.trace.v1.TraceServiceGrpc;
-import java.util.List;
 import java.time.Clock;
+import java.util.List;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -64,55 +57,47 @@ final class GrpcServiceAdapters {
     ///
     /// @param dispatch  the per-signal dispatch seam
     /// @param admission the shared admission control
+    /// @param clock     the clock request deadlines are measured on
     /// @return the four OTLP collector services; the profiles service first checks the development
     ///     version of each request
     static List<ServerServiceDefinition> create(
             PayloadDispatch dispatch, AdmissionControl admission, Clock clock) {
         return List.of(
-                new TraceServiceAdapter(
-                        request -> dispatchWithContext(
-                                dispatch,
-                                () -> ReceiverConsumeContext.grpc(
-                                        clock, RequestMetadata.current(), ServiceRequestContext.current()),
-                                PayloadWire.proto(SignalCodec.TRACES, request)),
-                        admission).bindService(),
-                new MetricsServiceAdapter(
-                        request -> dispatchWithContext(
-                                dispatch,
-                                () -> ReceiverConsumeContext.grpc(
-                                        clock, RequestMetadata.current(), ServiceRequestContext.current()),
-                                PayloadWire.proto(SignalCodec.METRICS, request)),
-                        admission).bindService(),
-                new LogsServiceAdapter(
-                        request -> dispatchWithContext(
-                                dispatch,
-                                () -> ReceiverConsumeContext.grpc(
-                                        clock, RequestMetadata.current(), ServiceRequestContext.current()),
-                                PayloadWire.proto(SignalCodec.LOGS, request)),
-                        admission).bindService(),
+                service(TraceServiceGrpc.getServiceDescriptor(), TraceServiceGrpc.getExportMethod(),
+                        SignalCodec.TRACES, dispatch, admission, clock),
+                service(MetricsServiceGrpc.getServiceDescriptor(), MetricsServiceGrpc.getExportMethod(),
+                        SignalCodec.METRICS, dispatch, admission, clock),
+                service(LogsServiceGrpc.getServiceDescriptor(), LogsServiceGrpc.getExportMethod(),
+                        SignalCodec.LOGS, dispatch, admission, clock),
                 ServerInterceptors.intercept(
-                        new ProfilesServiceAdapter(
-                                request -> dispatchWithContext(
-                                        dispatch,
-                                        () -> ReceiverConsumeContext.grpc(
-                                                clock, RequestMetadata.current(), ServiceRequestContext.current()),
-                                        PayloadWire.proto(SignalCodec.PROFILES, request)),
-                                admission),
+                        service(ProfilesServiceGrpc.getServiceDescriptor(), ProfilesServiceGrpc.getExportMethod(),
+                                SignalCodec.PROFILES, dispatch, admission, clock),
                         ProfilesDevelopmentVersion.grpcInterceptor()));
     }
 
-    private static CompletionStage<DeliveryResult> dispatchWithContext(
+    /// The service whose one unary `export` method dispatches each request as a payload of `codec`'s
+    /// signal, under a request context closed once the dispatch settles.
+    private static <T, REQ extends MessageLite, RESP extends MessageLite> ServerServiceDefinition service(
+            ServiceDescriptor descriptor,
+            MethodDescriptor<REQ, RESP> export,
+            SignalCodec<T, REQ, RESP> codec,
             PayloadDispatch dispatch,
-            Supplier<ReceiverConsumeContext> contextFactory,
-            Payload<?> payload) {
-        var context = contextFactory.get();
-        try {
-            return dispatch.dispatch(context, payload)
-                    .whenComplete((result, failure) -> context.complete());
-        } catch (Throwable failure) {
-            context.complete();
-            throw failure;
-        }
+            AdmissionControl admission,
+            Clock clock) {
+        Function<REQ, CompletionStage<DeliveryResult>> dispatcher = request -> {
+            var context = ReceiverContexts.grpc(clock, RequestMetadata.current(), ServiceRequestContext.current());
+            try {
+                return dispatch.dispatch(context, PayloadWire.proto(codec, request))
+                        .whenComplete((result, failure) -> context.close());
+            } catch (Throwable failure) {
+                context.close();
+                throw failure;
+            }
+        };
+        return ServerServiceDefinition.builder(descriptor)
+                .addMethod(export, ServerCalls.asyncUnaryCall((request, observer) -> dispatch(
+                        codec.descriptor(), request, observer, dispatcher, codec::deliveryResponse, admission)))
+                .build();
     }
 
     /// Decodes `request` and dispatches to the signal handler, holding an admission permit for the
@@ -211,93 +196,5 @@ final class GrpcServiceAdapters {
                 status.getCode(), rejected.message());
         observer.onError(status.withDescription(rejected.message())
                 .asRuntimeException(GrpcPushback.pushbackTrailers(rejected.retryAfter())));
-    }
-}
-
-final class TraceServiceAdapter extends TraceServiceGrpc.TraceServiceImplBase {
-
-    private final Function<ExportTraceServiceRequest, CompletionStage<DeliveryResult>> dispatcher;
-    private final AdmissionControl admission;
-
-    TraceServiceAdapter(
-            Function<ExportTraceServiceRequest, CompletionStage<DeliveryResult>> dispatcher,
-            AdmissionControl admission) {
-        this.dispatcher = dispatcher;
-        this.admission = admission;
-    }
-
-    @Override
-    public void export(
-            ExportTraceServiceRequest request,
-            StreamObserver<ExportTraceServiceResponse> observer) {
-        GrpcServiceAdapters.dispatch(
-                SignalDescriptor.TRACES, request, observer, dispatcher, SignalCodec.TRACES::deliveryResponse,
-                admission);
-    }
-}
-
-final class MetricsServiceAdapter extends MetricsServiceGrpc.MetricsServiceImplBase {
-
-    private final Function<ExportMetricsServiceRequest, CompletionStage<DeliveryResult>> dispatcher;
-    private final AdmissionControl admission;
-
-    MetricsServiceAdapter(
-            Function<ExportMetricsServiceRequest, CompletionStage<DeliveryResult>> dispatcher,
-            AdmissionControl admission) {
-        this.dispatcher = dispatcher;
-        this.admission = admission;
-    }
-
-    @Override
-    public void export(
-            ExportMetricsServiceRequest request,
-            StreamObserver<ExportMetricsServiceResponse> observer) {
-        GrpcServiceAdapters.dispatch(
-                SignalDescriptor.METRICS, request, observer, dispatcher, SignalCodec.METRICS::deliveryResponse,
-                admission);
-    }
-}
-
-final class LogsServiceAdapter extends LogsServiceGrpc.LogsServiceImplBase {
-
-    private final Function<ExportLogsServiceRequest, CompletionStage<DeliveryResult>> dispatcher;
-    private final AdmissionControl admission;
-
-    LogsServiceAdapter(
-            Function<ExportLogsServiceRequest, CompletionStage<DeliveryResult>> dispatcher,
-            AdmissionControl admission) {
-        this.dispatcher = dispatcher;
-        this.admission = admission;
-    }
-
-    @Override
-    public void export(
-            ExportLogsServiceRequest request,
-            StreamObserver<ExportLogsServiceResponse> observer) {
-        GrpcServiceAdapters.dispatch(
-                SignalDescriptor.LOGS, request, observer, dispatcher, SignalCodec.LOGS::deliveryResponse,
-                admission);
-    }
-}
-
-final class ProfilesServiceAdapter extends ProfilesServiceGrpc.ProfilesServiceImplBase {
-
-    private final Function<ExportProfilesServiceRequest, CompletionStage<DeliveryResult>> dispatcher;
-    private final AdmissionControl admission;
-
-    ProfilesServiceAdapter(
-            Function<ExportProfilesServiceRequest, CompletionStage<DeliveryResult>> dispatcher,
-            AdmissionControl admission) {
-        this.dispatcher = dispatcher;
-        this.admission = admission;
-    }
-
-    @Override
-    public void export(
-            ExportProfilesServiceRequest request,
-            StreamObserver<ExportProfilesServiceResponse> observer) {
-        GrpcServiceAdapters.dispatch(
-                SignalDescriptor.PROFILES, request, observer, dispatcher, SignalCodec.PROFILES::deliveryResponse,
-                admission);
     }
 }

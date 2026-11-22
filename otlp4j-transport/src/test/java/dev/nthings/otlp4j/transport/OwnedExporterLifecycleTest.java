@@ -4,12 +4,12 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.nthings.otlp4j.core.result.DeliveryReason;
-import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
+import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -197,13 +197,14 @@ class OwnedExporterLifecycleTest {
     @ValueSource(booleans = {true, false})
     void expiredDeadlineIsRejectedBeforeRequestPreparation(boolean grpc) {
         var preparations = new AtomicInteger();
-        var config = OtlpExporterConfig.builder(4318).headers(() -> {
+        var config = OtlpExporterConfig.builder()
+                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF).headers(() -> {
             preparations.incrementAndGet();
             return Map.of();
         }).build();
         // A custom context can expose its deadline independently of its cancellation flag.
         var context = new CallerContext(new Deadline(Instant.EPOCH));
-        try (var exporter = exporter(grpc).config(config).build().start()) {
+        try (var exporter = OtlpExporter.builder().config(config).build().start()) {
             assertThatThrownBy(() -> exporter.export(context, TRACES, EMPTY).toCompletableFuture().join())
                     .isInstanceOf(RuntimeException.class);
             assertThat(preparations.get()).isZero();
@@ -215,7 +216,7 @@ class OwnedExporterLifecycleTest {
     }
 
     private static OtlpExporter.Builder exporter(boolean grpc) {
-        return grpc ? OtlpExporter.grpcBuilder() : OtlpExporter.httpBuilder();
+        return grpc ? OtlpExporter.builder() : OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF);
     }
 
     private static final class CallerContext implements ConsumeContext {

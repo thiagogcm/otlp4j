@@ -7,12 +7,18 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.nthings.otlp4j.core.result.Disposition;
+import com.linecorp.armeria.client.grpc.GrpcClients;
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.ComponentKind;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
+import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.result.Disposition;
+import dev.nthings.otlp4j.core.result.Provenance;
+import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.LogsData;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.ProfilesData;
@@ -20,16 +26,10 @@ import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.TransportFixtures;
+import dev.nthings.otlp4j.transport.Compression;
 import io.grpc.Status;
-import com.linecorp.armeria.client.grpc.GrpcClients;
 import io.grpc.StatusRuntimeException;
 import io.opentelemetry.proto.collector.profiles.v1development.ProfilesServiceGrpc;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.Payload;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -167,7 +167,7 @@ class ArmeriaGrpcTransportTest {
         var received = new AtomicReference<TracesData>();
         var receiver = startReceiver(OtlpReceiver.grpcBuilder()
                 .route(TRACES, Consumers.record(TRACES, received)));
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port())
                 .compression(Compression.GZIP)
                 .timeout(Duration.ofSeconds(5))
@@ -206,7 +206,7 @@ class ArmeriaGrpcTransportTest {
     }
 
     private OtlpExporter exporterTo(OtlpReceiver receiver, Duration timeout) {
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port())
                 .timeout(timeout)
                 .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))

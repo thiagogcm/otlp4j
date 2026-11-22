@@ -30,7 +30,7 @@ import dev.nthings.otlp4j.transport.OtlpExporterFactory;
 
 try (var traces = Pipeline.builder(TRACES)
         .filter(data -> data.spanCount() > 0)
-        .to(OtlpExporterFactory.grpc(), OtlpExporterConfig.defaults(4317))
+        .to(new OtlpExporterFactory(), OtlpExporterConfig.defaults())
         .build()) {
     traces.start();
     var result = traces.submit(batch).toCompletableFuture().join();
@@ -75,7 +75,7 @@ import java.time.Duration;
 
 try (var traces = Pipeline.builder(TRACES)
         .via(new BatchProcessorFactory())
-        .to(OtlpExporterFactory.grpc(), OtlpExporterConfig.defaults(4317))
+        .to(new OtlpExporterFactory(), OtlpExporterConfig.defaults())
         .build()) {
     traces.start();
     var admission = traces.submit(batch).toCompletableFuture().join();

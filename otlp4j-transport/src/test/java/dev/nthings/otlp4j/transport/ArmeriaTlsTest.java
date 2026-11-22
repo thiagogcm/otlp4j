@@ -3,14 +3,14 @@ package dev.nthings.otlp4j.transport;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.transport.Tls;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.TransportFixtures;
 import dev.nthings.otlp4j.testing.conformance.TlsTestMaterial;
+import dev.nthings.otlp4j.transport.Tls;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -70,7 +70,7 @@ class ArmeriaTlsTest {
                 .start();
         cleanup.receiver(receiver);
 
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port())
                 .tls(Tls.trust(TlsTestMaterial.caPem()))
                 .timeout(Duration.ofSeconds(5))
@@ -100,7 +100,7 @@ class ArmeriaTlsTest {
                 .start();
         cleanup.receiver(receiver);
 
-        var exporter = OtlpExporter.httpBuilder()
+        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("localhost", receiver.port())
                 .tls(Tls.trust(caFile))
                 .timeout(Duration.ofSeconds(5))
@@ -126,7 +126,7 @@ class ArmeriaTlsTest {
         cleanup.receiver(receiver);
 
         // System-trust client does not trust the self-signed test CA, so the handshake fails.
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port())
                 .tls(Tls.systemTrust())
                 .timeout(Duration.ofSeconds(5))

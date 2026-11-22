@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 import dev.nthings.otlp4j.components.batch.BatchProcessorConfig;
 import dev.nthings.otlp4j.components.batch.BatchProcessorFactory;
 import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
@@ -17,15 +18,14 @@ import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.policy.TimeoutPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.model.Span;
-import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.TracesData;
+import dev.nthings.otlp4j.service.ExporterHandle;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayRuntime;
-import dev.nthings.otlp4j.service.ExporterHandle;
 import dev.nthings.otlp4j.transport.OtlpExporter;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpExporterFactory;
@@ -110,7 +110,7 @@ class BatchedQueuedExporterTest {
     }
 
     private static OtlpExporterConfig toward(Destination destination, Duration timeout) {
-        return OtlpExporterConfig.defaults(4317).toBuilder()
+        return OtlpExporterConfig.defaults().toBuilder()
                 .endpoint("127.0.0.1", destination.receiver.port())
                 .retryPolicy(SHORT_WIRE_RETRY)
                 .timeoutPolicy(new TimeoutPolicy(timeout, timeout))
@@ -135,14 +135,14 @@ class BatchedQueuedExporterTest {
         var exporters = new ArrayList<ExporterHandle>();
         for (var i = 0; i < destinations.size(); i++) {
             exporters.add(gw.exporter(
-                    ComponentId.parse("out" + i), OtlpExporterFactory.grpc(), toward(destinations.get(i), exportTimeout)));
+                    ComponentId.parse("out" + i), new OtlpExporterFactory(), toward(destinations.get(i), exportTimeout)));
         }
         gw.pipeline(PipelineId.of(TRACES),
                 p -> p.from(in).via(batch).to(exporters.toArray(ExporterHandle[]::new)));
         GatewayRuntime runtime = gw.build();
         closeables.add(() -> runtime.shutdown(Duration.ofSeconds(2)).toCompletableFuture().join());
         runtime.start();
-        var sender = OtlpExporter.grpcBuilder()
+        var sender = OtlpExporter.builder()
                 .endpoint("127.0.0.1", runtime.boundPort(in.id()).getAsInt())
                 .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), true))
                 .build()

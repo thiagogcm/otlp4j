@@ -8,6 +8,7 @@ import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.result.FlushReport;
+import dev.nthings.otlp4j.core.result.LossLedger;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import java.time.Duration;
@@ -23,7 +24,6 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 
 /// A bounded delivery boundary. Admission is acknowledged as soon as an entry enters this queue;
@@ -60,9 +60,10 @@ import org.jspecify.annotations.Nullable;
 ///
 /// ## Barrier
 ///
-/// Entries are assigned a monotonically increasing sequence under the admission lock. A flush swaps
-/// the outcome accumulator and waits for all entries at or below its sequence barrier, so submissions
-/// accepted after the call are excluded even when workers complete out of order. The pending set is
+/// Entries are assigned a monotonically increasing sequence under the admission lock. A flush waits for
+/// all entries at or below its sequence barrier, so it never waits for a submission accepted after the
+/// call, even when workers complete out of order. A flush that drains takes the [LossLedger]'s
+/// contents; one that times out takes nothing, so its losses reach the next flush. The pending set is
 /// updated before an entry becomes visible to a worker and removed only after its downstream result is
 /// recorded and its admission ownership released; this avoids the queue-empty/in-flight handoff race.
 /// An entry being redelivered stays pending, so a flush waits for it up to the flush deadline.
@@ -86,10 +87,7 @@ public final class DeliveryQueue<T> {
     private final TreeSet<Long> pending = new TreeSet<>();
     private final List<Thread> workers = new ArrayList<>();
     private final AtomicLong nextSequence = new AtomicLong();
-    private final AtomicReference<Accumulator> active = new AtomicReference<>(new Accumulator());
-    // A timed-out barrier can be observed by a later flush. Keep that state coalesced so repeated
-    // timeouts do not create an unbounded list of empty accumulators while a downstream call hangs.
-    private @Nullable Accumulator carry;
+    private final LossLedger losses = new LossLedger();
 
     private volatile boolean accepting = true;
 
@@ -200,7 +198,7 @@ public final class DeliveryQueue<T> {
                 if (dropped == null) {
                     continue;
                 }
-                dropped.accumulator().drop(dropped.payload().itemCount());
+                losses.dropped(dropped.payload().itemCount(), overflowFailure());
                 lost(dropped.payload().itemCount(), "evicted from a full delivery queue by DROP_OLDEST");
                 completeEntry(dropped);
             }
@@ -210,7 +208,7 @@ public final class DeliveryQueue<T> {
         var admitted = new ArrayList<QueueEntry<T>>(count);
         for (var payload : payloads) {
             var sequence = nextSequence.getAndIncrement();
-            var entry = new QueueEntry<>(sequence, context, payload, active.get(), tracker::complete);
+            var entry = new QueueEntry<>(sequence, context, payload, tracker::complete);
             pending.add(sequence);
             if (!queue.offer(entry)) {
                 // The only cause is a concurrent queue implementation failure; preserve the atomic
@@ -244,7 +242,7 @@ public final class DeliveryQueue<T> {
         for (var payload : payloads) {
             items += payload.itemCount();
         }
-        active.get().drop(items);
+        losses.dropped(items, overflowFailure());
         lost(items, reason);
         onComplete.run();
         var stages = new ArrayList<CompletionStage<DeliveryResult>>(payloads.size());
@@ -312,12 +310,8 @@ public final class DeliveryQueue<T> {
             lastChance = wait == Wait.STOPPED;
         }
         var items = entry.payload().itemCount();
-        synchronized (monitor) {
-            // Keep outcome recording in the admission monitor. A timed-out flush may redirect this
-            // accumulator into the carry accumulator; serializing the two operations prevents a late
-            // delivery from updating an accumulator that was already merged and forgotten.
-            entry.accumulator().record(items, result);
-        }
+        // Record before completing the entry, so a barrier that sees the entry finished finds its loss.
+        losses.record(items, result);
         // Report the loss before completing the entry, so a caller whose flush has returned also sees
         // it in the owner's instruments.
         if (result instanceof DeliveryResult.Rejected rejected) {
@@ -404,14 +398,14 @@ public final class DeliveryQueue<T> {
         synchronized (monitor) {
             // A fatal VM error terminates this worker. Stop admission immediately so callers cannot
             // enqueue work into a queue that may now have no live consumer, and classify every entry
-            // still sitting in the bounded queue against the same failure accumulator.
+            // still sitting in the bounded queue as lost to the same failure.
             accepting = false;
-            entry.accumulator().reject(entry.payload().itemCount(), fatal);
+            losses.rejected(entry.payload().itemCount(), fatal);
             abandoned.add(entry);
             QueueEntry<T> queued;
             while ((queued = queue.poll()) != null) {
                 abandoned.add(queued);
-                queued.accumulator().reject(queued.payload().itemCount(), fatal);
+                losses.rejected(queued.payload().itemCount(), fatal);
             }
         }
         // Wake any entry waiting out a backoff: with a worker dead and admission closed, it gets its
@@ -450,7 +444,7 @@ public final class DeliveryQueue<T> {
             while ((queued = queue.poll()) != null) {
                 abandoned.add(queued);
                 items += queued.payload().itemCount();
-                queued.accumulator().reject(queued.payload().itemCount(), failure);
+                losses.rejected(queued.payload().itemCount(), failure);
             }
         }
         if (abandoned.isEmpty()) {
@@ -471,34 +465,25 @@ public final class DeliveryQueue<T> {
         }
     }
 
-    /// Waits for entries admitted before this call and returns their bounded outcome report. The stage
-    /// fails with a timeout when the barrier cannot drain before the deadline.
+    /// Waits for the entries admitted before this call, then reports every loss not yet reported. The
+    /// stage fails with a timeout when the barrier cannot drain before the deadline; its losses stay
+    /// for the next flush.
     public CompletionStage<FlushReport> flush(Duration deadline) {
         if (deadline == null || deadline.isNegative()) {
             throw new IllegalArgumentException("deadline must be non-negative");
         }
         final long target;
         final long deadlineNanos = saturatingDeadline(deadline);
-        final Accumulator accumulator;
-        final @Nullable Accumulator previous;
         synchronized (monitor) {
             target = nextSequence.get() - 1;
-            accumulator = active.getAndSet(new Accumulator());
-            previous = carry;
-            carry = null;
         }
         var future = new CompletableFuture<FlushReport>();
-        Thread.startVirtualThread(() -> awaitBarrier(target, accumulator, previous, deadlineNanos, future));
+        Thread.startVirtualThread(() -> awaitBarrier(target, deadlineNanos, future));
         return future;
     }
 
-    private void awaitBarrier(
-            long target,
-            Accumulator accumulator,
-            @Nullable Accumulator previous,
-            long deadlineNanos,
-            CompletableFuture<FlushReport> result) {
-        boolean drained = false;
+    private void awaitBarrier(long target, long deadlineNanos, CompletableFuture<FlushReport> result) {
+        boolean drained;
         synchronized (monitor) {
             while (!pending.headSet(target + 1).isEmpty()) {
                 var remaining = deadlineNanos - System.nanoTime();
@@ -514,29 +499,12 @@ public final class DeliveryQueue<T> {
                 }
             }
             drained = pending.headSet(target + 1).isEmpty();
-            if (!drained) {
-                // Preserve the live accumulator objects owned by pending entries. Redirecting under
-                // the same monitor used by deliver() makes late outcomes land in the carried report;
-                // copying counters here would orphan those outcomes after this timeout.
-                if (previous != null) {
-                    accumulator.redirectTo(previous);
-                }
-                if (carry == null) {
-                    carry = previous == null ? accumulator : previous;
-                } else if (carry != (previous == null ? accumulator : previous)) {
-                    (previous == null ? accumulator : previous).redirectTo(carry);
-                }
-            }
         }
-        if (!drained) {
+        if (drained) {
+            result.complete(losses.take());
+        } else {
             result.completeExceptionally(new TimeoutException("delivery queue flush deadline exceeded"));
-            return;
         }
-        var report = accumulator.report();
-        if (previous != null) {
-            report = previous.report().plus(report);
-        }
-        result.complete(report);
     }
 
     /// Stops admission, drains the outstanding entries within the deadline, and terminates workers.
@@ -583,6 +551,10 @@ public final class DeliveryQueue<T> {
         }
     }
 
+    private static IllegalStateException overflowFailure() {
+        return new IllegalStateException("delivery queue overflow dropped a batch");
+    }
+
     private static <T> CompletionStage<DeliveryResult> completed(DeliveryResult result) {
         return CompletableFuture.completedFuture(result);
     }
@@ -598,7 +570,6 @@ public final class DeliveryQueue<T> {
             long sequence,
             ConsumeContext context,
             Payload<T> payload,
-            Accumulator accumulator,
             Runnable onComplete) {}
 
     private static final class GroupCompletion {
@@ -616,99 +587,4 @@ public final class DeliveryQueue<T> {
             }
         }
     }
-
-    private static final class Accumulator {
-        private final AtomicLong rejectedItems = new AtomicLong();
-        private final AtomicLong droppedItems = new AtomicLong();
-        private final AtomicLong failedBatches = new AtomicLong();
-        private final AtomicReference<@Nullable Throwable> firstFailure = new AtomicReference<>();
-        private volatile @Nullable Accumulator delegate;
-
-        void drop(long items) {
-            var root = root();
-            if (root != this) {
-                root.drop(items);
-                return;
-            }
-            droppedItems.addAndGet(items);
-            failedBatches.incrementAndGet();
-            firstFailure.compareAndSet(null, new IllegalStateException("delivery queue overflow dropped a batch"));
-        }
-
-        void record(long items, DeliveryResult result) {
-            var root = root();
-            if (root != this) {
-                root.record(items, result);
-                return;
-            }
-            if (result instanceof DeliveryResult.Partial partial) {
-                rejectedItems.addAndGet(partial.rejectedItems());
-            } else if (result instanceof DeliveryResult.Rejected rejected) {
-                rejectedItems.addAndGet(items);
-                failedBatches.incrementAndGet();
-                var cause = rejected.cause();
-                firstFailure.compareAndSet(
-                        null, cause != null ? cause : new IllegalStateException(rejected.message()));
-            }
-        }
-
-        void reject(long items, Throwable failure) {
-            var root = root();
-            if (root != this) {
-                root.reject(items, failure);
-                return;
-            }
-            rejectedItems.addAndGet(items);
-            failedBatches.incrementAndGet();
-            firstFailure.compareAndSet(null, failure);
-        }
-
-        void merge(Accumulator other) {
-            var target = root();
-            var source = other.root();
-            if (target != this) {
-                target.merge(source);
-                return;
-            }
-            if (source == this) {
-                return;
-            }
-            rejectedItems.addAndGet(source.rejectedItems.get());
-            droppedItems.addAndGet(source.droppedItems.get());
-            failedBatches.addAndGet(source.failedBatches.get());
-            var failure = source.firstFailure.get();
-            if (failure != null) {
-                firstFailure.compareAndSet(null, failure);
-            }
-        }
-
-        FlushReport report() {
-            var root = root();
-            return root == this
-                    ? new FlushReport(
-                            rejectedItems.get(), droppedItems.get(), failedBatches.get(), firstFailure.get())
-                    : root.report();
-        }
-
-        void redirectTo(Accumulator target) {
-            var source = root();
-            var destination = target.root();
-            if (source == destination) {
-                return;
-            }
-            destination.merge(source);
-            source.delegate = destination;
-        }
-
-        private Accumulator root() {
-            var next = delegate;
-            if (next == null) {
-                return this;
-            }
-            var root = next.root();
-            delegate = root;
-            return root;
-        }
-    }
-
 }

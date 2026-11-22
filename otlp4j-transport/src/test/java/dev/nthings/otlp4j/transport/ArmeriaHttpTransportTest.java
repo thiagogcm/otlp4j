@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.model.LogsData;
 import dev.nthings.otlp4j.model.MetricsData;
@@ -17,6 +16,7 @@ import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.TransportFixtures;
+import dev.nthings.otlp4j.transport.Compression;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
@@ -86,7 +86,7 @@ class ArmeriaHttpTransportTest {
         var received = new AtomicReference<TracesData>();
         var receiver = startReceiver(OtlpReceiver.httpBuilder()
                 .route(TRACES, Consumers.record(TRACES, received)));
-        var exporter = OtlpExporter.httpBuilder()
+        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("localhost", receiver.port())
                 .compression(Compression.GZIP)
                 .timeout(Duration.ofSeconds(5))
@@ -107,7 +107,7 @@ class ArmeriaHttpTransportTest {
     }
 
     private OtlpExporter exporterTo(OtlpReceiver receiver) {
-        var exporter = OtlpExporter.httpBuilder()
+        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("localhost", receiver.port())
                 .timeout(Duration.ofSeconds(5))
                 .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))

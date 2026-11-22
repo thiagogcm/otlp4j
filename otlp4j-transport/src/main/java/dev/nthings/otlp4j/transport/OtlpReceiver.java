@@ -10,6 +10,7 @@ import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.internal.ArmeriaOtlpServer;
 import dev.nthings.otlp4j.transport.internal.Protocol;
 import dev.nthings.otlp4j.transport.internal.SignalSource;
+import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.EnumSet;
@@ -17,21 +18,15 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.atomic.AtomicReference;
 
 /** An owned OTLP receiver runtime backed by one Armeria server. */
 public final class OtlpReceiver implements AutoCloseable {
 
     private static final Duration DEFAULT_CLOSE_TIMEOUT = Duration.ofSeconds(10);
 
-    private enum State { NEW, STARTED, STOPPING, STOPPED }
-
     private final Map<SignalDescriptor<?>, SignalSource<?>> sources = new LinkedHashMap<>();
     private final ArmeriaOtlpServer server;
-    private final AtomicReference<State> state = new AtomicReference<>(State.NEW);
-    private CompletionStage<Void> shutdownStage;
 
     private OtlpReceiver(
             ComponentId id,
@@ -58,58 +53,26 @@ public final class OtlpReceiver implements AutoCloseable {
     }
 
     /** Starts the socket synchronously. Calls after a successful start are idempotent. */
-    public synchronized OtlpReceiver start() {
-        var current = state.get();
-        if (current == State.STARTED) {
-            return this;
-        }
-        if (current != State.NEW) {
-            throw new IllegalStateException("receiver is already stopped");
-        }
+    public OtlpReceiver start() {
         try {
             server.start();
-        } catch (Exception failure) {
-            throw failure instanceof RuntimeException runtime
-                    ? runtime
-                    : new IllegalStateException("failed to start receiver", failure);
+        } catch (IOException failure) {
+            throw new IllegalStateException("failed to start receiver", failure);
         }
-        state.set(State.STARTED);
         return this;
     }
 
     public boolean isStarted() {
-        return state.get() == State.STARTED;
+        return server.isStarted();
     }
 
     public int port() {
         return server.port();
     }
 
-    public synchronized CompletionStage<Void> shutdown(Duration timeout) {
-        Objects.requireNonNull(timeout, "timeout");
-        if (timeout.isNegative()) {
-            throw new IllegalArgumentException("timeout must be non-negative");
-        }
-        if (shutdownStage != null) {
-            return shutdownStage;
-        }
-        if (state.get() == State.NEW) {
-            state.set(State.STOPPED);
-            shutdownStage = CompletableFuture.completedStage(null);
-            return shutdownStage;
-        }
-        state.set(State.STOPPING);
-        var result = new CompletableFuture<Void>();
-        shutdownStage = result.minimalCompletionStage();
-        server.shutdown(timeout).whenComplete((ignored, failure) -> {
-            state.set(State.STOPPED);
-            if (failure == null) {
-                result.complete(null);
-            } else {
-                result.completeExceptionally(failure);
-            }
-        });
-        return shutdownStage;
+    /** Stops serving within `timeout`; repeated calls return the first call's stage. */
+    public CompletionStage<Void> shutdown(Duration timeout) {
+        return server.shutdown(timeout);
     }
 
     @Override
@@ -239,6 +202,7 @@ public final class OtlpReceiver implements AutoCloseable {
             // Constructing the Armeria server does not bind or allocate a client/server event loop.
             OtlpReceiver[] holder = new OtlpReceiver[1];
             var server = new ArmeriaOtlpServer(
+                    id,
                     built,
                     (context, payload) -> holder[0].dispatch(context, payload),
                     telemetry,

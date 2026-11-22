@@ -18,10 +18,8 @@ import com.linecorp.armeria.common.HttpRequest;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.grpc.protocol.ArmeriaStatusException;
 import com.linecorp.armeria.common.logging.RequestLog;
-import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.codec.PayloadWire;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.Compression;
+import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
@@ -29,6 +27,9 @@ import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.transport.Compression;
+import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.internal.ClientHeaders;
 import dev.nthings.otlp4j.transport.internal.ExporterMetrics;
 import io.grpc.Metadata;
@@ -114,23 +115,15 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     private boolean closing;
     private @Nullable CompletionStage<Void> shutdownStage;
 
-    /// Standalone and lifecycle-test constructor: no exporter metrics.
+    /// Builds a client speaking the config's protocol; it acquires network resources only on
+    /// [#start()].
     ///
-    /// @param config   the transport config
-    /// @param protocol the wire protocol to speak
-    public ArmeriaOtlpClient(OtlpExporterConfig config, Protocol protocol) {
-        this(config, ExporterMetrics.noop(), protocol);
-    }
-
-    /// Full constructor.
-    ///
-    /// @param config   the transport config
-    /// @param metrics  the exporter's instrument owner
-    /// @param protocol the wire protocol to speak
-    public ArmeriaOtlpClient(OtlpExporterConfig config, ExporterMetrics metrics, Protocol protocol) {
+    /// @param config  the transport config
+    /// @param metrics the exporter's instrument owner
+    public ArmeriaOtlpClient(OtlpExporterConfig config, ExporterMetrics metrics) {
         this.config = config;
         this.metrics = metrics;
-        this.protocol = protocol;
+        this.protocol = config.protocol() == OtlpProtocol.GRPC ? Protocol.GRPC : Protocol.HTTP;
         this.compress = config.compression() == Compression.GZIP;
         this.clientFactory = null;
     }
@@ -138,7 +131,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /** Creates the protocol client resources. This method is idempotent and does no network I/O. */
     public synchronized void start() {
         if (closing) {
-            throw new IllegalStateException("client is already stopping");
+            throw new IllegalStateException("exporter is already stopped");
         }
         if (started) {
             return;
@@ -215,6 +208,13 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
                 httpExport(webClient, SignalCodec.LOGS, config.path() + OtlpHttpPaths.LOGS_PATH));
         exports.put(SignalDescriptor.PROFILES,
                 httpExport(webClient, SignalCodec.PROFILES, config.path() + OtlpHttpPaths.PROFILES_PATH));
+    }
+
+    /// Whether the client has started and shutdown has not begun.
+    ///
+    /// @return true while the client accepts exports
+    public boolean isStarted() {
+        return started;
     }
 
     /// Exports one `payload`, mapping the endpoint's response to a [DeliveryResult] attributed to

@@ -5,25 +5,25 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.CreateContext;
-import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.Exporter;
+import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.ShutdownContext;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
-import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.result.DeliveryReason;
+import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.result.FlushReport;
+import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.TracesData;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import org.junit.jupiter.api.DisplayName;
@@ -43,7 +43,7 @@ class OtlpRuntimeLifecycleTest {
     @Test
     @DisplayName("an exporter is inert until started and rejects work after shutdown")
     void exporterHasExplicitLifecycle() {
-        var exporter = OtlpExporter.httpBuilder()
+        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("127.0.0.1", 1)
                 .build();
         assertThat(exporter.isStarted()).isFalse();
@@ -57,22 +57,22 @@ class OtlpRuntimeLifecycleTest {
                 .hasMessageContaining("already stopped");
         assertThat(exporter.shutdown(SHORT).toCompletableFuture().join()).isNull();
         // A stopped exporter reports shutdown as a typed result; only an exporter that was never
-        // started is a misuse that throws.
+        // started is a misuse, which fails the stage.
         assertThat(exporter.export(TRACES, EMPTY_TRACES.data()).toCompletableFuture().join())
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
                     assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN);
                 });
-        var neverStarted = OtlpExporter.httpBuilder().endpoint("127.0.0.1", 1).build();
-        assertThatThrownBy(() -> neverStarted.export(TRACES, EMPTY_TRACES.data()))
-                .isInstanceOf(IllegalStateException.class)
+        var neverStarted = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).endpoint("127.0.0.1", 1).build();
+        assertThatThrownBy(() -> neverStarted.export(TRACES, EMPTY_TRACES.data()).toCompletableFuture().join())
+                .hasRootCauseInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not been started");
     }
 
     @Test
     @DisplayName("an exporter starts idempotently, bounds context, flushes, and shuts down")
     void exporterLifecycleAndContext() {
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("127.0.0.1", 1)
                 .build();
         exporter.start();
@@ -96,11 +96,11 @@ class OtlpRuntimeLifecycleTest {
     void sharedFacetsUseReferenceCounting() {
         var id = ComponentId.parse("otlp/shared");
         var create = new CreateContext(id, COMPONENT_CONTEXT);
-        var config = OtlpExporterConfig.defaults(4317)
+        var config = OtlpExporterConfig.defaults()
                 .toBuilder()
                 .endpoint("127.0.0.1", 1)
                 .build();
-        var factory = OtlpExporterFactory.grpc();
+        var factory = new OtlpExporterFactory();
         Exporter<?> traces = factory.create(create, config, TRACES);
         Exporter<?> metrics = factory.create(create, config, METRICS);
         var owner = create.sharedComponents().computeIfAbsent(id, () -> {
@@ -139,7 +139,7 @@ class OtlpRuntimeLifecycleTest {
     @Test
     @DisplayName("runtime lifecycle methods reject negative deadlines")
     void negativeDeadlinesRejected() {
-        var exporter = OtlpExporter.httpBuilder().build();
+        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build();
         assertThatThrownBy(() -> exporter.flush(Duration.ofSeconds(-1)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> exporter.shutdown(Duration.ofSeconds(-1)))

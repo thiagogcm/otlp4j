@@ -1,9 +1,10 @@
 package dev.nthings.otlp4j.transport.internal;
 
+import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import java.util.function.LongSupplier;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// The single owner of the exporter's self-observability instruments. One instance is built per
@@ -22,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 /// the retry counter and the boundary that writes the rest.
 public final class ExporterMetrics {
 
-    private static final ExporterMetrics NOOP = new ExporterMetrics(GatewayMetrics.noop());
+    private static final ExporterMetrics NOOP = new ExporterMetrics(GatewayMetrics.noop(), Map.of());
 
     private final GatewayMetrics.LongCounter success;
     private final GatewayMetrics.LongCounter failure;
@@ -30,30 +31,22 @@ public final class ExporterMetrics {
     private final GatewayMetrics.LongCounter bytes;
     private final GatewayMetrics.LongCounter durationNanos;
     private final GatewayMetrics.LongCounter retries;
-    private final GatewayMetrics.LongCounter queueRefused;
-    private final GatewayMetrics.LongCounter queueLost;
-    private final GatewayMetrics telemetry;
 
-    private ExporterMetrics(GatewayMetrics telemetry) {
-        this.telemetry = telemetry;
+    private ExporterMetrics(GatewayMetrics telemetry, Map<String, String> attributes) {
         this.success = telemetry.counter(
-                "otlp4j.exporter.export.success", "batches the endpoint acknowledged");
+                "otlp4j.exporter.export.success", "batches the endpoint acknowledged", attributes);
         this.failure = telemetry.counter(
-                "otlp4j.exporter.export.failure", "batches the endpoint rejected or that failed to send");
+                "otlp4j.exporter.export.failure",
+                "batches the endpoint rejected or that failed to send", attributes);
         this.items = telemetry.counter(
-                "otlp4j.exporter.export.items", "OTLP items sent across all exports");
+                "otlp4j.exporter.export.items", "OTLP items sent across all exports", attributes);
         this.bytes = telemetry.counter(
-                "otlp4j.exporter.export.bytes", "serialized request bytes sent across all exports");
+                "otlp4j.exporter.export.bytes", "serialized request bytes sent across all exports", attributes);
         this.durationNanos = telemetry.counter(
-                "otlp4j.exporter.export.duration.nanos", "accumulated send latency in nanoseconds");
+                "otlp4j.exporter.export.duration.nanos", "accumulated send latency in nanoseconds", attributes);
         this.retries = telemetry.counter(
-                "otlp4j.exporter.export.retries", "retry attempts beyond the first across all exports");
-        this.queueRefused = telemetry.counter(
-                "otlp4j.exporter.queue.refused.items",
-                "items an exporter queue refused to its sender because it was full or stopping");
-        this.queueLost = telemetry.counter(
-                "otlp4j.exporter.queue.lost.items",
-                "items an exporter queue acknowledged and then lost");
+                "otlp4j.exporter.export.retries",
+                "retry attempts beyond the first across all exports", attributes);
     }
 
     /// Builds an instrument owner backed by `telemetry`, registering all the counters once. When
@@ -62,9 +55,12 @@ public final class ExporterMetrics {
     /// read when self-observability is disabled.
     ///
     /// @param telemetry the registry the counters report to
+    /// @param exporter  the exporter the counters are attributed to
     /// @return the instrument owner
-    public static ExporterMetrics from(GatewayMetrics telemetry) {
-        return telemetry == GatewayMetrics.noop() ? NOOP : new ExporterMetrics(telemetry);
+    public static ExporterMetrics from(GatewayMetrics telemetry, ComponentId exporter) {
+        return telemetry == GatewayMetrics.noop()
+                ? NOOP
+                : new ExporterMetrics(telemetry, GatewayMetrics.attributes(exporter));
     }
 
     /// The shared no-op instrument owner, backed by [GatewayMetrics#noop]. Used by a wire client
@@ -104,31 +100,5 @@ public final class ExporterMetrics {
     /// once per scheduled retry.
     public void recordRetry() {
         retries.add(1);
-    }
-
-    /// Records items an exporter queue refused to its sender: the queue was full under `FAIL`, or had
-    /// stopped accepting. The sender was told and owns the retry, so this is backpressure, not loss.
-    ///
-    /// @param items the items in the refused payload
-    public void recordQueueRefused(long items) {
-        queueRefused.add(items);
-    }
-
-    /// Records items an exporter queue acknowledged and then lost: redelivery gave up, a drop policy
-    /// discarded them, or shutdown ended before they were delivered.
-    ///
-    /// @param items the items lost
-    public void recordQueueLost(long items) {
-        queueLost.add(items);
-    }
-
-    /// Registers the depth of one exporter queue. The depth gauge is shared: it reports the total across
-    /// every queue reporting to the same registry, so the several queues of one exporter, one per
-    /// signal, do not replace each other.
-    ///
-    /// @param size the live depth of the queue
-    /// @return a registration to close when the queue stops
-    public GatewayMetrics.Registration registerQueueSize(LongSupplier size) {
-        return telemetry == GatewayMetrics.noop() ? () -> {} : QueueDepthGauge.register(telemetry, size);
     }
 }

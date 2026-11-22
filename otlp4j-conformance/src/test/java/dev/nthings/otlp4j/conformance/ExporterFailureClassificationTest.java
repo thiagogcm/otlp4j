@@ -27,6 +27,7 @@ import dev.nthings.otlp4j.testing.policy.ProgrammedResponse;
 import dev.nthings.otlp4j.transport.OtlpExporter;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpExporterFactory;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 import io.grpc.Grpc;
 import io.grpc.InsecureServerCredentials;
@@ -200,13 +201,16 @@ class ExporterFailureClassificationTest {
     }
 
     private OtlpExporter exporter(Protocol protocol, int port, RetryPolicy retry) {
-        return exporter(protocol, OtlpExporterConfig.builder(4317).host("127.0.0.1").port(port).retryPolicy(retry)
+        return exporter(protocol, OtlpExporterConfig.builder().host("127.0.0.1").port(port).retryPolicy(retry)
                 .build());
     }
 
     private OtlpExporter exporter(Protocol protocol, OtlpExporterConfig config) {
-        var builder = protocol == Protocol.GRPC ? OtlpExporter.grpcBuilder() : OtlpExporter.httpBuilder();
-        return own(builder.config(config).build().start());
+        return own(OtlpExporter.builder().config(config).protocol(otlp(protocol)).build().start());
+    }
+
+    private static OtlpProtocol otlp(Protocol protocol) {
+        return protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF;
     }
 
     private static DeliveryResult send(OtlpExporter exporter) {
@@ -333,7 +337,7 @@ class ExporterFailureClassificationTest {
         });
         server.start();
         cleanup.add(() -> server.stop(0));
-        var config = OtlpExporterConfig.builder(4318).host("127.0.0.1").port(server.getAddress().getPort())
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).host("127.0.0.1").port(server.getAddress().getPort())
                 .retryPolicy(ONCE).maxRequestBytes(8).build();
 
         var rejected = rejected(send(exporter(Protocol.HTTP, config)));
@@ -348,7 +352,7 @@ class ExporterFailureClassificationTest {
     @DisplayName("a 2xx response over maxResponseBytes is permanent: the data was accepted, a retry would duplicate it")
     void httpOversizeResponseIsPermanent() throws Exception {
         var server = http(200, "application/x-protobuf", new byte[256], Map.of());
-        var config = OtlpExporterConfig.builder(4318).host("127.0.0.1").port(server.getAddress().getPort())
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).host("127.0.0.1").port(server.getAddress().getPort())
                 .retryPolicy(ONCE).maxResponseBytes(16).build();
 
         var rejected = rejected(send(exporter(Protocol.HTTP, config)));
@@ -365,7 +369,7 @@ class ExporterFailureClassificationTest {
             attempts.incrementAndGet();
             return Status.UNAVAILABLE.asRuntimeException();
         });
-        var config = OtlpExporterConfig.builder(4317).host("127.0.0.1").port(server.getPort())
+        var config = OtlpExporterConfig.builder().host("127.0.0.1").port(server.getPort())
                 .retryPolicy(ONCE).maxRequestBytes(8).build();
 
         var rejected = rejected(send(exporter(Protocol.GRPC, config)));
@@ -379,7 +383,7 @@ class ExporterFailureClassificationTest {
     @DisplayName("a header supplier returning an invalid header is permanent and not downstream")
     void invalidSuppliedHeaderIsPermanent(Protocol protocol) throws Exception {
         var server = http(200);
-        var config = OtlpExporterConfig.builder(4318).host("127.0.0.1").port(server.getAddress().getPort())
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).host("127.0.0.1").port(server.getAddress().getPort())
                 .retryPolicy(ONCE).headers(() -> Map.of("bad header", "x")).build();
 
         var rejected = rejected(send(exporter(protocol, config)));
@@ -406,7 +410,7 @@ class ExporterFailureClassificationTest {
     void totalDeadlineIsRetryableTimeout(Protocol protocol) {
         try (var server = ProgrammedOtlpServer.start(
                 protocol, List.of(new ProgrammedResponse.Hang(Duration.ofSeconds(10))))) {
-            var config = OtlpExporterConfig.builder(4317).host("127.0.0.1").port(server.port())
+            var config = OtlpExporterConfig.builder().host("127.0.0.1").port(server.port())
                     .timeout(Duration.ofMillis(300)).totalTimeout(Duration.ofMillis(300)).retryPolicy(ONCE).build();
 
             var rejected = rejected(send(exporter(protocol, config)));
@@ -531,10 +535,10 @@ class ExporterFailureClassificationTest {
     private GatewayRuntime gateway(Protocol protocol, OtlpExporterConfig downstream) {
         var builder = Gateway.builder();
         var receiverFactory = protocol == Protocol.GRPC ? OtlpReceiverFactory.grpc() : OtlpReceiverFactory.http();
-        var exporterFactory = protocol == Protocol.GRPC ? OtlpExporterFactory.grpc() : OtlpExporterFactory.http();
         var receiver = builder.receiver(
                 ComponentId.parse("otlp"), receiverFactory, receiverFactory.defaultConfig().withEphemeralPort());
-        var exporter = builder.exporter(ComponentId.parse("out"), exporterFactory, downstream);
+        var exporter = builder.exporter(ComponentId.parse("out"), new OtlpExporterFactory(),
+                downstream.toBuilder().protocol(otlp(protocol)).build());
         builder.pipeline(PipelineId.of(SignalDescriptor.TRACES), p -> p.from(receiver).to(exporter));
         return started(builder);
     }
@@ -559,7 +563,7 @@ class ExporterFailureClassificationTest {
     /// sender. A queued exporter acknowledges first and redelivers behind the sender, so these cases
     /// run the exporter unqueued, where the failure is relayed synchronously.
     private static OtlpExporterConfig downstream(int port, RetryPolicy retry) {
-        return OtlpExporterConfig.builder(4317).host("127.0.0.1").port(port).retryPolicy(retry).noQueue().build();
+        return OtlpExporterConfig.builder().host("127.0.0.1").port(port).retryPolicy(retry).noQueue().build();
     }
 
     private static int upstreamPort(GatewayRuntime runtime) {

@@ -3,17 +3,17 @@ package dev.nthings.otlp4j.transport;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.core.result.Disposition;
 import com.linecorp.armeria.client.WebClient;
 import com.linecorp.armeria.common.HttpData;
 import com.linecorp.armeria.common.HttpHeaderNames;
 import com.linecorp.armeria.common.HttpRequest;
 import com.linecorp.armeria.common.MediaType;
+import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -21,8 +21,8 @@ import dev.nthings.otlp4j.testing.TransportFixtures;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
@@ -62,11 +62,11 @@ class ArmeriaExtraCoverageTest {
                     return DeliveryResult.accepted(Consumers.PROV);
                 })));
 
-        var grpcExporter = OtlpExporter.grpcBuilder()
+        var grpcExporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port()).timeout(Duration.ofSeconds(5))
                 .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false)).build().start();
         cleanup.client(grpcExporter);
-        var httpExporter = OtlpExporter.httpBuilder()
+        var httpExporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("localhost", receiver.port()).timeout(Duration.ofSeconds(5))
                 .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false)).build().start();
         cleanup.client(httpExporter);
@@ -91,7 +91,7 @@ class ArmeriaExtraCoverageTest {
                     metadata.set(context.metadata());
                     return DeliveryResult.acceptedStage(Consumers.PROV);
                 }));
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port())
                 .addHeader("authorization", "Bearer token")
                 .timeout(Duration.ofSeconds(5))
@@ -117,7 +117,7 @@ class ArmeriaExtraCoverageTest {
                     metadata.set(context.metadata());
                     return DeliveryResult.acceptedStage(Consumers.PROV);
                 }));
-        var exporter = OtlpExporter.httpBuilder()
+        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("localhost", receiver.port())
                 .addHeader("authorization", "Bearer token")
                 .timeout(Duration.ofSeconds(5))
@@ -137,7 +137,7 @@ class ArmeriaExtraCoverageTest {
     void grpcRejectionWithCauseMapsToUnavailable() {
         var receiver = start(OtlpReceiver.grpcBuilder()
                 .route(TRACES, Consumers.retryableWithCause("downstream flaked", new IllegalStateException("boom"))));
-        var exporter = OtlpExporter.grpcBuilder()
+        var exporter = OtlpExporter.builder()
                 .endpoint("localhost", receiver.port()).timeout(Duration.ofSeconds(5))
                 .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false)).build().start();
         cleanup.client(exporter);

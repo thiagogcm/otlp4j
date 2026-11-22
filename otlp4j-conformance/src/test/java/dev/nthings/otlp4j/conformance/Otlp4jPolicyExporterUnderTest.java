@@ -1,18 +1,19 @@
 package dev.nthings.otlp4j.conformance;
 
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
-import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
 import dev.nthings.otlp4j.testing.Fixtures;
+import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
 import dev.nthings.otlp4j.testing.conformance.Protocol;
 import dev.nthings.otlp4j.testing.policy.ExportObservation;
 import dev.nthings.otlp4j.testing.policy.ExportProgram;
 import dev.nthings.otlp4j.testing.policy.PolicyExporterUnderTest;
 import dev.nthings.otlp4j.testing.policy.ProgrammedOtlpServer;
 import dev.nthings.otlp4j.transport.OtlpExporter;
+import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import java.time.Duration;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
@@ -91,17 +92,15 @@ final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
     /// The exporter reports to `telemetry`, so the real wire client's per-attempt retry counting is
     /// observable through the exporter's `otlp4j.exporter.export.retries` instrument.
     private OtlpExporter buildExporter(int port, ExportProgram program, RecordingGatewayMetrics telemetry) {
-        var config = OtlpExporterConfig.builder(4317)
+        var config = OtlpExporterConfig.builder()
+                .protocol(protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
                 .host("127.0.0.1")
                 .port(port)
                 .timeout(program.timeout().perAttempt())
                 .totalTimeout(program.timeout().total())
                 .retryPolicy(program.retry())
                 .build();
-        return switch (protocol) {
-            case GRPC -> OtlpExporter.grpcBuilder().config(config).telemetry(telemetry).build().start();
-            case HTTP -> OtlpExporter.httpBuilder().config(config).telemetry(telemetry).build().start();
-        };
+        return OtlpExporter.builder().config(config).telemetry(telemetry).build().start();
     }
 
     private static TracesData batch() {

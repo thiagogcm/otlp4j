@@ -19,9 +19,9 @@ import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
+import dev.nthings.otlp4j.service.ExporterHandle;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayRuntime;
-import dev.nthings.otlp4j.service.ExporterHandle;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
 import java.time.Clock;
@@ -132,8 +132,8 @@ class QueuedExporterWireTest {
     }
 
     private static OtlpExporterConfig.Builder toward(boolean grpc, Destination destination) {
-        var factory = grpc ? OtlpExporterFactory.grpc() : OtlpExporterFactory.http();
-        return OtlpExporterConfig.defaults(factory.defaultPort()).toBuilder()
+        return OtlpExporterConfig.builder()
+                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("127.0.0.1", destination.port())
                 .retryPolicy(SHORT_WIRE_RETRY)
                 .redelivery(redelivery(20, 30_000));
@@ -143,7 +143,7 @@ class QueuedExporterWireTest {
     private GatewayRuntime graph(
             boolean grpc, RecordingGatewayMetrics metrics, List<OtlpExporterConfig> exporters) {
         var receiverFactory = grpc ? OtlpReceiverFactory.grpc() : OtlpReceiverFactory.http();
-        var exporterFactory = grpc ? OtlpExporterFactory.grpc() : OtlpExporterFactory.http();
+        var exporterFactory = new OtlpExporterFactory();
         var gw = Gateway.builder();
         var in = gw.receiver(
                 IN, receiverFactory, OtlpReceiverConfig.defaults(receiverFactory.defaultPort()).withEphemeralPort());
@@ -160,7 +160,7 @@ class QueuedExporterWireTest {
 
     private static OtlpExporter sender(boolean grpc, GatewayRuntime runtime) {
         var port = runtime.boundPort(IN).getAsInt();
-        var builder = grpc ? OtlpExporter.grpcBuilder() : OtlpExporter.httpBuilder();
+        var builder = grpc ? OtlpExporter.builder() : OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF);
         return cleanup.client(builder.endpoint("127.0.0.1", port).retryPolicy(NO_WIRE_RETRY).build().start());
     }
 
@@ -414,8 +414,7 @@ class QueuedExporterWireTest {
     @DisplayName("a standalone OtlpExporter is unqueued: the caller gets the real end-to-end result of the wire attempt")
     void standaloneExporterIsUnqueued(boolean grpc) {
         var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
-        var builder = grpc ? OtlpExporter.grpcBuilder() : OtlpExporter.httpBuilder();
-        var exporter = cleanup.client(builder
+        var exporter = cleanup.client(OtlpExporter.builder()
                 .config(toward(grpc, destination).build())
                 .build()
                 .start());

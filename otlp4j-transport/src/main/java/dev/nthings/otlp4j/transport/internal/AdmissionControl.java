@@ -1,9 +1,11 @@
 package dev.nthings.otlp4j.transport.internal;
 
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -53,23 +55,24 @@ public final class AdmissionControl implements AutoCloseable {
         this.maxRequests = 0;
         this.maxBytes = 0L;
         this.retryAfterHint = null;
-        this.rejectedCounter = GatewayMetrics.noop().counter("otlp4j.receiver.admission.rejected", "");
+        this.rejectedCounter = GatewayMetrics.noop().counter("otlp4j.receiver.admission.rejected", "", Map.of());
         this.registrations = List.of();
     }
 
     /// A per-instance counting control: registers the in-flight gauges and the rejected counter
     /// against `telemetry` (which may be [GatewayMetrics#noop] when a cap is set without a registry).
-    private AdmissionControl(OtlpReceiverConfig config, GatewayMetrics telemetry) {
+    private AdmissionControl(OtlpReceiverConfig config, GatewayMetrics telemetry, ComponentId receiver) {
         this.maxRequests = config.maxInFlightRequests();
         this.maxBytes = config.maxInFlightBytes();
         this.retryAfterHint = config.throttleRetryAfter();
+        var attributes = GatewayMetrics.attributes(receiver);
         this.rejectedCounter = telemetry.counter("otlp4j.receiver.admission.rejected",
-                "requests rejected at admission because the receiver was at capacity");
+                "requests rejected at admission because the receiver was at capacity", attributes);
         this.registrations = List.of(
                 telemetry.gauge("otlp4j.receiver.admission.in_flight.requests",
-                        "decoded export requests currently admitted and in flight", requests::get),
+                        "decoded export requests currently admitted and in flight", attributes, requests::get),
                 telemetry.gauge("otlp4j.receiver.admission.in_flight.bytes",
-                        "decoded request bytes currently admitted and in flight", bytes::get));
+                        "decoded request bytes currently admitted and in flight", attributes, bytes::get));
     }
 
     /// Builds admission control from the config alone, with no self-observability
@@ -78,7 +81,7 @@ public final class AdmissionControl implements AutoCloseable {
     /// @param config the receiver config
     /// @return the admission control for this receiver
     public static AdmissionControl of(OtlpReceiverConfig config) {
-        return of(config, GatewayMetrics.noop());
+        return of(config, GatewayMetrics.noop(), ComponentId.parse("otlp"));
     }
 
     /// Builds admission control, reporting to `telemetry`. Returns the shared no-op [#unlimited()]
@@ -88,13 +91,14 @@ public final class AdmissionControl implements AutoCloseable {
     ///
     /// @param config    the receiver config
     /// @param telemetry the self-observability registry
+    /// @param receiver  the receiver the instruments are attributed to
     /// @return the admission control for this receiver
-    public static AdmissionControl of(OtlpReceiverConfig config, GatewayMetrics telemetry) {
+    public static AdmissionControl of(OtlpReceiverConfig config, GatewayMetrics telemetry, ComponentId receiver) {
         boolean uncapped = config.maxInFlightRequests() == 0 && config.maxInFlightBytes() == 0L;
         if (uncapped && telemetry == GatewayMetrics.noop()) {
             return UNLIMITED;
         }
-        return new AdmissionControl(config, telemetry);
+        return new AdmissionControl(config, telemetry, receiver);
     }
 
     /// The shared no-op instance: every acquire succeeds, nothing is counted.

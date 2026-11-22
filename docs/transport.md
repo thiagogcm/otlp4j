@@ -7,10 +7,11 @@ Add `otlp4j-transport` for OTLP receivers and exporters. The bundled implementat
 | Use | gRPC | HTTP binary protobuf |
 | --- | --- | --- |
 | Graph receiver factory | `OtlpReceiverFactory.grpc()` | `OtlpReceiverFactory.http()` |
-| Graph exporter factory | `OtlpExporterFactory.grpc()` | `OtlpExporterFactory.http()` |
 | Owned receiver builder | `OtlpReceiver.grpcBuilder()` | `OtlpReceiver.httpBuilder()` |
-| Owned exporter builder | `OtlpExporter.grpcBuilder()` | `OtlpExporter.httpBuilder()` |
+| Exporter configuration | `OtlpProtocol.GRPC`, the default | `OtlpProtocol.HTTP_PROTOBUF` |
 | Default port | 4317 | 4318 |
+
+An exporter's protocol is part of its `OtlpExporterConfig`, so one `OtlpExporterFactory` and one `OtlpExporter.builder()` serve both; set it with `protocol(...)` or `OTEL_EXPORTER_OTLP_PROTOCOL`. An endpoint without a port uses the protocol's default port.
 
 Both protocols carry all four signals. HTTP uses `POST` and `application/x-protobuf` with these routes:
 
@@ -27,14 +28,16 @@ Profiles are a `v1development` signal, and a request can name its schema version
 
 ## Configure an exporter
 
-`OtlpExporterConfig` holds the endpoint, optional HTTP path prefix, headers, TLS, compression, retry policy, timeout policy, request/response byte caps, and the graph exporter's queue and redelivery policy. Use the record's builder for graph factories or pass the built record to an owned exporter.
+`OtlpExporterConfig` holds the protocol, the endpoint, optional HTTP path prefix, headers, TLS, compression, retry policy, timeout policy, request/response byte caps, and the graph exporter's queue and redelivery policy. Use the record's builder for graph factories or pass the built record to an owned exporter.
 
 ```java
 import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import java.time.Duration;
 
-var config = OtlpExporterConfig.builder(4318)
+var config = OtlpExporterConfig.builder()
+        .protocol(OtlpProtocol.HTTP_PROTOBUF)
         .endpoint("https://telemetry.example.com:4318/otlp")
         .compression(Compression.GZIP)
         .timeout(Duration.ofSeconds(3))
@@ -77,7 +80,7 @@ import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import java.time.Duration;
 
-var config = OtlpExporterConfig.builder(4317)
+var config = OtlpExporterConfig.builder()
         .endpoint("backend.example.com", 4317)
         .queue(new DeliveryQueuePolicy(5_000, 10, OverflowPolicy.FAIL))
         .redelivery(new RedeliveryPolicy(
@@ -86,7 +89,7 @@ var config = OtlpExporterConfig.builder(4317)
         .build();
 ```
 
-With `noQueue()` the graph exporter exports synchronously and nothing redelivers: a retryable failure reaches the upstream sender as `503` or `UNAVAILABLE`, and a permanent one as `500` or `INTERNAL`. The queue settings apply to an exporter registered in a gateway or pipeline. An owned `OtlpExporter` from `grpcBuilder()` or `httpBuilder()` has no queue: its caller gets the result of the bounded export and decides what to do with it.
+With `noQueue()` the graph exporter exports synchronously and nothing redelivers: a retryable failure reaches the upstream sender as `503` or `UNAVAILABLE`, and a permanent one as `500` or `INTERNAL`. The queue settings apply to an exporter registered in a gateway or pipeline. An owned `OtlpExporter` from `OtlpExporter.builder()` has no queue: its caller gets the result of the bounded export and decides what to do with it.
 
 ## Receiver admission and size limits
 
@@ -210,9 +213,9 @@ Environment loading is opt-in through `OtlpExporterConfig.Builder.fromEnvironmen
 | `CERTIFICATE` | PEM server trust file |
 | `CLIENT_CERTIFICATE`, `CLIENT_KEY` | Paired PEM client credentials |
 | `INSECURE` | Plaintext when true and no endpoint dictates the scheme |
-| `PROTOCOL` | Validate `grpc` or `http/protobuf`; does not select the transport |
+| `PROTOCOL` | `grpc` or `http/protobuf` selects the protocol; `http/json` is rejected |
 
-Select the protocol through its factory or owned builder. Per-signal variables and receiver environment configuration are not implemented. Use separate exporter registrations for different signal endpoints.
+Per-signal variables and receiver environment configuration are not implemented. Use separate exporter registrations for different signal endpoints.
 
 ## Exact payload sizing
 
@@ -227,7 +230,7 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 
 import dev.nthings.otlp4j.transport.OtlpExporter;
 
-try (var exporter = OtlpExporter.grpcBuilder().endpoint("localhost", 4317).build()) {
+try (var exporter = OtlpExporter.builder().endpoint("localhost", 4317).build()) {
     exporter.start();
     var result = exporter.export(TRACES, batch).toCompletableFuture().join();
     System.out.println(result);

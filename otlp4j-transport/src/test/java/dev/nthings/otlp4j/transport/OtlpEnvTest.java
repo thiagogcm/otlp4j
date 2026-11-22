@@ -17,7 +17,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 class OtlpEnvTest {
 
     private static OtlpExporterConfig fromEnv(Map<String, String> env) {
-        return OtlpExporterConfig.builder(4317).fromEnvironment(env::get).build();
+        return OtlpExporterConfig.builder().fromEnvironment(env::get).build();
     }
 
     @DisplayName("http endpoint maps to host/port with plaintext TLS")
@@ -47,9 +47,9 @@ class OtlpEnvTest {
         "https://[::1], 443", "http://[::1], 80"
     })
     void endpointPortFollowsScheme(String url, int expected) {
-        assertThat(OtlpExporterConfig.builder(4317).fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
+        assertThat(OtlpExporterConfig.builder().fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
                 .build().port()).isEqualTo(expected);
-        assertThat(OtlpExporterConfig.builder(4318).fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
+        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
                 .build().port()).isEqualTo(expected);
     }
 
@@ -77,18 +77,18 @@ class OtlpEnvTest {
     void explicitPortBeatsPortlessEnvEndpoint() {
         var env = Map.of(OtlpEnv.ENDPOINT, "https://collector");
 
-        assertThat(OtlpExporterConfig.builder(4317).port(9999).fromEnvironment(env::get).build().port())
+        assertThat(OtlpExporterConfig.builder().port(9999).fromEnvironment(env::get).build().port())
                 .isEqualTo(9999);
-        assertThat(OtlpExporterConfig.builder(4317).fromEnvironment(env::get).port(9999).build().port())
+        assertThat(OtlpExporterConfig.builder().fromEnvironment(env::get).port(9999).build().port())
                 .isEqualTo(9999);
     }
 
     @DisplayName("without an endpoint the builder's seed port is unchanged")
     @Test
     void noEndpointKeepsSeedPort() {
-        assertThat(OtlpExporterConfig.builder(4317).fromEnvironment(Map.<String, String>of()::get).build().port())
+        assertThat(OtlpExporterConfig.builder().fromEnvironment(Map.<String, String>of()::get).build().port())
                 .isEqualTo(4317);
-        assertThat(OtlpExporterConfig.builder(4318).fromEnvironment(Map.of(OtlpEnv.INSECURE, "true")::get)
+        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).fromEnvironment(Map.of(OtlpEnv.INSECURE, "true")::get)
                 .build().port()).isEqualTo(4318);
     }
 
@@ -245,7 +245,7 @@ class OtlpEnvTest {
     @DisplayName("env headers fill unset keys but never override explicit ones")
     @Test
     void headersMerge() {
-        var merged = OtlpExporterConfig.builder(4317)
+        var merged = OtlpExporterConfig.builder()
                 .addHeader("authorization", "Bearer keep-me")
                 .addHeader("x-tenant", "old")
                 .fromEnvironment(Map.of(OtlpEnv.HEADERS, "x-tenant=new,x-trace=on")::get)
@@ -260,7 +260,7 @@ class OtlpEnvTest {
     @DisplayName("explicit headers win over env headers regardless of call order")
     @Test
     void explicitHeadersWinRegardlessOfOrder() {
-        var cfg = OtlpExporterConfig.builder(4317)
+        var cfg = OtlpExporterConfig.builder()
                 .fromEnvironment(Map.of(OtlpEnv.HEADERS, "x-tenant=env,x-trace=on")::get)
                 .addHeader("x-tenant", "explicit") // set after fromEnvironment(), still wins
                 .build();
@@ -301,19 +301,33 @@ class OtlpEnvTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    @DisplayName("PROTOCOL=grpc is accepted and does not alter any built-in default")
+    @DisplayName("PROTOCOL=grpc selects gRPC on its default port")
     @Test
-    void protocolGrpcAccepted() {
-        var cfg = fromEnv(Map.of(OtlpEnv.PROTOCOL, "grpc"));
-
-        assertThat(cfg).isEqualTo(OtlpExporterConfig.builder(4317).build());
+    void protocolGrpcSelectsGrpc() {
+        assertThat(fromEnv(Map.of(OtlpEnv.PROTOCOL, "grpc"))).isEqualTo(OtlpExporterConfig.builder().build());
     }
 
-    @DisplayName("PROTOCOL=http/protobuf is accepted, case-insensitively")
+    @DisplayName("PROTOCOL=http/protobuf selects OTLP/HTTP on port 4318, case-insensitively")
     @Test
-    void protocolHttpProtobufAccepted() {
-        assertThat(fromEnv(Map.of(OtlpEnv.PROTOCOL, "http/protobuf"))).isEqualTo(OtlpExporterConfig.builder(4317).build());
-        assertThat(fromEnv(Map.of(OtlpEnv.PROTOCOL, "HTTP/PROTOBUF"))).isEqualTo(OtlpExporterConfig.builder(4317).build());
+    void protocolHttpProtobufSelectsHttp() {
+        var expected = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build();
+
+        assertThat(fromEnv(Map.of(OtlpEnv.PROTOCOL, "http/protobuf"))).isEqualTo(expected);
+        assertThat(fromEnv(Map.of(OtlpEnv.PROTOCOL, "HTTP/PROTOBUF"))).isEqualTo(expected);
+        assertThat(expected.port()).isEqualTo(4318);
+    }
+
+    @DisplayName("PROTOCOL keeps an endpoint's own port and yields to an explicit protocol")
+    @Test
+    void protocolYieldsToExplicitSettings() {
+        var env = Map.of(OtlpEnv.PROTOCOL, "http/protobuf", OtlpEnv.ENDPOINT, "http://collector:9000");
+
+        var fromEnvOnly = fromEnv(env);
+        var explicit = OtlpExporterConfig.builder().protocol(OtlpProtocol.GRPC).fromEnvironment(env::get).build();
+
+        assertThat(fromEnvOnly.protocol()).isEqualTo(OtlpProtocol.HTTP_PROTOBUF);
+        assertThat(fromEnvOnly.port()).isEqualTo(9000);
+        assertThat(explicit.protocol()).isEqualTo(OtlpProtocol.GRPC);
     }
 
     @DisplayName("PROTOCOL=http/json is rejected: this gateway is protobuf-only")
@@ -334,13 +348,13 @@ class OtlpEnvTest {
     @DisplayName("an empty environment leaves every built-in default intact")
     @Test
     void emptyEnvIsDefaults() {
-        assertThat(fromEnv(Map.of())).isEqualTo(OtlpExporterConfig.builder(4317).build());
+        assertThat(fromEnv(Map.of())).isEqualTo(OtlpExporterConfig.builder().build());
     }
 
     @DisplayName("explicit setters after fromEnvironment() override the environment")
     @Test
     void builderWinsAfterEnv() {
-        var cfg = OtlpExporterConfig.builder(4317)
+        var cfg = OtlpExporterConfig.builder()
                 .fromEnvironment(Map.of(OtlpEnv.ENDPOINT, "http://collector:4317")::get)
                 .endpoint("override", 9999)
                 .build();
@@ -352,7 +366,7 @@ class OtlpEnvTest {
     @DisplayName("explicit setters win over the environment even when called before fromEnvironment()")
     @Test
     void settersWinRegardlessOfOrder() {
-        var cfg = OtlpExporterConfig.builder(4317)
+        var cfg = OtlpExporterConfig.builder()
                 .endpoint("pre", 1)
                 .fromEnvironment(Map.of(OtlpEnv.ENDPOINT, "http://collector:4317")::get)
                 .build();
@@ -365,7 +379,7 @@ class OtlpEnvTest {
     @Test
     void envIsLowestPrecedencePerField() {
         // Port is set explicitly; the env endpoint still supplies host and TLS but not the port.
-        var cfg = OtlpExporterConfig.builder(4317)
+        var cfg = OtlpExporterConfig.builder()
                 .port(9999)
                 .fromEnvironment(Map.of(OtlpEnv.ENDPOINT, "https://collector:4317")::get)
                 .build();
@@ -378,7 +392,7 @@ class OtlpEnvTest {
     @DisplayName("a malformed env value fails fast even when that field was set explicitly")
     @Test
     void malformedEnvFailsFastEvenWhenExplicit() {
-        assertThatThrownBy(() -> OtlpExporterConfig.builder(4317)
+        assertThatThrownBy(() -> OtlpExporterConfig.builder()
                         .timeout(Duration.ofSeconds(1))
                         .fromEnvironment(Map.of(OtlpEnv.TIMEOUT, "abc")::get)
                         .build())

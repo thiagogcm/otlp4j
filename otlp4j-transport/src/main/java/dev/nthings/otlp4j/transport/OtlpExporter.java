@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.transport;
 
+import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Exporter;
@@ -7,37 +8,35 @@ import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.ShutdownContext;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.delivery.QueuedExporter;
+import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.transport.internal.ArmeriaOtlpClient;
 import dev.nthings.otlp4j.transport.internal.ExporterMetrics;
 import dev.nthings.otlp4j.transport.internal.MemoizingExporter;
 import dev.nthings.otlp4j.transport.internal.QueueEvents;
-import dev.nthings.otlp4j.transport.internal.Protocol;
-import java.time.Duration;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 /**
  * An owned in-process OTLP exporter.
  *
- * <p>{@code build()} only validates and captures configuration. The wire client is created by
- * {@code start()}, making ownership and startup failures explicit. Exporting a domain batch is
+ * <p>{@code build()} only validates and captures configuration. The wire client acquires its network
+ * resources in {@code start()}, making ownership and startup failures explicit. The configuration's
+ * {@link OtlpProtocol} selects OTLP/gRPC or OTLP/HTTP. Exporting a domain batch is
  * type safe through the signal descriptor; graph factories use the signal facet.
  *
  * <p>An owned exporter is never queued: {@code export} completes with the real end-to-end result of one
@@ -49,73 +48,38 @@ public final class OtlpExporter implements AutoCloseable {
 
     private static final Duration DEFAULT_CLOSE_TIMEOUT = Duration.ofSeconds(10);
 
-    private enum State { NEW, STARTED, STOPPING, STOPPED }
-
-    private final Protocol protocol;
     private final OtlpExporterConfig config;
     private final ComponentId id;
+    private final GatewayMetrics telemetry;
     private final ExporterMetrics metrics;
-    private final AtomicReference<State> state = new AtomicReference<>(State.NEW);
+    private final ArmeriaOtlpClient client;
     // One wire owner can be represented by several per-signal graph facets. The owner is released
     // only after the last facet has been shut down, so reverse graph traversal cannot stop a shared
     // client while another signal still has buffered data downstream.
     private final AtomicInteger facetReferences = new AtomicInteger();
-    private volatile ArmeriaOtlpClient client;
-    private volatile CompletionStage<Void> shutdownStage;
 
-    private OtlpExporter(
-            Protocol protocol,
-            OtlpExporterConfig config,
-            ComponentId id,
-            ExporterMetrics metrics) {
-        this.protocol = protocol;
+    OtlpExporter(OtlpExporterConfig config, ComponentId id, GatewayMetrics telemetry) {
         this.config = config;
         this.id = id;
-        this.metrics = metrics;
+        this.telemetry = telemetry;
+        this.metrics = ExporterMetrics.from(telemetry, id);
+        this.client = new ArmeriaOtlpClient(config, metrics);
     }
 
-    static OtlpExporter forFactory(
-            Protocol protocol,
-            OtlpExporterConfig config,
-            ComponentId id,
-            GatewayMetrics telemetry) {
-        return new OtlpExporter(protocol, config, id, ExporterMetrics.from(telemetry));
-    }
-
-    /** Returns a gRPC exporter builder using port 4317. */
-    public static Builder grpcBuilder() {
-        return new Builder(Protocol.GRPC, OtlpExporterConfig.builder(Ports.GRPC));
-    }
-
-    /** Returns an OTLP/HTTP exporter builder using port 4318. */
-    public static Builder httpBuilder() {
-        return new Builder(Protocol.HTTP, OtlpExporterConfig.builder(Ports.HTTP));
+    /** Returns an exporter builder, for OTLP/gRPC on localhost port 4317 unless configured otherwise. */
+    public static Builder builder() {
+        return new Builder();
     }
 
     /** Starts the wire client. Calls after the first successful start are idempotent. */
-    public synchronized OtlpExporter start() {
-        var current = state.get();
-        if (current == State.STARTED) {
-            return this;
-        }
-        if (current != State.NEW) {
-            throw new IllegalStateException("exporter is already stopped");
-        }
-        var created = new ArmeriaOtlpClient(config, metrics, protocol);
-        try {
-            created.start();
-        } catch (RuntimeException | Error failure) {
-            created.close();
-            throw failure;
-        }
-        client = created;
-        state.set(State.STARTED);
+    public OtlpExporter start() {
+        client.start();
         return this;
     }
 
     /** Whether the exporter has completed startup and can accept batches. */
     public boolean isStarted() {
-        return state.get() == State.STARTED;
+        return client.isStarted();
     }
 
     /** Exports one typed domain batch using the default consume context. */
@@ -145,14 +109,7 @@ public final class OtlpExporter implements AutoCloseable {
         if (remaining.isNegative() || remaining.isZero()) {
             return CompletableFuture.failedFuture(new CancellationException("export context deadline elapsed"));
         }
-        var signal = payload.signal();
-        var provenance = new Provenance(id, ComponentKind.EXPORTER, signal);
-        var lifecycle = state.get();
-        if (lifecycle == State.STOPPING || lifecycle == State.STOPPED) {
-            return CompletableFuture.completedFuture(
-                    DeliveryResult.shuttingDown("exporter is stopping", provenance));
-        }
-        var wire = client();
+        var provenance = new Provenance(id, ComponentKind.EXPORTER, payload.signal());
         Payload<T> effectivePayload;
         long serializedBytes;
         try {
@@ -172,7 +129,7 @@ public final class OtlpExporter implements AutoCloseable {
         var budget = remaining.compareTo(total) < 0 ? remaining : total;
         // The client gates registration against shutdown; encoding need not serialize every caller
         // on the owner's lifecycle monitor.
-        var delivery = wire.export(effectivePayload, provenance).toCompletableFuture();
+        var delivery = client.export(effectivePayload, provenance).toCompletableFuture();
         delivery.whenComplete((result, failure) ->
                 metrics.recordSend(effectivePayload, serializedBytes, System.nanoTime() - startedAt, result, failure));
         context.onCancel(() -> delivery.cancel(true));
@@ -190,41 +147,12 @@ public final class OtlpExporter implements AutoCloseable {
         if (timeout.isNegative()) {
             throw new IllegalArgumentException("timeout must be non-negative");
         }
-        var current = client;
-        return current == null
-                ? CompletableFuture.completedFuture(FlushReport.empty())
-                : current.flush(timeout);
+        return client.flush(timeout);
     }
 
     /** Drains in-flight exports and releases wire resources within {@code timeout}. */
     public CompletionStage<Void> shutdown(Duration timeout) {
-        Objects.requireNonNull(timeout, "timeout");
-        if (timeout.isNegative()) {
-            throw new IllegalArgumentException("timeout must be non-negative");
-        }
-        synchronized (this) {
-            if (shutdownStage != null) {
-                return shutdownStage;
-            }
-            if (state.get() == State.STOPPED || state.get() == State.NEW) {
-                state.set(State.STOPPED);
-                shutdownStage = CompletableFuture.completedFuture(null);
-                return shutdownStage;
-            }
-            state.set(State.STOPPING);
-            if (client == null) {
-                state.set(State.STOPPED);
-                shutdownStage = CompletableFuture.completedFuture(null);
-                return shutdownStage;
-            }
-            var result = client.shutdown(timeout).whenComplete((ignored, failure) -> {
-                if (failure == null) {
-                    state.set(State.STOPPED);
-                }
-            });
-            shutdownStage = result;
-            return result;
-        }
+        return client.shutdown(timeout);
     }
 
     @Override
@@ -248,20 +176,13 @@ public final class OtlpExporter implements AutoCloseable {
         var queue = Objects.requireNonNull(config.queue(), "config.queue");
         var provenance = new Provenance(id, ComponentKind.EXPORTER, signal);
         var queued = new QueuedExporter<>(
-                facet(signal), queue, config.redelivery(), provenance, new QueueEvents(id, signal, metrics));
+                facet(signal), queue, config.redelivery(), provenance, new QueueEvents(id, signal, telemetry));
         return new MemoizingExporter<>(queued, id, signal);
     }
 
     private CompletionStage<Void> releaseFacet(Duration timeout) {
         var remaining = facetReferences.updateAndGet(count -> count > 0 ? count - 1 : 0);
         return remaining == 0 ? shutdown(timeout) : CompletableFuture.completedFuture(null);
-    }
-
-    private ArmeriaOtlpClient client() {
-        if (state.get() != State.STARTED || client == null) {
-            throw new IllegalStateException("exporter has not been started");
-        }
-        return client;
     }
 
     private static long serializedSize(Payload<?> payload) {
@@ -271,15 +192,11 @@ public final class OtlpExporter implements AutoCloseable {
     /** Fluent owned exporter builder. */
     public static final class Builder {
 
-        private final Protocol protocol;
-        private OtlpExporterConfig.Builder config;
-            private ComponentId id = ComponentId.parse("otlp");
+        private OtlpExporterConfig.Builder config = OtlpExporterConfig.builder();
+        private ComponentId id = ComponentId.parse("otlp");
         private GatewayMetrics gatewayMetrics = GatewayMetrics.noop();
 
-        private Builder(Protocol protocol, OtlpExporterConfig.Builder config) {
-            this.protocol = protocol;
-            this.config = Objects.requireNonNull(config, "config");
-            }
+        private Builder() {}
 
         public Builder config(OtlpExporterConfig config) {
             this.config = Objects.requireNonNull(config, "config").toBuilder();
@@ -288,6 +205,11 @@ public final class OtlpExporter implements AutoCloseable {
 
         public Builder fromEnvironment() {
             config.fromEnvironment();
+            return this;
+        }
+
+        public Builder protocol(OtlpProtocol protocol) {
+            config.protocol(protocol);
             return this;
         }
 
@@ -362,7 +284,7 @@ public final class OtlpExporter implements AutoCloseable {
         }
 
         public OtlpExporter build() {
-            return new OtlpExporter(protocol, config.build(), id, ExporterMetrics.from(gatewayMetrics));
+            return new OtlpExporter(config.build(), id, gatewayMetrics);
         }
     }
 
