@@ -10,6 +10,7 @@ import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.policy.TimeoutPolicy;
 import java.time.Duration;
+import java.util.Set;
 import java.util.HashMap;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -112,7 +113,7 @@ class OtlpComponentConfigTest {
     @DisplayName("the receiver builder carries every knob onto the record")
     @Test
     void receiverBuilderCarriesKnobs() {
-        var config = OtlpReceiverConfig.builder(4317)
+        var config = OtlpReceiverConfig.builder()
                 .bindHost("0.0.0.0")
                 .port(9999)
                 .maxInboundMessageSizeBytes(1024)
@@ -134,7 +135,7 @@ class OtlpComponentConfigTest {
     @Test
     void receiverEphemeralCopy() {
         var config = new OtlpReceiverConfig(
-                "0.0.0.0", 4317, Tls.disabled(), ClientAuth.NONE, 1024, Duration.ofSeconds(7), 8, 2048L,
+                Set.of(OtlpProtocol.GRPC), "0.0.0.0", 4317, Tls.disabled(), ClientAuth.NONE, 1024, Duration.ofSeconds(7), 8, 2048L,
                 Duration.ofSeconds(1));
         var ephemeral = config.withEphemeralPort();
         assertThat(ephemeral.port()).isZero();
@@ -146,20 +147,20 @@ class OtlpComponentConfigTest {
     @DisplayName("receiver config rejects an out-of-range port, a null bind host, and bad limits")
     @Test
     void receiverConfigValidates() {
-        assertThatThrownBy(() -> OtlpReceiverConfig.defaults(-1))
+        assertThatThrownBy(() -> OtlpReceiverConfig.builder().port(-1).build())
                 .isInstanceOf(IllegalArgumentException.class);
         var timeout = OtlpReceiverConfig.DEFAULT_MAX_CLIENT_TIMEOUT;
         assertThatThrownBy(() -> new OtlpReceiverConfig(
-                        null, 0, Tls.disabled(), ClientAuth.NONE, 1, timeout, 0, 0, null))
+                        Set.of(OtlpProtocol.GRPC), null, 0, Tls.disabled(), ClientAuth.NONE, 1, timeout, 0, 0, null))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new OtlpReceiverConfig(
-                        "localhost", 0, Tls.disabled(), ClientAuth.NONE, 0, timeout, 0, 0, null))
+                        Set.of(OtlpProtocol.GRPC), "localhost", 0, Tls.disabled(), ClientAuth.NONE, 0, timeout, 0, 0, null))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new OtlpReceiverConfig(
-                        "localhost", 0, Tls.disabled(), ClientAuth.NONE, 1, null, 0, 0, null))
+                        Set.of(OtlpProtocol.GRPC), "localhost", 0, Tls.disabled(), ClientAuth.NONE, 1, null, 0, 0, null))
                 .isInstanceOf(NullPointerException.class);
         for (var bad : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1)}) {
-            assertThatThrownBy(() -> OtlpReceiverConfig.builder(4317).maxClientTimeout(bad).build())
+            assertThatThrownBy(() -> OtlpReceiverConfig.builder().maxClientTimeout(bad).build())
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("maxClientTimeout");
         }

@@ -11,6 +11,7 @@ import com.linecorp.armeria.common.HttpHeaders;
 import com.linecorp.armeria.common.ResponseHeaders;
 import com.linecorp.armeria.common.logging.RequestLog;
 import com.linecorp.armeria.common.logging.RequestLogProperty;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
@@ -119,12 +120,12 @@ final class ArmeriaRetryRules {
     /// @param perAttempt the per-attempt deadline
     /// @return the retrying-client decorator to install on the protocol client
     static Function<? super HttpClient, RetryingClient> decorator(
-            Protocol protocol, RetryPolicy policy, Duration perAttempt) {
+            OtlpProtocol protocol, RetryPolicy policy, Duration perAttempt) {
         var backoff = backoff(policy.backoff());
         var respectHints = policy.respectServerRetryAfter();
         RetryRule rule = switch (protocol) {
             case GRPC -> new GrpcRetryRule(backoff, respectHints);
-            case HTTP -> new HttpRetryRule(backoff, respectHints);
+            case HTTP_PROTOBUF -> new HttpRetryRule(backoff, respectHints);
         };
         var config = RetryConfig.builder(rule)
                 .maxTotalAttempts(policy.maxAttempts())

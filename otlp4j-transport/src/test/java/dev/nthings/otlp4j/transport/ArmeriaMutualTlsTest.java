@@ -32,14 +32,17 @@ class ArmeriaMutualTlsTest {
     @DisplayName("gRPC REQUIRE: a client presenting its certificate is accepted")
     @Test
     void grpcRequireAcceptsClientCert() {
-        var receiver = requireReceiver(OtlpReceiver.grpcBuilder());
+        var receiver = requireReceiver(OtlpProtocol.GRPC);
         var exporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port())
-                .tls(Tls.custom(TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(),
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .tls(Tls.custom(TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(),
                         TlsTestMaterial.caPem()))
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
 
         assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
@@ -49,13 +52,16 @@ class ArmeriaMutualTlsTest {
     @DisplayName("gRPC REQUIRE: a certless client is rejected at the handshake")
     @Test
     void grpcRequireRejectsCertlessClient() {
-        var receiver = requireReceiver(OtlpReceiver.grpcBuilder());
+        var receiver = requireReceiver(OtlpProtocol.GRPC);
         var exporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port())
-                .tls(Tls.trust(TlsTestMaterial.caPem()))
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .tls(Tls.trust(TlsTestMaterial.caPem()))
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
 
         assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
@@ -69,14 +75,18 @@ class ArmeriaMutualTlsTest {
     @DisplayName("HTTP REQUIRE: a client presenting its certificate is accepted")
     @Test
     void httpRequireAcceptsClientCert() {
-        var receiver = requireReceiver(OtlpReceiver.httpBuilder());
-        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
-                .endpoint("localhost", receiver.port())
-                .tls(Tls.custom(TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(),
+        var receiver = requireReceiver(OtlpProtocol.HTTP_PROTOBUF);
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("localhost", receiver.port())
+                        .tls(Tls.custom(TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(),
                         TlsTestMaterial.caPem()))
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
 
         assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
@@ -86,13 +96,17 @@ class ArmeriaMutualTlsTest {
     @DisplayName("HTTP REQUIRE: a certless client is rejected at the handshake")
     @Test
     void httpRequireRejectsCertlessClient() {
-        var receiver = requireReceiver(OtlpReceiver.httpBuilder());
-        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
-                .endpoint("localhost", receiver.port())
-                .tls(Tls.trust(TlsTestMaterial.caPem()))
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+        var receiver = requireReceiver(OtlpProtocol.HTTP_PROTOBUF);
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("localhost", receiver.port())
+                        .tls(Tls.trust(TlsTestMaterial.caPem()))
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
 
         assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
@@ -106,22 +120,27 @@ class ArmeriaMutualTlsTest {
     @DisplayName("OPTIONAL: a certless client still succeeds")
     @Test
     void optionalAcceptsCertlessClient() {
-        var receiver = OtlpReceiver.grpcBuilder()
-                .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(),
+        var receiver = OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder()
+                        .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(),
                         TlsTestMaterial.caPem()))
-                .clientAuth(ClientAuth.OPTIONAL)
+                        .clientAuth(ClientAuth.OPTIONAL)
+                        .ephemeralPort()
+                        .build())
                 .route(TRACES, Consumers.accepting())
-                .ephemeralPort()
                 .build()
                 .start();
         cleanup.receiver(receiver);
 
         var exporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port())
-                .tls(Tls.trust(TlsTestMaterial.caPem()))
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .tls(Tls.trust(TlsTestMaterial.caPem()))
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
 
         assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
@@ -131,24 +150,30 @@ class ArmeriaMutualTlsTest {
     @DisplayName("REQUIRE without a trust anchor fails fast at start")
     @Test
     void requireWithoutTrustAnchorFails() {
-        var receiver = OtlpReceiver.grpcBuilder()
-                .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
-                .clientAuth(ClientAuth.REQUIRE)
+        var receiver = OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder()
+                        .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
+                        .clientAuth(ClientAuth.REQUIRE)
+                        .ephemeralPort()
+                        .build())
                 .route(TRACES, Consumers.accepting())
-                .ephemeralPort()
                 .build();
         assertThatThrownBy(receiver::start)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("trust anchor");
     }
 
-    private OtlpReceiver requireReceiver(OtlpReceiver.Builder builder) {
-        var receiver = builder
+    private OtlpReceiver requireReceiver(OtlpProtocol protocol) {
+        var config = OtlpReceiverConfig.builder()
+                .protocols(protocol)
                 .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(),
                         TlsTestMaterial.caPem()))
                 .clientAuth(ClientAuth.REQUIRE)
-                .route(TRACES, Consumers.accepting())
                 .ephemeralPort()
+                .build();
+        var receiver = OtlpReceiver.builder()
+                .config(config)
+                .route(TRACES, Consumers.accepting())
                 .build()
                 .start();
         cleanup.receiver(receiver);

@@ -114,7 +114,11 @@ public final class OtlpE2eDemo {
             log.info("Gateway receiver started on port {}.", gatewayPort);
 
             // --- Client: export a mixed batch of spans to the gateway and block until it is handled.
-            try (var client = OtlpExporter.builder().endpoint("localhost", gatewayPort).build()) {
+            try (var client = OtlpExporter.builder()
+                    .config(OtlpExporterConfig.builder()
+                            .endpoint("localhost", gatewayPort)
+                            .build())
+                    .build()) {
                 client.start();
                 // A wire failure is a rejected result, not an exception, so the outcome must be read.
                 var result = client.export(TRACES, sampleTraces()).toCompletableFuture().join();
@@ -178,7 +182,7 @@ public final class OtlpE2eDemo {
             return DeliveryResult.acceptedStage(provenance);
         });
         var gw = Gateway.builder();
-        var in = gw.receiver(BACKEND_RECV, OtlpReceiverFactory.grpc(), ephemeralReceiver());
+        var in = gw.receiver(BACKEND_RECV, new OtlpReceiverFactory(), ephemeralReceiver());
         var sink = gw.exporter(BACKEND_SINK, capturing);
         gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(sink));
         gw.pipeline(PipelineId.of(METRICS), p -> p.from(in).to(sink));
@@ -195,7 +199,7 @@ public final class OtlpE2eDemo {
     /// too.
     private static GatewayRuntime buildGateway(int backendPort) {
         var gw = Gateway.builder();
-        var in = gw.receiver(GATEWAY_RECV, OtlpReceiverFactory.grpc(), ephemeralReceiver());
+        var in = gw.receiver(GATEWAY_RECV, new OtlpReceiverFactory(), ephemeralReceiver());
         var dropMonitor = gw.processor(DROP_MONITOR, new FilterProcessorFactory(), new FilterConfig(
                 MatchSpec.all(),
                 MatchSpec.of(MatchRule.builder().resourceAttribute(SERVICE_NAME, MONITOR_SERVICE).build())));
@@ -228,7 +232,7 @@ public final class OtlpE2eDemo {
     }
 
     private static OtlpReceiverConfig ephemeralReceiver() {
-        return OtlpReceiverConfig.defaults(OtlpReceiverFactory.grpc().defaultPort()).withEphemeralPort();
+        return OtlpReceiverConfig.defaults().withEphemeralPort();
     }
 
     private static int boundPort(GatewayRuntime runtime, ComponentId receiverId) {

@@ -14,7 +14,7 @@ public final class InputHandle<T> extends ReceiverHandle {
     private final SignalDescriptor<T> signal;
 
     InputHandle(ComponentId id, GatewayBuilder owner, SignalDescriptor<T> signal) {
-        super(id, owner, new ApplicationInput.Factory<>(signal, owner), ComponentConfig.NONE);
+        super(id, owner, new ApplicationInput.Factory<>(signal, owner.inputOwner()), ComponentConfig.NONE);
         this.signal = signal;
     }
 

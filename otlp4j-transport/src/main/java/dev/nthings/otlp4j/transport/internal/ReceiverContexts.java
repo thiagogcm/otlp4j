@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -32,7 +31,7 @@ final class ReceiverContexts {
     }
 
     /// The context of an OTLP/gRPC call whose headers are `metadata`.
-    static RequestContext grpc(Clock clock, Metadata metadata, ServiceRequestContext request) {
+    static RequestContext grpc(Metadata metadata, ServiceRequestContext request, Clock clock) {
         return open(metadata(metadata), request, clock);
     }
 
@@ -64,9 +63,10 @@ final class ReceiverContexts {
             if (all != null) {
                 var list = new ArrayList<String>();
                 all.forEach(list::add);
-                values.put(key, List.copyOf(list));
+                values.put(key, list);
             }
         }
-        return new ClientMetadata(Optional.empty(), Map.copyOf(values));
+        // ClientMetadata takes immutable copies of the map and its lists.
+        return new ClientMetadata(Optional.empty(), values);
     }
 }

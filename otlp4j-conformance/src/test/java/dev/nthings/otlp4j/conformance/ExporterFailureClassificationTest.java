@@ -24,6 +24,7 @@ import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.conformance.Protocol;
 import dev.nthings.otlp4j.testing.policy.ProgrammedOtlpServer;
 import dev.nthings.otlp4j.testing.policy.ProgrammedResponse;
+import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpExporter;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpExporterFactory;
@@ -206,7 +207,12 @@ class ExporterFailureClassificationTest {
     }
 
     private OtlpExporter exporter(Protocol protocol, OtlpExporterConfig config) {
-        return own(OtlpExporter.builder().config(config).protocol(otlp(protocol)).build().start());
+        return own(OtlpExporter.builder()
+                .config(config.toBuilder()
+                        .protocol(otlp(protocol))
+                        .build())
+                .build()
+                .start());
     }
 
     private static OtlpProtocol otlp(Protocol protocol) {
@@ -534,9 +540,9 @@ class ExporterFailureClassificationTest {
 
     private GatewayRuntime gateway(Protocol protocol, OtlpExporterConfig downstream) {
         var builder = Gateway.builder();
-        var receiverFactory = protocol == Protocol.GRPC ? OtlpReceiverFactory.grpc() : OtlpReceiverFactory.http();
+        var receiverFactory = new OtlpReceiverFactory();
         var receiver = builder.receiver(
-                ComponentId.parse("otlp"), receiverFactory, receiverFactory.defaultConfig().withEphemeralPort());
+                ComponentId.parse("otlp"), receiverFactory, OtlpReceiverConfig.builder().protocols(otlp(protocol)).ephemeralPort().build());
         var exporter = builder.exporter(ComponentId.parse("out"), new OtlpExporterFactory(),
                 downstream.toBuilder().protocol(otlp(protocol)).build());
         builder.pipeline(PipelineId.of(SignalDescriptor.TRACES), p -> p.from(receiver).to(exporter));
@@ -545,9 +551,9 @@ class ExporterFailureClassificationTest {
 
     private GatewayRuntime gatewayWith(Protocol protocol, ExporterFactory<ComponentConfig.None> exporterFactory) {
         var builder = Gateway.builder();
-        var receiverFactory = protocol == Protocol.GRPC ? OtlpReceiverFactory.grpc() : OtlpReceiverFactory.http();
+        var receiverFactory = new OtlpReceiverFactory();
         var receiver = builder.receiver(
-                ComponentId.parse("otlp"), receiverFactory, receiverFactory.defaultConfig().withEphemeralPort());
+                ComponentId.parse("otlp"), receiverFactory, OtlpReceiverConfig.builder().protocols(otlp(protocol)).ephemeralPort().build());
         var exporter = builder.exporter(ComponentId.parse("out"), exporterFactory);
         builder.pipeline(PipelineId.of(SignalDescriptor.TRACES), p -> p.from(receiver).to(exporter));
         return started(builder);

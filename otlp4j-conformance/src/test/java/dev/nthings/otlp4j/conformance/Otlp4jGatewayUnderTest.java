@@ -1,10 +1,10 @@
 package dev.nthings.otlp4j.conformance;
 
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.ClientAuth;
 import dev.nthings.otlp4j.transport.Tls;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.component.ReceiverFactory;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -22,6 +22,7 @@ import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 import java.net.URI;
 import java.time.Duration;
+import java.util.Set;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -85,10 +86,6 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
     public static GatewayUnderTest boot(Scenario scenario, Protocol protocol) {
         var heldRequest = new AtomicReference<Held>();
         var heldRequestArmed = new CountDownLatch(1);
-        ReceiverFactory<OtlpReceiverConfig> receiverFactory = switch (protocol) {
-            case HTTP -> OtlpReceiverFactory.http();
-            case GRPC -> OtlpReceiverFactory.grpc();
-        };
         // The programmed terminal exporter, built inline through ExporterFactory.of. On consume it
         // either holds the first admitted request open as an incomplete delivery stage, keeping the
         // receiver's admission permit so a second request is refused, or completes immediately with the
@@ -111,7 +108,7 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
 
         var gw = Gateway.builder()
                 .service(new ServiceOptions(Duration.ofSeconds(30), Duration.ofSeconds(5)));
-        var in = gw.receiver(RECEIVER_ID, receiverFactory, receiverConfig(scenario));
+        var in = gw.receiver(RECEIVER_ID, new OtlpReceiverFactory(), receiverConfig(scenario, protocol));
         var out = gw.exporter(EXPORTER_ID, exporterFactory);
         // Route every signal through the programmed exporter, so any signal a case drives is served,
         // exactly as the old seam attached the same programmed sink to all four signals.
@@ -132,11 +129,12 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
     /// Translates the neutral scenario into the neutral OTLP receiver config: an ephemeral loopback
     /// bind, the scenario's hardening limits and optional throttle hint, and the scenario's TLS mode
     /// materialized from the test certificate when enabled.
-    private static OtlpReceiverConfig receiverConfig(Scenario scenario) {
+    private static OtlpReceiverConfig receiverConfig(Scenario scenario, Protocol protocol) {
         var tls = scenario.tls() != TlsMode.NONE
                 ? Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null)
                 : Tls.disabled();
         return new OtlpReceiverConfig(
+                Set.of(protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF),
                 "127.0.0.1",
                 0,
                 tls,

@@ -58,7 +58,7 @@ final class OtlpEnv {
         var timeout = value(env, TIMEOUT);
         if (timeout != null) {
             var parsed = parseTimeout(timeout);
-            if (!builder.timeoutExplicit) {
+            if (!builder.hasTimeout()) {
                 builder.timeout(parsed);
             }
         }
@@ -70,14 +70,14 @@ final class OtlpEnv {
         var compression = value(env, COMPRESSION);
         if (compression != null) {
             var parsed = parseCompression(compression);
-            if (!builder.compressionExplicit) {
+            if (!builder.hasCompression()) {
                 builder.compression(parsed);
             }
         }
         var protocol = value(env, PROTOCOL);
         if (protocol != null) {
             var parsed = parseProtocol(protocol);
-            if (!builder.protocolExplicit) {
+            if (!builder.hasProtocol()) {
                 builder.protocol(parsed);
             }
         }
@@ -106,16 +106,16 @@ final class OtlpEnv {
         var endpoint = OtlpExporterConfig.parseEndpoint(raw);
         // Resolve TLS eagerly so malformed cert vars fail fast even when TLS was set explicitly.
         var tls = endpoint.secure() ? resolveTls(env) : Tls.disabled();
-        if (!builder.hostExplicit) {
+        if (!builder.hasHost()) {
             builder.host(endpoint.host());
         }
-        if (!builder.portExplicit) {
+        if (!builder.hasPort()) {
             builder.port(endpoint.port());
         }
-        if (!builder.pathExplicit) {
+        if (!builder.hasPath()) {
             builder.path(endpoint.path());
         }
-        if (!builder.tlsExplicit) {
+        if (!builder.hasTls()) {
             builder.tls(tls);
         }
     }
@@ -134,7 +134,7 @@ final class OtlpEnv {
                 resolved = resolveTls(env);
             }
         }
-        if (builder.tlsExplicit) {
+        if (builder.hasTls()) {
             return;
         }
         if (insecure) {

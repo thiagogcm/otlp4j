@@ -39,15 +39,17 @@ class ArmeriaFactoriesTest {
     @Test
     void grpcGraphRoundTrips() {
         var captured = new AtomicReference<TracesData>();
-        var sink = cleanup.receiver(OtlpReceiver.grpcBuilder()
+        var sink = cleanup.receiver(OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder()
+                        .ephemeralPort()
+                        .build())
                 .route(TRACES, Consumers.record(TRACES, captured))
-                .ephemeralPort()
                 .build()
                 .start());
 
         var gw = Gateway.builder();
-        var in = gw.receiver(R, OtlpReceiverFactory.grpc(),
-                OtlpReceiverConfig.defaults(OtlpReceiverFactory.grpc().defaultPort()).withEphemeralPort());
+        var in = gw.receiver(R, new OtlpReceiverFactory(),
+                OtlpReceiverConfig.defaults().withEphemeralPort());
         var out = gw.exporter(E, new OtlpExporterFactory(),
                 OtlpExporterConfig.defaults()
                         .toBuilder().endpoint("localhost", sink.port()).build());
@@ -58,7 +60,12 @@ class ArmeriaFactoriesTest {
         var graphPort = graphPort(runtime);
         var sent = Fixtures.traceData(Fixtures.span("GET /cart", Span.Kind.SERVER));
         var wireClient = cleanup.client(
-                OtlpExporter.builder().endpoint("localhost", graphPort).build().start());
+                OtlpExporter.builder()
+                        .config(OtlpExporterConfig.builder()
+                                .endpoint("localhost", graphPort)
+                                .build())
+                        .build()
+                        .start());
 
         var result = wireClient.export(TRACES, sent).toCompletableFuture().join();
 
@@ -71,15 +78,18 @@ class ArmeriaFactoriesTest {
     @Test
     void httpGraphRoundTrips() {
         var captured = new AtomicReference<TracesData>();
-        var sink = cleanup.receiver(OtlpReceiver.httpBuilder()
+        var sink = cleanup.receiver(OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder()
+                        .protocols(OtlpProtocol.HTTP_PROTOBUF)
+                        .ephemeralPort()
+                        .build())
                 .route(TRACES, Consumers.record(TRACES, captured))
-                .ephemeralPort()
                 .build()
                 .start());
 
         var gw = Gateway.builder();
-        var in = gw.receiver(R, OtlpReceiverFactory.http(),
-                OtlpReceiverConfig.defaults(OtlpReceiverFactory.http().defaultPort()).withEphemeralPort());
+        var in = gw.receiver(R, new OtlpReceiverFactory(),
+                OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF).build().withEphemeralPort());
         var out = gw.exporter(E, new OtlpExporterFactory(),
                 OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build()
                         .toBuilder().endpoint("localhost", sink.port()).build());
@@ -90,7 +100,13 @@ class ArmeriaFactoriesTest {
         var graphPort = graphPort(runtime);
         var sent = Fixtures.traceData(Fixtures.span("GET /cart", Span.Kind.SERVER));
         var wireClient = cleanup.client(
-                OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).endpoint("localhost", graphPort).build().start());
+                OtlpExporter.builder()
+                        .config(OtlpExporterConfig.builder()
+                                .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                                .endpoint("localhost", graphPort)
+                                .build())
+                        .build()
+                        .start());
 
         var result = wireClient.export(TRACES, sent).toCompletableFuture().join();
 

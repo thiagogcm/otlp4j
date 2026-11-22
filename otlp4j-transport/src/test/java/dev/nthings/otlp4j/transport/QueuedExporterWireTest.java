@@ -90,8 +90,11 @@ class QueuedExporterWireTest {
 
         Destination(boolean grpc, Mode mode) {
             this.mode = mode;
-            var builder = grpc ? OtlpReceiver.grpcBuilder() : OtlpReceiver.httpBuilder();
-            this.receiver = cleanup.receiver(builder.route(TRACES, this).ephemeralPort().build().start());
+            var config = OtlpReceiverConfig.builder()
+                    .protocols(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
+                    .ephemeralPort()
+                    .build();
+            this.receiver = cleanup.receiver(OtlpReceiver.builder().config(config).route(TRACES, this).build().start());
         }
 
         int port() {
@@ -142,11 +145,11 @@ class QueuedExporterWireTest {
     /// A gateway `in -> exporters`, one pipeline, started.
     private GatewayRuntime graph(
             boolean grpc, RecordingGatewayMetrics metrics, List<OtlpExporterConfig> exporters) {
-        var receiverFactory = grpc ? OtlpReceiverFactory.grpc() : OtlpReceiverFactory.http();
+        var receiverFactory = new OtlpReceiverFactory();
         var exporterFactory = new OtlpExporterFactory();
         var gw = Gateway.builder();
         var in = gw.receiver(
-                IN, receiverFactory, OtlpReceiverConfig.defaults(receiverFactory.defaultPort()).withEphemeralPort());
+                IN, receiverFactory, OtlpReceiverConfig.builder().protocols(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF).ephemeralPort().build());
         var outs = new ArrayList<ExporterHandle>();
         for (var i = 0; i < exporters.size(); i++) {
             var id = exporters.size() == 1 ? OUT : ComponentId.parse("out" + i);
@@ -160,8 +163,12 @@ class QueuedExporterWireTest {
 
     private static OtlpExporter sender(boolean grpc, GatewayRuntime runtime) {
         var port = runtime.boundPort(IN).getAsInt();
-        var builder = grpc ? OtlpExporter.builder() : OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF);
-        return cleanup.client(builder.endpoint("127.0.0.1", port).retryPolicy(NO_WIRE_RETRY).build().start());
+        var config = OtlpExporterConfig.builder()
+                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
+                .endpoint("127.0.0.1", port)
+                .retryPolicy(NO_WIRE_RETRY)
+                .build();
+        return cleanup.client(OtlpExporter.builder().config(config).build().start());
     }
 
     private static TracesData spans(int count) {

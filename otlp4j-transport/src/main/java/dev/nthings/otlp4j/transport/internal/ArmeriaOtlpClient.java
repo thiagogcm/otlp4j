@@ -106,7 +106,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
 
     private final OtlpExporterConfig config;
     private final ExporterMetrics metrics;
-    private final Protocol protocol;
+    private final OtlpProtocol protocol;
     private final boolean compress;
     private @Nullable ClientFactory clientFactory;
     private final Map<SignalDescriptor<?>, Export> exports = new HashMap<>();
@@ -123,7 +123,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     public ArmeriaOtlpClient(OtlpExporterConfig config, ExporterMetrics metrics) {
         this.config = config;
         this.metrics = metrics;
-        this.protocol = config.protocol() == OtlpProtocol.GRPC ? Protocol.GRPC : Protocol.HTTP;
+        this.protocol = config.protocol();
         this.compress = config.compression() == Compression.GZIP;
         this.clientFactory = null;
     }
@@ -141,7 +141,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
             var base = ArmeriaTls.clientScheme(config.tls()) + "://" + authority(config.host(), config.port());
             switch (protocol) {
                 case GRPC -> buildGrpcExports(base);
-                case HTTP -> buildHttpExports(base);
+                case HTTP_PROTOBUF -> buildHttpExports(base);
             }
             started = true;
             log.debug("created consolidated OTLP {} client for {}", protocol, base);
@@ -173,7 +173,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
                 .responseTimeout(config.timeout().total())
                 .maxRequestMessageLength(Math.toIntExact(config.maxRequestBytes()))
                 .maxResponseMessageLength(Math.toIntExact(config.maxResponseBytes()))
-                .decorator(ArmeriaRetryRules.decorator(Protocol.GRPC, config.retry(), config.timeout().perAttempt()));
+                .decorator(ArmeriaRetryRules.decorator(OtlpProtocol.GRPC, config.retry(), config.timeout().perAttempt()));
         if (clientFactory != null) {
             builder.factory(clientFactory);
         }
@@ -195,7 +195,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         var builder = WebClient.builder(base)
                 .responseTimeout(config.timeout().total())
                 .maxResponseLength(config.maxResponseBytes())
-                .decorator(ArmeriaRetryRules.decorator(Protocol.HTTP, config.retry(), config.timeout().perAttempt()));
+                .decorator(ArmeriaRetryRules.decorator(OtlpProtocol.HTTP_PROTOBUF, config.retry(), config.timeout().perAttempt()));
         if (clientFactory != null) {
             builder.factory(clientFactory);
         }
@@ -224,8 +224,9 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     ///
     /// @param payload    the payload to export
     /// @param provenance the provenance to attribute the result to
+    /// @param budget     the time the export may take, at most the configured total timeout
     /// @return a stage completing with the export outcome
-    public <T> CompletionStage<DeliveryResult> export(Payload<T> payload, Provenance provenance) {
+    public <T> CompletionStage<DeliveryResult> export(Payload<T> payload, Provenance provenance, Duration budget) {
         synchronized (this) {
             if (closing) {
                 return CompletableFuture.completedFuture(
@@ -240,7 +241,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
             // before it snapshots in-flight work, so a request cannot slip between its snapshot and
             // registration and outlive the returned shutdown stage.
             try {
-                var delivery = export.result(payload, provenance).toCompletableFuture();
+                var delivery = export.result(payload, provenance, budget).toCompletableFuture();
                 inFlight.add(delivery);
                 delivery.whenComplete((result, error) -> inFlight.remove(delivery));
                 return delivery;
@@ -258,10 +259,10 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// async RPC (retried by the installed decorator), and interprets the response as a [DeliveryResult].
     private <T, REQ extends MessageLite, RESP extends MessageLite> Export grpcExport(
             SignalCodec<T, REQ, RESP> codec, Function<REQ, ListenableFuture<RESP>> rpc) {
-        return (payload, provenance) -> {
+        return (payload, provenance, budget) -> {
             @SuppressWarnings("unchecked")
             var request = PayloadWire.request(codec, (Payload<T>) payload);
-            return withRetryAccounting(provenance, cancel -> {
+            return withRetryAccounting(provenance, budget, cancel -> {
                 var response = toCompletableFuture(rpc.apply(request));
                 cancel.set(() -> response.cancel(true));
                 var mapped = response.thenApply(value -> codec.deliveryResult(value, provenance));
@@ -274,9 +275,9 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// by the installed decorator), and maps the final response to a [DeliveryResult].
     private <T, REQ extends MessageLite, RESP extends MessageLite> Export httpExport(
             WebClient webClient, SignalCodec<T, REQ, RESP> codec, String path) {
-        return (payload, provenance) -> {
+        return (payload, provenance, budget) -> {
             var body = serialize(payload);
-            return withRetryAccounting(provenance, cancel -> {
+            return withRetryAccounting(provenance, budget, cancel -> {
                 var response = webClient.execute(request(path, body));
                 // Abort the public response stream as well as the captured request context. Armeria
                 // wrappers may delegate one operation but not the other depending on the installed
@@ -334,7 +335,8 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// retrying client consumes it as a failed attempt and retries; a total-deadline response timeout
     /// is a retryable `TIMEOUT`.
     ///
-    /// The returned stage carries a total-budget timeout: gating completion on the retry-log
+    /// The returned stage carries the export's time budget, the caller's remaining deadline capped at
+    /// the configured total timeout, and is the one timer that bounds an export: gating completion on the retry-log
     /// settling means the caller-observed completion can otherwise lag the wire response timeout while
     /// a timed-out request against an unresponsive peer finishes settling its log, so this bounds the
     /// caller's wait on the total budget independently of that settling. It is a scheduled timer, not a
@@ -342,7 +344,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// wire call does (that timeout, or the caller's own deadline or cancellation) the wire call is
     /// cancelled too, otherwise an abandoned export would stay in flight until the peer answered.
     private CompletionStage<DeliveryResult> withRetryAccounting(
-            Provenance provenance, Function<WireCancellation, CompletableFuture<DeliveryResult>> call) {
+            Provenance provenance, Duration budget, Function<WireCancellation, CompletableFuture<DeliveryResult>> call) {
         var cancellation = new WireCancellation();
         List<ClientRequestContext> contexts;
         CompletableFuture<DeliveryResult> stage;
@@ -353,7 +355,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         var context = contexts.isEmpty() ? null : contexts.getLast();
         var settled = new CompletableFuture<DeliveryResult>();
         stage.whenComplete((result, error) ->
-                (metrics == ExporterMetrics.noop() ? CompletableFuture.completedFuture(null) : recordRetries(context))
+                recordRetries(context)
                         .whenComplete((ignored, recordFailure) -> {
                     if (error == null) {
                         settled.complete(result);
@@ -363,8 +365,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
                         settled.complete(wireFailure(error, provenance));
                     }
                 }));
-        settled.completeOnTimeout(
-                totalDeadlineExceeded(provenance), timeoutNanos(config.timeout().total()), TimeUnit.NANOSECONDS);
+        settled.completeOnTimeout(totalDeadlineExceeded(provenance), timeoutNanos(budget), TimeUnit.NANOSECONDS);
         settled.whenComplete((result, error) -> {
             // The stage can only be unfinished here if something other than the wire settled
             // `settled`: the total-budget timeout above, a caller's own timeout, or a cancellation.
@@ -783,6 +784,6 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// the response to a [DeliveryResult].
     @FunctionalInterface
     private interface Export {
-        CompletionStage<DeliveryResult> result(Payload<?> payload, Provenance provenance);
+        CompletionStage<DeliveryResult> result(Payload<?> payload, Provenance provenance, Duration budget);
     }
 }

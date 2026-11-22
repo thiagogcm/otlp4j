@@ -75,15 +75,6 @@ public final class AdmissionControl implements AutoCloseable {
                         "decoded request bytes currently admitted and in flight", attributes, bytes::get));
     }
 
-    /// Builds admission control from the config alone, with no self-observability
-    /// ([GatewayMetrics#noop]); returns [#unlimited()] when both limits are disabled.
-    ///
-    /// @param config the receiver config
-    /// @return the admission control for this receiver
-    public static AdmissionControl of(OtlpReceiverConfig config) {
-        return of(config, GatewayMetrics.noop(), ComponentId.parse("otlp"));
-    }
-
     /// Builds admission control, reporting to `telemetry`. Returns the shared no-op [#unlimited()]
     /// only when both caps are disabled AND `telemetry` is [GatewayMetrics#noop]; otherwise it builds
     /// a per-instance counting control that registers the in-flight gauges and a rejected counter, so

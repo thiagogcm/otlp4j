@@ -40,7 +40,7 @@ import java.util.function.Supplier;
 /// the caller still observes the timeout. Lifecycle invocations never overlap on that component.
 public final class GatewayRuntime implements AutoCloseable {
     private enum State { NEW, STARTING, RUNNING, CLOSED }
-    private final List<PipelineSpec> pipelines;
+    private final String dot;
     private final ServiceOptions options;
     private final List<ComponentRef> dataPathStartOrder;
     private final Map<ComponentKey, Component> byKey;
@@ -54,9 +54,10 @@ public final class GatewayRuntime implements AutoCloseable {
     // At most one outstanding flush per component. A caller timeout never discards its report.
     private final Map<Component, CompletableFuture<FlushReport>> pendingFlushes = new IdentityHashMap<>();
 
+    /// @param dot                the Graphviz rendering [#describe()] returns
     /// @param dataPathStartOrder the components in creation order, each after everything downstream of it
-    GatewayRuntime(List<PipelineSpec> pipelines, ServiceOptions options, List<ComponentRef> dataPathStartOrder) {
-        this.pipelines = pipelines;
+    GatewayRuntime(String dot, ServiceOptions options, List<ComponentRef> dataPathStartOrder) {
+        this.dot = dot;
         this.options = options;
         // A component a factory shares between registrations owns its lifecycle once.
         var seen = new IdentityHashMap<Component, Boolean>();
@@ -194,12 +195,13 @@ public final class GatewayRuntime implements AutoCloseable {
     public <T> TelemetryInput<T> input(InputHandle<T> handle) {
         Objects.requireNonNull(handle, "handle");
         var component = byKey.get(new ComponentKey(ComponentKind.RECEIVER, handle.id()));
-        if (!(component instanceof ApplicationInput<?> candidate) || !candidate.belongsTo(handle.owner())) {
+        if (!(component instanceof ApplicationInput<?> candidate) || !candidate.belongsTo(handle.owner().inputOwner())) {
             throw new IllegalArgumentException("input handle does not belong to this gateway");
         }
         var source = (ApplicationInput<T>) candidate;
+        var signal = handle.signal();
         return new TelemetryInput<>() {
-            @Override public SignalDescriptor<T> signal() { return handle.signal(); }
+            @Override public SignalDescriptor<T> signal() { return signal; }
             @Override public CompletionStage<DeliveryResult> submit(T batch) {
                 return submit(batch, ConsumeContext.defaults());
             }
@@ -270,7 +272,7 @@ public final class GatewayRuntime implements AutoCloseable {
                 : OptionalInt.empty();
     }
 
-    public String describe() { return PipelineSpec.toDot(pipelines); }
+    public String describe() { return dot; }
 
     @Override
     public void close() {

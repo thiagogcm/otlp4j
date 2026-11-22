@@ -53,11 +53,11 @@ class ArmeriaHttpWireTest {
     }
 
     private WebClient startAccepting() {
-        return client(OtlpReceiver.httpBuilder().route(TRACES, Consumers.accepting()));
+        return client(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF)).route(TRACES, Consumers.accepting()));
     }
 
     private WebClient client(OtlpReceiver.Builder builder) {
-        var receiver = builder.ephemeralPort().build().start();
+        var receiver = builder.build().start();
         cleanup.receiver(receiver);
         return WebClient.of("http://localhost:" + receiver.port());
     }
@@ -87,8 +87,7 @@ class ArmeriaHttpWireTest {
     @DisplayName("an oversized gzip body is inflated and capped with 413")
     @Test
     void oversizedGzipBodyYields413() throws Exception {
-        var client = client(OtlpReceiver.httpBuilder()
-                .maxInboundMessageSizeBytes(16)
+        var client = client(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF).maxInboundMessageSizeBytes(16))
                 .route(TRACES, Consumers.accepting()));
         var request = HttpRequest.builder().post(PATH)
                 .content(PROTOBUF, gzip(traceBytes()))
@@ -114,7 +113,7 @@ class ArmeriaHttpWireTest {
                 .content(PROTOBUF, garbage)
                 .build();
 
-        var response = client(OtlpReceiver.httpBuilder().route(PROFILES, Consumers.accepting()))
+        var response = client(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF)).route(PROFILES, Consumers.accepting()))
                 .execute(request).aggregate().join();
 
         assertThat(response.status().code()).isEqualTo(400);
@@ -125,12 +124,17 @@ class ArmeriaHttpWireTest {
     @Test
     void danglingReferenceYields400() {
         var profile = new AtomicReference<ProfilesData>();
-        var response = client(OtlpReceiver.httpBuilder().route(PROFILES, Consumers.record(PROFILES, profile)))
+        var response = client(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF)).route(PROFILES, Consumers.record(PROFILES, profile)))
                 .execute(HttpRequest.builder().post("/v1development/profiles")
                         .content(PROTOBUF, danglingProfilesRequest().toByteArray())
                         .build())
                 .aggregate().join();
 
         assertThat(response.status().code()).isEqualTo(400);
+    }
+
+    /// A receiver builder over `config` bound to an ephemeral port.
+    private static OtlpReceiver.Builder receiver(OtlpReceiverConfig.Builder config) {
+        return OtlpReceiver.builder().config(config.ephemeralPort().build());
     }
 }

@@ -78,6 +78,8 @@ public record OtlpExporterConfig(
         RedeliveryPolicy redelivery)
         implements ComponentConfig {
 
+    private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
+
     /// Validates the components, normalizes the path, and defensively copies and validates the headers.
     public OtlpExporterConfig {
         Objects.requireNonNull(protocol, "protocol");
@@ -118,21 +120,7 @@ public record OtlpExporterConfig(
     ///
     /// @return the default config
     public static OtlpExporterConfig defaults() {
-        return new OtlpExporterConfig(
-                OtlpProtocol.GRPC,
-                "localhost",
-                OtlpProtocol.GRPC.defaultPort(),
-                "",
-                Tls.disabled(),
-                Map.of(),
-                Compression.NONE,
-                RetryPolicy.defaults(),
-                new TimeoutPolicy(Duration.ofSeconds(10), Duration.ofSeconds(10)),
-                null,
-                64L * 1024 * 1024,
-                4L * 1024 * 1024,
-                DeliveryQueuePolicy.defaults(),
-                RedeliveryPolicy.defaults());
+        return builder().build();
     }
 
     /// A builder seeded with the [#defaults()].
@@ -143,28 +131,20 @@ public record OtlpExporterConfig(
     }
 
     /// A builder seeded with this config's fields, so a caller adjusts only what it needs. Every field
-    /// counts as explicitly set, so a later [Builder#fromEnvironment()] fills only what this config
-    /// left unset.
+    /// is set, so a later [Builder#fromEnvironment()] changes nothing but headers this config lacks.
     ///
     /// @return a builder pre-populated from this config
     public Builder toBuilder() {
         var b = new Builder();
         b.protocol = protocol;
-        b.protocolExplicit = true;
         b.port = port;
         b.host = host;
-        b.hostExplicit = true;
-        b.portExplicit = true;
         b.path = path;
-        b.pathExplicit = true;
         b.tls = tls;
-        b.tlsExplicit = true;
         b.headers.putAll(headers);
         b.compression = compression;
-        b.compressionExplicit = true;
         b.retry = retry;
         b.perAttempt = timeout.perAttempt();
-        b.timeoutExplicit = true;
         b.totalTimeout = timeout.total();
         b.headerSupplier = headerSupplier;
         b.maxRequestBytes = maxRequestBytes;
@@ -237,16 +217,17 @@ public record OtlpExporterConfig(
     /// reproducing the single-deadline behaviour.
     public static final class Builder {
 
-        private OtlpProtocol protocol = OtlpProtocol.GRPC;
-        private String host = "localhost";
-        // Negative until set: the endpoint then uses the protocol's default port.
-        private int port = -1;
-        private String path = "";
-        private Tls tls = Tls.disabled();
+        // A null field is unset: the environment may fill it, and build() applies the default.
+        private @Nullable OtlpProtocol protocol;
+        private @Nullable String host;
+        // Null until set: the endpoint then uses the protocol's default port.
+        private @Nullable Integer port;
+        private @Nullable String path;
+        private @Nullable Tls tls;
         private final Map<String, String> headers = new LinkedHashMap<>();
-        private Compression compression = Compression.NONE;
+        private @Nullable Compression compression;
         private RetryPolicy retry = RetryPolicy.defaults();
-        private Duration perAttempt = Duration.ofSeconds(10);
+        private @Nullable Duration perAttempt;
         private @Nullable Duration totalTimeout = null;
         private @Nullable Supplier<Map<String, String>> headerSupplier = null;
         private long maxRequestBytes = 64L * 1024 * 1024;
@@ -254,18 +235,38 @@ public record OtlpExporterConfig(
         private @Nullable DeliveryQueuePolicy queue = DeliveryQueuePolicy.defaults();
         private RedeliveryPolicy redelivery = RedeliveryPolicy.defaults();
 
-        // Which fields the caller set explicitly, so a deferred fromEnvironment() overrides only the
-        // untouched ones (env is lowest precedence). Package-private: read/written by [OtlpEnv].
-        boolean protocolExplicit;
-        boolean hostExplicit;
-        boolean portExplicit;
-        boolean pathExplicit;
-        boolean tlsExplicit;
-        boolean timeoutExplicit;
-        boolean compressionExplicit;
         private @Nullable UnaryOperator<String> env = null;
 
         private Builder() {}
+
+        // Read by OtlpEnv, which fills only what the caller left unset.
+        boolean hasProtocol() {
+            return protocol != null;
+        }
+
+        boolean hasHost() {
+            return host != null;
+        }
+
+        boolean hasPort() {
+            return port != null;
+        }
+
+        boolean hasPath() {
+            return path != null;
+        }
+
+        boolean hasTls() {
+            return tls != null;
+        }
+
+        boolean hasTimeout() {
+            return perAttempt != null;
+        }
+
+        boolean hasCompression() {
+            return compression != null;
+        }
 
         /// Sets the OTLP transport. An endpoint without an explicit port uses its default port.
         ///
@@ -273,7 +274,6 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder protocol(OtlpProtocol protocol) {
             this.protocol = Objects.requireNonNull(protocol, "protocol");
-            this.protocolExplicit = true;
             return this;
         }
 
@@ -286,13 +286,9 @@ public record OtlpExporterConfig(
         public Builder endpoint(String url) {
             var e = parseEndpoint(url);
             this.host = e.host();
-            this.hostExplicit = true;
             this.path = e.path();
-            this.pathExplicit = true;
             this.port = e.port();
-            this.portExplicit = true;
             this.tls = e.secure() ? Tls.systemTrust() : Tls.disabled();
-            this.tlsExplicit = true;
             return this;
         }
 
@@ -303,9 +299,7 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder endpoint(String host, int port) {
             this.host = host;
-            this.hostExplicit = true;
             this.port = port;
-            this.portExplicit = true;
             return this;
         }
 
@@ -316,7 +310,6 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder path(String path) {
             this.path = path;
-            this.pathExplicit = true;
             return this;
         }
 
@@ -326,7 +319,6 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder host(String host) {
             this.host = host;
-            this.hostExplicit = true;
             return this;
         }
 
@@ -336,7 +328,6 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder port(int port) {
             this.port = port;
-            this.portExplicit = true;
             return this;
         }
 
@@ -347,7 +338,6 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder timeout(Duration timeout) {
             this.perAttempt = timeout;
-            this.timeoutExplicit = true;
             return this;
         }
 
@@ -367,7 +357,6 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder timeoutPolicy(TimeoutPolicy timeout) {
             this.perAttempt = timeout.perAttempt();
-            this.timeoutExplicit = true;
             this.totalTimeout = timeout.total();
             return this;
         }
@@ -378,7 +367,6 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder tls(Tls tls) {
             this.tls = tls;
-            this.tlsExplicit = true;
             return this;
         }
 
@@ -427,7 +415,6 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder compression(Compression compression) {
             this.compression = compression;
-            this.compressionExplicit = true;
             return this;
         }
 
@@ -443,7 +430,6 @@ public record OtlpExporterConfig(
                         default -> throw new IllegalArgumentException(
                                 "compression must be 'gzip' or 'none': " + compression);
                     };
-            this.compressionExplicit = true;
             return this;
         }
 
@@ -525,11 +511,23 @@ public record OtlpExporterConfig(
             if (env != null) {
                 OtlpEnv.applyTo(this, env);
             }
-            var total = totalTimeout == null ? perAttempt : totalTimeout;
+            var resolvedProtocol = protocol == null ? OtlpProtocol.GRPC : protocol;
+            var attempt = perAttempt == null ? DEFAULT_TIMEOUT : perAttempt;
             return new OtlpExporterConfig(
-                    protocol, host, port < 0 ? protocol.defaultPort() : port, path, tls, headers, compression, retry,
-                    new TimeoutPolicy(perAttempt, total), headerSupplier,
-                    maxRequestBytes, maxResponseBytes, queue, redelivery);
+                    resolvedProtocol,
+                    host == null ? "localhost" : host,
+                    port == null ? resolvedProtocol.defaultPort() : port,
+                    path == null ? "" : path,
+                    tls == null ? Tls.disabled() : tls,
+                    headers,
+                    compression == null ? Compression.NONE : compression,
+                    retry,
+                    new TimeoutPolicy(attempt, totalTimeout == null ? attempt : totalTimeout),
+                    headerSupplier,
+                    maxRequestBytes,
+                    maxResponseBytes,
+                    queue,
+                    redelivery);
         }
     }
 }

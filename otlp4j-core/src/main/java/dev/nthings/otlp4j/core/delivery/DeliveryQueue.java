@@ -198,7 +198,7 @@ public final class DeliveryQueue<T> {
                 if (dropped == null) {
                     continue;
                 }
-                losses.dropped(dropped.payload().itemCount(), overflowFailure());
+                losses.dropped(dropped.payload().itemCount(), DeliveryQueue::overflowFailure);
                 lost(dropped.payload().itemCount(), "evicted from a full delivery queue by DROP_OLDEST");
                 completeEntry(dropped);
             }
@@ -242,7 +242,7 @@ public final class DeliveryQueue<T> {
         for (var payload : payloads) {
             items += payload.itemCount();
         }
-        losses.dropped(items, overflowFailure());
+        losses.dropped(items, DeliveryQueue::overflowFailure);
         lost(items, reason);
         onComplete.run();
         var stages = new ArrayList<CompletionStage<DeliveryResult>>(payloads.size());

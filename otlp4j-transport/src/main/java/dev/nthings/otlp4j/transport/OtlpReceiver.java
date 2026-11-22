@@ -8,16 +8,14 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.internal.ArmeriaOtlpServer;
-import dev.nthings.otlp4j.transport.internal.Protocol;
 import dev.nthings.otlp4j.transport.internal.SignalSource;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.CompletionStage;
 
 /** An owned OTLP receiver runtime backed by one Armeria server. */
@@ -25,31 +23,15 @@ public final class OtlpReceiver implements AutoCloseable {
 
     private static final Duration DEFAULT_CLOSE_TIMEOUT = Duration.ofSeconds(10);
 
-    private final Map<SignalDescriptor<?>, SignalSource<?>> sources = new LinkedHashMap<>();
     private final ArmeriaOtlpServer server;
 
-    private OtlpReceiver(
-            ComponentId id,
-            ArmeriaOtlpServer server,
-            Map<SignalDescriptor<?>, ? extends SignalConsumer<?>> routes) {
-        for (var signal : SignalDescriptor.values()) {
-            sources.put(signal, new SignalSource<>(signal, id));
-        }
-        routes.forEach((signal, consumer) -> attachUnchecked(signal, consumer));
+    private OtlpReceiver(ArmeriaOtlpServer server) {
         this.server = server;
     }
 
-    public static Builder grpcBuilder() {
-        return new Builder(EnumSet.of(Protocol.GRPC), OtlpReceiverConfig.builder(Ports.GRPC));
-    }
-
-    public static Builder httpBuilder() {
-        return new Builder(EnumSet.of(Protocol.HTTP), OtlpReceiverConfig.builder(Ports.HTTP));
-    }
-
+    /** Returns a receiver builder, serving OTLP/gRPC on localhost port 4317 unless configured otherwise. */
     public static Builder builder() {
-        return new Builder(
-                EnumSet.of(Protocol.GRPC, Protocol.HTTP), OtlpReceiverConfig.builder(Ports.GRPC));
+        return new Builder();
     }
 
     /** Starts the socket synchronously. Calls after a successful start are idempotent. */
@@ -80,98 +62,23 @@ public final class OtlpReceiver implements AutoCloseable {
         shutdown(DEFAULT_CLOSE_TIMEOUT).toCompletableFuture().join();
     }
 
-    private CompletionStage<DeliveryResult> dispatch(ConsumeContext context, Payload<?> payload) {
-        Objects.requireNonNull(context, "context");
-        Objects.requireNonNull(payload, "payload");
-        return dispatchTyped(context, payload);
-    }
-
-    private <T> CompletionStage<DeliveryResult> dispatchTyped(
-            ConsumeContext context, Payload<T> payload) {
-        return sourceFor(payload.signal()).dispatch(context, payload);
-    }
-
-    private <T> SignalSource<T> sourceFor(SignalDescriptor<T> signal) {
-        @SuppressWarnings("unchecked")
-        var source = (SignalSource<T>) sources.get(signal);
-        return source;
-    }
-
-    private <T> void attach(SignalDescriptor<T> signal, SignalConsumer<T> consumer) {
-        sourceFor(signal).attach(consumer);
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private void attachUnchecked(SignalDescriptor<?> signal, SignalConsumer<?> consumer) {
-        attach((SignalDescriptor) signal, (SignalConsumer) consumer);
-    }
-
-    /** Builder for an owned receiver. */
+    /**
+     * Builds an owned receiver from its {@link OtlpReceiverConfig}, the one place its transport
+     * settings live, plus a consumer per routed signal.
+     */
     public static final class Builder {
 
-        private final Set<Protocol> protocols;
-        private OtlpReceiverConfig.Builder config;
+        private OtlpReceiverConfig config = OtlpReceiverConfig.defaults();
         private final Map<SignalDescriptor<?>, SignalConsumer<?>> routes = new LinkedHashMap<>();
         private ComponentId id = ComponentId.parse("otlp");
         private Clock clock = Clock.systemUTC();
         private GatewayMetrics telemetry = GatewayMetrics.noop();
 
-        private Builder(Set<Protocol> protocols, OtlpReceiverConfig.Builder config) {
-            this.protocols = Set.copyOf(protocols);
-            this.config = config;
-        }
+        private Builder() {}
 
+        /** The transport settings; {@link OtlpReceiverConfig#defaults()} when not set. */
         public Builder config(OtlpReceiverConfig config) {
-            this.config = Objects.requireNonNull(config, "config").toBuilder();
-            return this;
-        }
-
-        public Builder endpoint(String bindHost, int port) {
-            config.bindHost(bindHost).port(port);
-            return this;
-        }
-
-        public Builder port(int port) {
-            config.port(port);
-            return this;
-        }
-
-        public Builder ephemeralPort() {
-            return port(0);
-        }
-
-        public Builder tls(Tls tls) {
-            config.tls(tls);
-            return this;
-        }
-
-        public Builder maxInboundMessageSizeBytes(int bytes) {
-            config.maxInboundMessageSizeBytes(bytes);
-            return this;
-        }
-
-        public Builder maxClientTimeout(Duration timeout) {
-            config.maxClientTimeout(timeout);
-            return this;
-        }
-
-        public Builder maxInFlightRequests(int max) {
-            config.maxInFlightRequests(max);
-            return this;
-        }
-
-        public Builder maxInFlightBytes(long bytes) {
-            config.maxInFlightBytes(bytes);
-            return this;
-        }
-
-        public Builder throttleRetryAfter(Duration retryAfter) {
-            config.throttleRetryAfter(retryAfter);
-            return this;
-        }
-
-        public Builder clientAuth(ClientAuth clientAuth) {
-            config.clientAuth(clientAuth);
+            this.config = Objects.requireNonNull(config, "config");
             return this;
         }
 
@@ -198,18 +105,25 @@ public final class OtlpReceiver implements AutoCloseable {
         }
 
         public OtlpReceiver build() {
-            var built = config.build();
+            var sources = new HashMap<SignalDescriptor<?>, SignalSource<?>>();
+            for (var signal : SignalDescriptor.values()) {
+                sources.put(signal, source(signal));
+            }
             // Constructing the Armeria server does not bind or allocate a client/server event loop.
-            OtlpReceiver[] holder = new OtlpReceiver[1];
-            var server = new ArmeriaOtlpServer(
-                    id,
-                    built,
-                    (context, payload) -> holder[0].dispatch(context, payload),
-                    telemetry,
-                    protocols,
-                    clock);
-            holder[0] = new OtlpReceiver(id, server, routes);
-            return holder[0];
+            return new OtlpReceiver(new ArmeriaOtlpServer(
+                    id, config, (context, payload) -> dispatch(sources, context, payload), telemetry, clock));
+        }
+
+        @SuppressWarnings("unchecked")
+        private <T> SignalSource<T> source(SignalDescriptor<T> signal) {
+            return new SignalSource<>(signal, id, (SignalConsumer<T>) routes.get(signal));
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T> CompletionStage<DeliveryResult> dispatch(
+                Map<SignalDescriptor<?>, SignalSource<?>> sources, ConsumeContext context, Payload<T> payload) {
+            Objects.requireNonNull(context, "context");
+            return ((SignalSource<T>) sources.get(payload.signal())).dispatch(context, payload);
         }
     }
 }

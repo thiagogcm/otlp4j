@@ -51,9 +51,9 @@ class OwnedExporterLifecycleTest {
             }
             secondEntered.complete(null);
             return second;
-        }).ephemeralPort().build().start());
-        try (var exporter = exporter(grpc).endpoint("localhost", receiver.port())
-                .timeout(BUDGET).build().start()) {
+        }).build().start());
+        try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
+                .timeout(BUDGET).build()).build().start()) {
             try {
                 var batch = Fixtures.traceData(Fixtures.span("direct", Span.Kind.INTERNAL));
                 var firstExport = exporter.export(TRACES, batch).toCompletableFuture();
@@ -85,9 +85,9 @@ class OwnedExporterLifecycleTest {
             requestContext.onCancel(() -> cancelled.complete(null));
             entered.complete(null);
             return response;
-        }).ephemeralPort().build().start());
-        try (var exporter = exporter(grpc).endpoint("localhost", receiver.port())
-                .timeout(Duration.ofSeconds(20)).build().start()) {
+        }).build().start());
+        try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
+                .timeout(Duration.ofSeconds(20)).build()).build().start()) {
             try {
                 var deadline = trigger.equals("deadline")
                         ? Deadline.after(Duration.ofSeconds(2), Clock.systemUTC()) : Deadline.never();
@@ -126,9 +126,9 @@ class OwnedExporterLifecycleTest {
         var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (context, payload) -> {
             received.complete(null);
             return CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV));
-        }).ephemeralPort().build().start());
-        try (var exporter = exporter(grpc).endpoint("http://localhost:" + receiver.port())
-                .timeout(BUDGET).build().start()) {
+        }).build().start());
+        try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("http://localhost:" + receiver.port())
+                .timeout(BUDGET).build()).build().start()) {
             assertThat(exporter.export(TRACES, EMPTY).toCompletableFuture().get(5, TimeUnit.SECONDS))
                     .isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(received).isCompleted();
@@ -142,9 +142,9 @@ class OwnedExporterLifecycleTest {
         var response = new CompletableFuture<DeliveryResult>();
         var receiver = cleanup.receiver(
                 receiver(grpc).route(TRACES, Consumers.gated(() -> entered.complete(null), response))
-                        .ephemeralPort().build().start());
-        try (var exporter = exporter(grpc).endpoint("localhost", receiver.port())
-                .timeout(BUDGET).build().start()) {
+                        .build().start());
+        try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
+                .timeout(BUDGET).build()).build().start()) {
             try {
                 var delivery = exporter.export(TRACES, EMPTY).toCompletableFuture();
                 entered.get(3, TimeUnit.SECONDS);
@@ -170,9 +170,9 @@ class OwnedExporterLifecycleTest {
         var response = new CompletableFuture<DeliveryResult>();
         var receiver = cleanup.receiver(
                 receiver(grpc).route(TRACES, Consumers.gated(() -> entered.complete(null), response))
-                        .ephemeralPort().build().start());
-        var exporter = exporter(grpc).endpoint("localhost", receiver.port())
-                .timeout(Duration.ofSeconds(20)).build().start();
+                        .build().start());
+        var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
+                .timeout(Duration.ofSeconds(20)).build()).build().start();
         try {
             exporter.export(TRACES, EMPTY);
             entered.get(3, TimeUnit.SECONDS);
@@ -211,12 +211,17 @@ class OwnedExporterLifecycleTest {
         }
     }
 
-    private static OtlpReceiver.Builder receiver(boolean grpc) {
-        return grpc ? OtlpReceiver.grpcBuilder() : OtlpReceiver.httpBuilder();
+    private static OtlpProtocol protocol(boolean grpc) {
+        return grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF;
     }
 
-    private static OtlpExporter.Builder exporter(boolean grpc) {
-        return grpc ? OtlpExporter.builder() : OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF);
+    private static OtlpReceiver.Builder receiver(boolean grpc) {
+        return OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder().protocols(protocol(grpc)).ephemeralPort().build());
+    }
+
+    private static OtlpExporterConfig.Builder exporter(boolean grpc) {
+        return OtlpExporterConfig.builder().protocol(protocol(grpc));
     }
 
     private static final class CallerContext implements ConsumeContext {

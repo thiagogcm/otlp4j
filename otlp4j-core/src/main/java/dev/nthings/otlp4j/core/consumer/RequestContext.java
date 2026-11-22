@@ -2,8 +2,6 @@ package dev.nthings.otlp4j.core.consumer;
 
 import java.lang.ref.WeakReference;
 import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -142,7 +140,7 @@ public final class RequestContext implements ConsumeContext, AutoCloseable {
     }
 
     private List<Runnable> watchDeadlineLocked() {
-        if (deadlineTask != null || deadline.at().equals(Instant.MAX)) {
+        if (deadlineTask != null || deadline.equals(Deadline.never())) {
             return List.of();
         }
         var delayMillis = delayMillis();
@@ -163,7 +161,7 @@ public final class RequestContext implements ConsumeContext, AutoCloseable {
 
     private long delayMillis() {
         try {
-            var remaining = Duration.between(clock.instant(), deadline.at());
+            var remaining = deadline.remaining(clock);
             if (remaining.isNegative() || remaining.isZero()) {
                 return 0L;
             }

@@ -15,7 +15,10 @@ import com.linecorp.armeria.server.ServiceRequestContext;
 import dev.nthings.otlp4j.codec.DeliveryResultStatuses;
 import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.transport.internal.AdmissionControl;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -56,36 +59,35 @@ final class HttpProtocolMapping {
 
     private HttpProtocolMapping() {}
 
-    /// The OTLP/HTTP service for `codec`, gated by the shared admission control and capped at
-    /// `maxBytes` decoded request bytes.
+    /// The OTLP/HTTP service for `codec` on receiver `id`, gated by the shared admission control and
+    /// capped at `maxBytes` decoded request bytes.
     ///
+    /// @param id         the receiver the service's failures are attributed to
     /// @param codec      the signal codec
     /// @param dispatch   the per-signal dispatch seam
     /// @param maxBytes   the decoded-request size cap
     /// @param admission  the shared admission control
+    /// @param clock      the clock request deadlines are measured on
     /// @return the HTTP service
     static HttpService service(
-            SignalCodec<?, ?, ?> codec, PayloadDispatch dispatch, int maxBytes, AdmissionControl admission,
-            Clock clock) {
+            ComponentId id, SignalCodec<?, ?, ?> codec, PayloadDispatch dispatch, int maxBytes,
+            AdmissionControl admission, Clock clock) {
+        var provenance = new Provenance(id, ComponentKind.RECEIVER, codec.descriptor());
         return (ctx, req) -> HttpResponse.of(
                 req.aggregate()
                         // Run the decode and dispatch on Armeria's blocking-task executor rather than
                         // the connection's I/O event loop, so a blocking SignalConsumer cannot stall the
                         // shared event loop and every other connection multiplexed onto it.
                         .thenComposeAsync(
-                                agg -> handle(agg, codec, dispatch, maxBytes, admission, ctx, clock),
+                                agg -> handle(agg, codec, provenance, dispatch, maxBytes, admission, ctx, clock),
                                 ctx.blockingTaskExecutor())
                         .exceptionally(HttpProtocolMapping::onError));
-    }
-
-    static HttpService service(
-            SignalCodec<?, ?, ?> codec, PayloadDispatch dispatch, int maxBytes, AdmissionControl admission) {
-        return service(codec, dispatch, maxBytes, admission, Clock.systemUTC());
     }
 
     private static <T, REQ extends MessageLite, RESP extends MessageLite> CompletionStage<HttpResponse> handle(
             AggregatedHttpRequest agg,
             SignalCodec<T, REQ, RESP> codec,
+            Provenance provenance,
             PayloadDispatch dispatch,
             int maxBytes,
             AdmissionControl admission,
@@ -126,7 +128,7 @@ final class HttpProtocolMapping {
         var consumeContext = ReceiverContexts.http(context, clock);
         try {
             return dispatch.dispatch(consumeContext, PayloadWire.proto(codec, request))
-                    .handle((result, error) -> mapResult(codec, result, error))
+                    .handle((result, error) -> mapResult(codec, provenance, result, error))
                     .whenComplete((response, error) -> {
                         consumeContext.close();
                         permit.close();
@@ -136,14 +138,15 @@ final class HttpProtocolMapping {
             // failure so a broken consumer cannot strand the global request/byte slot.
             consumeContext.close();
             permit.close();
-            return completed(mapResult(codec, null, failure));
+            return completed(mapResult(codec, provenance, null, failure));
         }
     }
 
     private static <T, REQ extends MessageLite, RESP extends MessageLite> HttpResponse mapResult(
-            SignalCodec<T, REQ, RESP> codec, @Nullable DeliveryResult result, @Nullable Throwable error) {
+            SignalCodec<T, REQ, RESP> codec, Provenance provenance, @Nullable DeliveryResult result,
+            @Nullable Throwable error) {
         if (error != null) {
-            result = WireFailures.rejection(error, codec.descriptor());
+            result = WireFailures.rejection(error, provenance);
         }
         if (result instanceof DeliveryResult.Rejected rejected) {
             var status = HttpStatus.valueOf(DeliveryResultStatuses.httpStatus(rejected));

@@ -104,18 +104,28 @@ class ArmeriaGracefulShutdownTest {
     }
 
     private OtlpReceiver startReceiver(boolean grpc, SignalConsumer<TracesData> consumer) {
-        var builder = grpc ? OtlpReceiver.grpcBuilder() : OtlpReceiver.httpBuilder();
-        var receiver = builder.route(TRACES, consumer).ephemeralPort().build();
+        var receiver = OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder().protocols(protocol(grpc)).ephemeralPort().build())
+                .route(TRACES, consumer)
+                .build();
         cleanup.receiver(receiver);
         return receiver.start();
     }
 
+    private static OtlpProtocol protocol(boolean grpc) {
+        return grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF;
+    }
+
     private OtlpExporter exporterTo(boolean grpc, int port) {
-        var exporter = (grpc ? OtlpExporter.builder() : OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
-                .endpoint("localhost", port)
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(protocol(grpc))
+                        .endpoint("localhost", port)
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
         return exporter;
     }

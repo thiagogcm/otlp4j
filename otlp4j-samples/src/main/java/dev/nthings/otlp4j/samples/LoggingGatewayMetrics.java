@@ -2,6 +2,8 @@ package dev.nthings.otlp4j.samples;
 
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -11,7 +13,8 @@ import org.slf4j.LoggerFactory;
 /// A dependency-free sample [GatewayMetrics] adapter that keeps every instrument in memory and logs
 /// through slf4j. Counters accumulate in an [AtomicLong] and log each delta at TRACE; gauges hold
 /// their live [LongSupplier] until unregistered. Call [#logSnapshot] on a schedule to emit every
-/// instrument's current value at INFO (an operator's periodic health line).
+/// instrument series' current value at INFO (an operator's periodic health line), or read the same
+/// values from [#snapshot].
 ///
 /// This is a reference adapter, not the recommended production sink: an OpenTelemetry-SDK adapter
 /// (bridging [#counter] onto an OTel `LongCounter` and [#gauge] onto an observable gauge) belongs in
@@ -21,7 +24,11 @@ public final class LoggingGatewayMetrics implements GatewayMetrics {
 
     private static final Logger log = LoggerFactory.getLogger(LoggingGatewayMetrics.class);
 
-    private record Series(String name, Map<String, String> attributes) {}
+    private record Series(String name, Map<String, String> attributes) {
+        String key() {
+            return name + new TreeMap<>(attributes);
+        }
+    }
 
     private final Map<Series, AtomicLong> counters = new ConcurrentHashMap<>();
     private final Map<Series, LongSupplier> gauges = new ConcurrentHashMap<>();
@@ -44,55 +51,20 @@ public final class LoggingGatewayMetrics implements GatewayMetrics {
         return () -> gauges.remove(series, value);
     }
 
-    /// The accumulated value of counter `name`, summed over all its series; `0` if never incremented.
+    /// The current value of every instrument series, keyed `name{attributes}`: counters with their
+    /// accumulated total, registered gauges with a fresh sample.
     ///
-    /// @param name the `otlp4j.*` counter name
-    /// @return the accumulated count
-    public long counterValue(String name) {
-        return counters.entrySet().stream()
-                .filter(entry -> entry.getKey().name().equals(name))
-                .mapToLong(entry -> entry.getValue().get())
-                .sum();
+    /// @return the series values, sorted by key
+    public SortedMap<String, Long> snapshot() {
+        var values = new TreeMap<String, Long>();
+        counters.forEach((series, total) -> values.put(series.key(), total.get()));
+        gauges.forEach((series, value) -> values.put(series.key(), value.getAsLong()));
+        return values;
     }
 
-    /// The accumulated value of the series of counter `name` with exactly `attributes`.
-    ///
-    /// @param name       the `otlp4j.*` counter name
-    /// @param attributes the series' attributes
-    /// @return the accumulated count, `0` if never incremented
-    public long counterValue(String name, Map<String, String> attributes) {
-        var total = counters.get(new Series(name, Map.copyOf(attributes)));
-        return total == null ? 0L : total.get();
-    }
-
-    /// The sampled value of gauge `name`, summed over all its registered series; `0` if none is
-    /// registered.
-    ///
-    /// @param name the `otlp4j.*` gauge name
-    /// @return the sampled value
-    public long gaugeValue(String name) {
-        return gauges.entrySet().stream()
-                .filter(entry -> entry.getKey().name().equals(name))
-                .mapToLong(entry -> entry.getValue().getAsLong())
-                .sum();
-    }
-
-    /// The sampled value of the series of gauge `name` with exactly `attributes`.
-    ///
-    /// @param name       the `otlp4j.*` gauge name
-    /// @param attributes the series' attributes
-    /// @return the sampled value, `0` if no such series is registered
-    public long gaugeValue(String name, Map<String, String> attributes) {
-        var supplier = gauges.get(new Series(name, Map.copyOf(attributes)));
-        return supplier == null ? 0L : supplier.getAsLong();
-    }
-
-    /// Logs every counter's accumulated value and every registered gauge's sampled value at INFO.
-    /// Intended to be called periodically by an operator schedule.
+    /// Logs every instrument series' current value at INFO. Intended to be called periodically by an
+    /// operator schedule.
     public void logSnapshot() {
-        counters.forEach((series, total) ->
-                log.info("otlp4j metric {}{} = {}", series.name(), series.attributes(), total.get()));
-        gauges.forEach((series, value) ->
-                log.info("otlp4j metric {}{} = {}", series.name(), series.attributes(), value.getAsLong()));
+        snapshot().forEach((series, value) -> log.info("otlp4j metric {} = {}", series, value));
     }
 }

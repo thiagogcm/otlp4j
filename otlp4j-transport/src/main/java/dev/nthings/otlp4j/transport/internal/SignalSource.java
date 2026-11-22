@@ -13,30 +13,32 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 
 /// The per-signal consumer slot a [OtlpReceiver] routes one signal's decoded payloads through.
 ///
-/// A single graph consumer is attached at wiring time; a second attach throws. A decoded payload is
-/// forwarded verbatim to the attached consumer, whose [DeliveryResult] flows back to the transport
-/// unchanged. When no consumer is attached, dispatch answers a retryable [DeliveryReason#NO_CONSUMER]
+/// The consumer is fixed when the receiver is built. A decoded payload is
+/// forwarded verbatim to the routed consumer, whose [DeliveryResult] flows back to the transport
+/// unchanged. When the signal is not routed, dispatch answers a retryable [DeliveryReason#NO_CONSUMER]
 /// rejection attributed to the receiver, which the transport renders as gRPC `UNAVAILABLE` / HTTP
-/// `503`. The attached consumer passes through [SignalConsumer#guarded], as a gateway's own edges do,
+/// `503`. The routed consumer passes through [SignalConsumer#guarded], as a gateway's own edges do,
 /// so its throw or failed stage reaches the transport as a rejection: retryable (`UNAVAILABLE` /
 /// `503`) unless the payload was undecodable.
 ///
 /// @param <T> the domain batch type this signal identifies
 public final class SignalSource<T> {
 
-    private final SignalDescriptor<T> signal;
-    private final Provenance provenance;
+    private final @Nullable SignalConsumer<T> consumer;
     private final DeliveryResult noConsumerResult;
-    private final AtomicReference<@Nullable SignalConsumer<T>> attached = new AtomicReference<>();
 
-    public SignalSource(SignalDescriptor<T> signal, ComponentId receiverId) {
-        this.signal = Objects.requireNonNull(signal, "signal");
-        this.provenance = new Provenance(receiverId, ComponentKind.RECEIVER, signal);
+    /// The route for `signal` on receiver `receiverId`, delivering to `consumer`, or to nothing.
+    ///
+    /// @param signal     the signal routed
+    /// @param receiverId the receiver results are attributed to
+    /// @param consumer   the routed consumer, or null when the signal is not routed
+    public SignalSource(SignalDescriptor<T> signal, ComponentId receiverId, @Nullable SignalConsumer<T> consumer) {
+        var provenance = new Provenance(receiverId, ComponentKind.RECEIVER, Objects.requireNonNull(signal, "signal"));
+        this.consumer = consumer == null ? null : SignalConsumer.guarded(consumer, provenance);
         this.noConsumerResult = new DeliveryResult.Rejected(
                 Disposition.RETRYABLE,
                 DeliveryReason.NO_CONSUMER,
@@ -48,23 +50,12 @@ public final class SignalSource<T> {
                 provenance);
     }
 
-    /// Attaches the single graph consumer for this signal. A second attach throws.
-    ///
-    /// @param consumer the graph consumer routed for this signal
-    public void attach(SignalConsumer<T> consumer) {
-        if (!attached.compareAndSet(null, SignalConsumer.guarded(consumer, provenance))) {
-            throw new IllegalStateException(
-                    "source for " + signal.batchType().getSimpleName() + " already has a consumer");
-        }
-    }
-
-    /// Forwards `payload` to the attached consumer, or answers the no-consumer rejection.
+    /// Forwards `payload` to the routed consumer, or answers the no-consumer rejection.
     ///
     /// @param context the per-invocation delivery context
     /// @param payload the decoded payload
     /// @return a stage completing with the delivery result
     public CompletionStage<DeliveryResult> dispatch(ConsumeContext context, Payload<T> payload) {
-        var consumer = attached.get();
         return consumer == null
                 ? CompletableFuture.completedFuture(noConsumerResult)
                 : consumer.consume(context, payload);

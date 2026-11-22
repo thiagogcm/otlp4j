@@ -32,6 +32,8 @@ import java.util.function.Consumer;
 /// A builder can be built more than once; each build creates its own components.
 public final class GatewayBuilder {
 
+    // Identifies this builder's inputs to the runtimes it builds without keeping the builder reachable.
+    private final Object inputOwner = new Object();
     private final Map<ComponentKey, ComponentHandle> components = new LinkedHashMap<>();
     private final Map<PipelineId, PipelineSpec> pipelines = new LinkedHashMap<>();
 
@@ -183,6 +185,10 @@ public final class GatewayBuilder {
         }
         return new GatewayCompiler(List.copyOf(components.values()), List.copyOf(pipelines.values()))
                 .compile(service, base);
+    }
+
+    Object inputOwner() {
+        return inputOwner;
     }
 
     private <H extends ComponentHandle> H register(H handle) {

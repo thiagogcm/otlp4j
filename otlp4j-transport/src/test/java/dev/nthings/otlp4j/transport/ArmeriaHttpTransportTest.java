@@ -40,7 +40,7 @@ class ArmeriaHttpTransportTest {
         var metrics = new AtomicReference<MetricsData>();
         var logs = new AtomicReference<LogsData>();
         var profiles = new AtomicReference<ProfilesData>();
-        var receiver = startReceiver(OtlpReceiver.httpBuilder()
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF))
                 .route(TRACES, Consumers.record(TRACES, traces))
                 .route(METRICS, Consumers.record(METRICS, metrics))
                 .route(LOGS, Consumers.record(LOGS, logs))
@@ -70,7 +70,7 @@ class ArmeriaHttpTransportTest {
     @DisplayName("propagates partial success")
     @Test
     void propagatesPartialSuccess() {
-        var receiver = startReceiver(OtlpReceiver.httpBuilder()
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF))
                 .route(TRACES, Consumers.partial(1L, "one span rejected")));
         var result = exporterTo(receiver)
                 .export(TRACES, Fixtures.traceData(Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
@@ -84,14 +84,18 @@ class ArmeriaHttpTransportTest {
     @Test
     void gzipRoundTrips() {
         var received = new AtomicReference<TracesData>();
-        var receiver = startReceiver(OtlpReceiver.httpBuilder()
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF))
                 .route(TRACES, Consumers.record(TRACES, received)));
-        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
-                .endpoint("localhost", receiver.port())
-                .compression(Compression.GZIP)
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("localhost", receiver.port())
+                        .compression(Compression.GZIP)
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
@@ -101,18 +105,27 @@ class ArmeriaHttpTransportTest {
     }
 
     private OtlpReceiver startReceiver(OtlpReceiver.Builder builder) {
-        var receiver = builder.ephemeralPort().build();
+        var receiver = builder.build();
         cleanup.receiver(receiver);
         return receiver.start();
     }
 
     private OtlpExporter exporterTo(OtlpReceiver receiver) {
-        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
-                .endpoint("localhost", receiver.port())
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("localhost", receiver.port())
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
         return exporter;
+    }
+
+    /// A receiver builder over `config` bound to an ephemeral port.
+    private static OtlpReceiver.Builder receiver(OtlpReceiverConfig.Builder config) {
+        return OtlpReceiver.builder().config(config.ephemeralPort().build());
     }
 }

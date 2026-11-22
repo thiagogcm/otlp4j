@@ -84,7 +84,13 @@ class BatchedQueuedExporterTest {
 
         Destination(Mode mode) {
             this.mode = mode;
-            this.receiver = OtlpReceiver.grpcBuilder().route(TRACES, this).ephemeralPort().build().start();
+            this.receiver = OtlpReceiver.builder()
+                    .config(OtlpReceiverConfig.builder()
+                            .ephemeralPort()
+                            .build())
+                    .route(TRACES, this)
+                    .build()
+                    .start();
             closeables.add(() -> receiver.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join());
         }
 
@@ -122,10 +128,10 @@ class BatchedQueuedExporterTest {
 
     /// `in -> batch -> exporters`, started, plus a sender into `in`.
     private OtlpExporter batchedGraph(List<Destination> destinations, Duration exportTimeout) {
-        var receiverFactory = OtlpReceiverFactory.grpc();
+        var receiverFactory = new OtlpReceiverFactory();
         var gw = Gateway.builder();
         var in = gw.receiver(ComponentId.parse("in"), receiverFactory,
-                OtlpReceiverConfig.defaults(receiverFactory.defaultPort()).withEphemeralPort());
+                OtlpReceiverConfig.builder().ephemeralPort().build());
         var batch = gw.processor(ComponentId.parse("batch"), new BatchProcessorFactory(), new BatchProcessorConfig(
                 new BatchPolicy(10, 0, 0, Duration.ofMillis(50), List.of()),
                 BatchProcessorConfig.DEFAULT_NUM_CONSUMERS,
@@ -143,8 +149,10 @@ class BatchedQueuedExporterTest {
         closeables.add(() -> runtime.shutdown(Duration.ofSeconds(2)).toCompletableFuture().join());
         runtime.start();
         var sender = OtlpExporter.builder()
-                .endpoint("127.0.0.1", runtime.boundPort(in.id()).getAsInt())
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), true))
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("127.0.0.1", runtime.boundPort(in.id()).getAsInt())
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), true))
+                        .build())
                 .build()
                 .start();
         closeables.add(sender);

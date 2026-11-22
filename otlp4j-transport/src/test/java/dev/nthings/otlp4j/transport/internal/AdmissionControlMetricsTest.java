@@ -27,7 +27,7 @@ class AdmissionControlMetricsTest {
     void cappedControlReportsRejectionsAndInFlight() {
         var registry = new RecordingGatewayMetrics();
         var admission = AdmissionControl.of(
-                OtlpReceiverConfig.builder(4317).maxInFlightRequests(1).build(), registry, RECEIVER);
+                OtlpReceiverConfig.builder().maxInFlightRequests(1).build(), registry, RECEIVER);
 
         var permit = admission.tryAcquire(() -> 40);
         assertThat(permit).isNotNull();
@@ -47,7 +47,7 @@ class AdmissionControlMetricsTest {
     @Test
     void uncappedWithRegistryStillObserves() {
         var registry = new RecordingGatewayMetrics();
-        var admission = AdmissionControl.of(OtlpReceiverConfig.builder(4317).build(), registry, RECEIVER);
+        var admission = AdmissionControl.of(OtlpReceiverConfig.builder().build(), registry, RECEIVER);
 
         // Not the shared singleton: a per-instance counting control that observes but never rejects.
 
@@ -66,7 +66,7 @@ class AdmissionControlMetricsTest {
     void closeUnregistersGaugesIdempotently() {
         var registry = new RecordingGatewayMetrics();
         var admission = AdmissionControl.of(
-                OtlpReceiverConfig.builder(4317).maxInFlightBytes(1000).build(), registry, RECEIVER);
+                OtlpReceiverConfig.builder().maxInFlightBytes(1000).build(), registry, RECEIVER);
 
         var permit = admission.tryAcquire(() -> 50);
         assertThat(permit).isNotNull();

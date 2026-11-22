@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.transport.Tls;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
+import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
@@ -33,7 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /// The enforced mutual-TLS conformance case. It boots the Armeria OTLP/gRPC and OTLP/HTTP receivers
-/// directly through [OtlpReceiver.Builder] with [ClientAuth#REQUIRE] and the test CA as the
+/// directly through [OtlpReceiver#builder()] with [ClientAuth#REQUIRE] and the test CA as the
 /// trust anchor, then drives them over the real wire: a client presenting the test client certificate
 /// is accepted and a certless client is rejected at the TLS handshake.
 ///
@@ -67,7 +69,7 @@ final class ArmeriaMutualTlsRequiredTest {
     @DisplayName("gRPC REQUIRE: a client presenting its certificate is accepted")
     @Test
     void grpcClientCertificateAccepted() {
-        var target = "127.0.0.1:" + requireReceiver(OtlpReceiver.grpcBuilder()).port();
+        var target = "127.0.0.1:" + requireReceiver(OtlpProtocol.GRPC).port();
         try (var client = new GrpcWireClient(target, TlsMode.MUTUAL, TlsTestMaterial.caPem())) {
             assertThat(client.export(ConformanceSignal.TRACES).grpcCode()).hasValue(Status.Code.OK);
         }
@@ -76,7 +78,7 @@ final class ArmeriaMutualTlsRequiredTest {
     @DisplayName("gRPC REQUIRE: a certless client is rejected at the handshake")
     @Test
     void grpcCertlessClientRejected() {
-        var target = "127.0.0.1:" + requireReceiver(OtlpReceiver.grpcBuilder()).port();
+        var target = "127.0.0.1:" + requireReceiver(OtlpProtocol.GRPC).port();
         try (var client = new GrpcWireClient(target, TlsMode.SERVER_AUTH, TlsTestMaterial.caPem())) {
             // A certless client cannot complete the required-client-auth handshake, so the RPC never
             // reaches an accepting server: gRPC surfaces the handshake failure as a non-OK status.
@@ -88,7 +90,7 @@ final class ArmeriaMutualTlsRequiredTest {
     @DisplayName("HTTP REQUIRE: a client presenting its certificate is accepted")
     @Test
     void httpClientCertificateAccepted() {
-        var baseUri = URI.create("https://127.0.0.1:" + requireReceiver(OtlpReceiver.httpBuilder()).port());
+        var baseUri = URI.create("https://127.0.0.1:" + requireReceiver(OtlpProtocol.HTTP_PROTOBUF).port());
         try (var client = new HttpWireClient(baseUri, TlsMode.MUTUAL, TlsTestMaterial.caPem())) {
             assertThat(client.export(ConformanceSignal.TRACES).httpStatus()).hasValue(200);
         }
@@ -97,7 +99,7 @@ final class ArmeriaMutualTlsRequiredTest {
     @DisplayName("HTTP REQUIRE: a certless client is rejected at the handshake")
     @Test
     void httpCertlessClientRejected() {
-        var baseUri = URI.create("https://127.0.0.1:" + requireReceiver(OtlpReceiver.httpBuilder()).port());
+        var baseUri = URI.create("https://127.0.0.1:" + requireReceiver(OtlpProtocol.HTTP_PROTOBUF).port());
         try (var client = new HttpWireClient(baseUri, TlsMode.SERVER_AUTH, TlsTestMaterial.caPem())) {
             assertThatThrownBy(() -> client.export(ConformanceSignal.TRACES))
                     .isInstanceOf(RuntimeException.class);
@@ -107,16 +109,20 @@ final class ArmeriaMutualTlsRequiredTest {
     /// Boots a started receiver from `builder` with enforced mutual TLS: the test server certificate
     /// and key, the test CA as the client-auth trust anchor, [ClientAuth#REQUIRE], an accepting route
     /// for every signal, and an ephemeral port.
-    private OtlpReceiver requireReceiver(OtlpReceiver.Builder builder) {
-        var receiver = builder
+    private OtlpReceiver requireReceiver(OtlpProtocol protocol) {
+        var config = OtlpReceiverConfig.builder()
+                .protocols(protocol)
                 .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(),
                         TlsTestMaterial.caPem()))
                 .clientAuth(ClientAuth.REQUIRE)
+                .ephemeralPort()
+                .build();
+        var receiver = OtlpReceiver.builder()
+                .config(config)
                 .route(SignalDescriptor.TRACES, accepting())
                 .route(SignalDescriptor.METRICS, accepting())
                 .route(SignalDescriptor.LOGS, accepting())
                 .route(SignalDescriptor.PROFILES, accepting())
-                .ephemeralPort()
                 .build()
                 .start();
         receivers.add(receiver);

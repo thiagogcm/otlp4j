@@ -10,8 +10,8 @@ import org.jspecify.annotations.Nullable;
 /// The single owner of the exporter's self-observability instruments. One instance is built per
 /// exporter from a [GatewayMetrics] registry and is the only place each `otlp4j.exporter.*` counter is
 /// written, so the outcome switch and the item, byte, latency, and retry accounting live in exactly one
-/// place. The exporter builder constructs one instance and hands the same object to both the wire
-/// client (which alone can observe a retry attempt, since that happens inside the retry loop) and the
+/// place. Each [dev.nthings.otlp4j.transport.OtlpExporter] constructs one instance and hands the same
+/// object to both the wire client (which alone can observe a retry attempt, since that happens inside the retry loop) and the
 /// [OtlpExporter] send boundary (which records everything visible when a send settles).
 ///
 /// Latency is accumulated as a nanosecond counter rather than a histogram because [GatewayMetrics]
@@ -63,9 +63,8 @@ public final class ExporterMetrics {
                 : new ExporterMetrics(telemetry, GatewayMetrics.attributes(exporter));
     }
 
-    /// The shared no-op instrument owner, backed by [GatewayMetrics#noop]. Used by a wire client
-    /// constructed without a builder (the standalone and lifecycle-test paths), so its retry listener
-    /// still has a valid instance to register against.
+    /// The shared no-op instrument owner, backed by [GatewayMetrics#noop]: what [#from] returns when
+    /// self-observability is off.
     ///
     /// @return the shared no-op instance
     public static ExporterMetrics noop() {

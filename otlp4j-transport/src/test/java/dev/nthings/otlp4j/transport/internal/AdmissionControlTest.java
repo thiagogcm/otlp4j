@@ -2,6 +2,8 @@ package dev.nthings.otlp4j.transport.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -9,11 +11,15 @@ import org.junit.jupiter.api.Test;
 @DisplayName("AdmissionControl")
 class AdmissionControlTest {
 
+    private static AdmissionControl admission(OtlpReceiverConfig config) {
+        return AdmissionControl.of(config, GatewayMetrics.noop(), ComponentId.parse("otlp"));
+    }
+
     @DisplayName("request cap admits up to the limit, rejects beyond, and recovers on release")
     @Test
     void requestCapAdmitsAndRecovers() {
-        var admission = AdmissionControl.of(
-                OtlpReceiverConfig.builder(4317).maxInFlightRequests(2).build());
+        var admission = admission(
+                OtlpReceiverConfig.builder().maxInFlightRequests(2).build());
 
         var first = admission.tryAcquire(() -> 10);
         var second = admission.tryAcquire(() -> 10);
@@ -37,8 +43,8 @@ class AdmissionControlTest {
     @DisplayName("byte cap rejects a request that would exceed it while others are in flight")
     @Test
     void byteCapRejectsOvershoot() {
-        var admission = AdmissionControl.of(
-                OtlpReceiverConfig.builder(4317).maxInFlightBytes(100).build());
+        var admission = admission(
+                OtlpReceiverConfig.builder().maxInFlightBytes(100).build());
 
         var first = admission.tryAcquire(() -> 60);
         assertThat(first).isNotNull();
@@ -58,8 +64,8 @@ class AdmissionControlTest {
     @DisplayName("progress guarantee: an oversized request is admitted when nothing is in flight")
     @Test
     void oversizedRequestAdmittedWhenIdle() {
-        var admission = AdmissionControl.of(
-                OtlpReceiverConfig.builder(4317).maxInFlightBytes(100).build());
+        var admission = admission(
+                OtlpReceiverConfig.builder().maxInFlightBytes(100).build());
 
         var oversized = admission.tryAcquire(() -> 10_000);
         assertThat(oversized).isNotNull();
@@ -78,8 +84,8 @@ class AdmissionControlTest {
     @DisplayName("permit close is idempotent")
     @Test
     void permitCloseIsIdempotent() {
-        var admission = AdmissionControl.of(
-                OtlpReceiverConfig.builder(4317).maxInFlightRequests(1).maxInFlightBytes(100).build());
+        var admission = admission(
+                OtlpReceiverConfig.builder().maxInFlightRequests(1).maxInFlightBytes(100).build());
 
         var permit = admission.tryAcquire(() -> 40);
         assertThat(permit).isNotNull();
@@ -93,7 +99,7 @@ class AdmissionControlTest {
     @DisplayName("disabled limits admit concurrent requests")
     @Test
     void disabledLimitsAreUnlimited() {
-        var admission = AdmissionControl.of(OtlpReceiverConfig.builder(4317).build());
+        var admission = admission(OtlpReceiverConfig.builder().build());
         var first = admission.tryAcquire(() -> 60);
         var second = admission.tryAcquire(() -> 60);
         var third = admission.tryAcquire(() -> 60);

@@ -9,38 +9,29 @@ import org.junit.jupiter.api.Test;
 @DisplayName("LoggingGatewayMetrics")
 class LoggingGatewayMetricsTest {
 
-    @DisplayName("a counter of the same name shares one accumulator across handles")
+    @DisplayName("a series is its name and attributes: handles of one series share a total")
     @Test
-    void sameNameSharesAccumulator() {
+    void handlesOfOneSeriesShareATotal() {
         var registry = new LoggingGatewayMetrics();
-        var first = registry.counter("otlp4j.batcher.dropped", "drops", Map.of());
-        var second = registry.counter("otlp4j.batcher.dropped", "drops", Map.of());
+        registry.counter("otlp4j.batch.lost.items", "lost", Map.of("otlp4j.component", "batch")).add(2);
+        registry.counter("otlp4j.batch.lost.items", "lost", Map.of("otlp4j.component", "batch")).add(3);
+        registry.counter("otlp4j.batch.lost.items", "lost", Map.of("otlp4j.component", "batch/2")).add(1);
 
-        first.add(2);
-        second.add(3);
-        assertThat(registry.counterValue("otlp4j.batcher.dropped")).isEqualTo(5);
+        assertThat(registry.snapshot()).containsExactly(
+                Map.entry("otlp4j.batch.lost.items{otlp4j.component=batch/2}", 1L),
+                Map.entry("otlp4j.batch.lost.items{otlp4j.component=batch}", 5L));
     }
 
-    @DisplayName("an unknown counter or gauge reads zero")
-    @Test
-    void unknownInstrumentsReadZero() {
-        var registry = new LoggingGatewayMetrics();
-        assertThat(registry.counterValue("otlp4j.missing")).isZero();
-        assertThat(registry.gaugeValue("otlp4j.missing")).isZero();
-    }
-
-    @DisplayName("a re-registered gauge under the same name close does not evict the newer supplier")
+    @DisplayName("closing a replaced gauge registration does not remove its replacement")
     @Test
     void gaugeCloseIsValueScoped() {
         var registry = new LoggingGatewayMetrics();
-        var older = registry.gauge("otlp4j.batcher.queued", "depth", Map.of(), () -> 1L);
-        var newer = registry.gauge("otlp4j.batcher.queued", "depth", Map.of(), () -> 2L);
+        var older = registry.gauge("otlp4j.exporter.queue.size", "depth", Map.of(), () -> 1L);
+        var newer = registry.gauge("otlp4j.exporter.queue.size", "depth", Map.of(), () -> 2L);
 
-        // Closing the older registration must not remove the newer supplier (value-scoped remove).
         older.close();
-        assertThat(registry.gaugeValue("otlp4j.batcher.queued")).isEqualTo(2);
+        assertThat(registry.snapshot()).containsExactly(Map.entry("otlp4j.exporter.queue.size{}", 2L));
         newer.close();
-        assertThat(registry.gaugeValue("otlp4j.batcher.queued")).isZero();
+        assertThat(registry.snapshot()).isEmpty();
     }
-
 }

@@ -59,7 +59,7 @@ class ReceiverContextsTest {
         metadata.put(binary, new byte[] {1, 2, 3});
 
         var request = httpRequest();
-        var context = ReceiverContexts.grpc(CLOCK, metadata, request);
+        var context = ReceiverContexts.grpc(metadata, request, CLOCK);
         try {
             assertThat(context.metadata().headers())
                     .containsEntry("x-tenant", List.of("acme", "backup"))
@@ -86,7 +86,7 @@ class ReceiverContextsTest {
     void grpcDeadlineCancelsOnce() throws Exception {
         var request = httpRequest();
         request.setRequestTimeoutMillis(50);
-        var context = ReceiverContexts.grpc(CLOCK, new Metadata(), request);
+        var context = ReceiverContexts.grpc(new Metadata(), request, CLOCK);
         try {
             var callbacks = new AtomicInteger();
             var cancelled = new CountDownLatch(1);

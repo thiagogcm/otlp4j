@@ -5,8 +5,10 @@ import com.linecorp.armeria.server.ServiceRequestContext;
 import dev.nthings.otlp4j.codec.DeliveryResultStatuses;
 import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.result.Provenance;
 import io.grpc.MethodDescriptor;
 import io.grpc.ServerInterceptors;
 import io.grpc.ServerServiceDefinition;
@@ -21,7 +23,6 @@ import io.opentelemetry.proto.collector.trace.v1.TraceServiceGrpc;
 import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
-import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,74 +53,59 @@ final class GrpcServiceAdapters {
 
     private GrpcServiceAdapters() {}
 
-    /// Creates the four OTLP collector services, each bound to the shared dispatch seam and gated by
-    /// the shared admission control.
+    /// Creates the four OTLP collector services of receiver `id`, each bound to the shared dispatch seam
+    /// and gated by the shared admission control.
     ///
+    /// @param id        the receiver the services' failures are attributed to
     /// @param dispatch  the per-signal dispatch seam
     /// @param admission the shared admission control
     /// @param clock     the clock request deadlines are measured on
     /// @return the four OTLP collector services; the profiles service first checks the development
     ///     version of each request
     static List<ServerServiceDefinition> create(
-            PayloadDispatch dispatch, AdmissionControl admission, Clock clock) {
+            ComponentId id, PayloadDispatch dispatch, AdmissionControl admission, Clock clock) {
         return List.of(
                 service(TraceServiceGrpc.getServiceDescriptor(), TraceServiceGrpc.getExportMethod(),
-                        SignalCodec.TRACES, dispatch, admission, clock),
+                        SignalCodec.TRACES, id, dispatch, admission, clock),
                 service(MetricsServiceGrpc.getServiceDescriptor(), MetricsServiceGrpc.getExportMethod(),
-                        SignalCodec.METRICS, dispatch, admission, clock),
+                        SignalCodec.METRICS, id, dispatch, admission, clock),
                 service(LogsServiceGrpc.getServiceDescriptor(), LogsServiceGrpc.getExportMethod(),
-                        SignalCodec.LOGS, dispatch, admission, clock),
+                        SignalCodec.LOGS, id, dispatch, admission, clock),
                 ServerInterceptors.intercept(
                         service(ProfilesServiceGrpc.getServiceDescriptor(), ProfilesServiceGrpc.getExportMethod(),
-                                SignalCodec.PROFILES, dispatch, admission, clock),
+                                SignalCodec.PROFILES, id, dispatch, admission, clock),
                         ProfilesDevelopmentVersion.grpcInterceptor()));
     }
 
     /// The service whose one unary `export` method dispatches each request as a payload of `codec`'s
-    /// signal, under a request context closed once the dispatch settles.
+    /// signal.
     private static <T, REQ extends MessageLite, RESP extends MessageLite> ServerServiceDefinition service(
             ServiceDescriptor descriptor,
             MethodDescriptor<REQ, RESP> export,
             SignalCodec<T, REQ, RESP> codec,
+            ComponentId id,
             PayloadDispatch dispatch,
             AdmissionControl admission,
             Clock clock) {
-        Function<REQ, CompletionStage<DeliveryResult>> dispatcher = request -> {
-            var context = ReceiverContexts.grpc(clock, RequestMetadata.current(), ServiceRequestContext.current());
-            try {
-                return dispatch.dispatch(context, PayloadWire.proto(codec, request))
-                        .whenComplete((result, failure) -> context.close());
-            } catch (Throwable failure) {
-                context.close();
-                throw failure;
-            }
-        };
+        var provenance = new Provenance(id, ComponentKind.RECEIVER, codec.descriptor());
         return ServerServiceDefinition.builder(descriptor)
-                .addMethod(export, ServerCalls.asyncUnaryCall((request, observer) -> dispatch(
-                        codec.descriptor(), request, observer, dispatcher, codec::deliveryResponse, admission)))
+                .addMethod(export, ServerCalls.asyncUnaryCall((request, observer) ->
+                        export(request, observer, codec, provenance, dispatch, admission, clock)))
                 .build();
     }
 
-    /// Decodes `request` and dispatches to the signal handler, holding an admission permit for the
-    /// request's decoded size until the dispatch completes. At capacity the request is rejected with
-    /// `UNAVAILABLE` "receiver at capacity" (plus a pushback trailer when configured). A synchronous
-    /// failure is classified by [WireFailures]; the asynchronous outcome is handed to [#respond].
-    ///
-    /// @param signal     the signal this request carries
-    /// @param request    the decoded proto export request
-    /// @param observer   the response observer
-    /// @param dispatcher the signal dispatcher
-    /// @param asResponse builds the proto response from the delivery result
-    /// @param admission  the shared admission control
-    /// @param <REQ>      the proto request type
-    /// @param <RESP>     the proto response type
-    static <REQ extends MessageLite, RESP> void dispatch(
-            SignalDescriptor<?> signal,
+    /// Dispatches one request under a request context closed once the dispatch settles, holding an
+    /// admission permit for the request's decoded size until then. At capacity the request is
+    /// rejected with `UNAVAILABLE` "receiver at capacity" (plus a pushback trailer when configured). A
+    /// failure, synchronous or asynchronous, is classified by [WireFailures].
+    private static <T, REQ extends MessageLite, RESP extends MessageLite> void export(
             REQ request,
             StreamObserver<RESP> observer,
-            Function<REQ, CompletionStage<DeliveryResult>> dispatcher,
-            Function<DeliveryResult, RESP> asResponse,
-            AdmissionControl admission) {
+            SignalCodec<T, REQ, RESP> codec,
+            Provenance provenance,
+            PayloadDispatch dispatch,
+            AdmissionControl admission,
+            Clock clock) {
         // Lazy sizing: getSerializedSize walks the whole message, so it runs only when a limit is
         // configured.
         var permit = admission.tryAcquire(request::getSerializedSize);
@@ -127,18 +113,39 @@ final class GrpcServiceAdapters {
             observer.onError(atCapacity(admission));
             return;
         }
+        var context = ReceiverContexts.grpc(RequestMetadata.current(), ServiceRequestContext.current(), clock);
         CompletionStage<DeliveryResult> stage;
         try {
-            stage = dispatcher.apply(request);
+            stage = dispatch.dispatch(context, PayloadWire.proto(codec, request));
         } catch (Throwable e) {
+            context.close();
             permit.close();
             if (e instanceof Error fatal) {
                 throw fatal;
             }
-            reject(observer, WireFailures.rejection(e, signal));
+            reject(observer, WireFailures.rejection(e, provenance));
             return;
         }
-        respond(signal, observer, stage.whenComplete((result, error) -> permit.close()), asResponse);
+        stage.whenComplete((result, error) -> {
+            context.close();
+            permit.close();
+            if (error != null) {
+                reject(observer, WireFailures.rejection(error, provenance));
+            } else if (result instanceof DeliveryResult.Rejected rejected) {
+                reject(observer, rejected);
+            } else {
+                respond(observer, codec.deliveryResponse(result));
+            }
+        });
+    }
+
+    private static <RESP> void respond(StreamObserver<RESP> observer, RESP response) {
+        try {
+            observer.onNext(response);
+            observer.onCompleted();
+        } catch (RuntimeException e) {
+            observer.onError(Status.INTERNAL.withDescription(e.getMessage()).withCause(e).asRuntimeException());
+        }
     }
 
     /// `UNAVAILABLE` for a request rejected at admission, carrying the configured pushback hint.
@@ -155,35 +162,6 @@ final class GrpcServiceAdapters {
             return Status.UNAVAILABLE;
         }
         return DeliveryResultStatuses.isInvalidRequest(rejected) ? Status.INVALID_ARGUMENT : Status.INTERNAL;
-    }
-
-    /// Asynchronously consumes the result, mapping [DeliveryResult] to a gRPC response or to a gRPC
-    /// error. A stage that failed is classified by [WireFailures] and then rendered like any returned
-    /// rejection.
-    static <RESP> void respond(
-            SignalDescriptor<?> signal,
-            StreamObserver<RESP> observer,
-            CompletionStage<DeliveryResult> stage,
-            Function<DeliveryResult, RESP> mapResult) {
-        stage.whenComplete((result, error) -> {
-            if (error != null) {
-                reject(observer, WireFailures.rejection(error, signal));
-                return;
-            }
-            if (result instanceof DeliveryResult.Rejected rejected) {
-                reject(observer, rejected);
-                return;
-            }
-            try {
-                observer.onNext(mapResult.apply(result));
-                observer.onCompleted();
-            } catch (RuntimeException e) {
-                observer.onError(Status.INTERNAL
-                        .withDescription(e.getMessage())
-                        .withCause(e)
-                        .asRuntimeException());
-            }
-        });
     }
 
     /// Renders a whole-payload rejection as the gRPC error its disposition and hint call for.

@@ -7,7 +7,6 @@ import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.component.ReceiverFactory;
 import dev.nthings.otlp4j.core.component.ShutdownContext;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
@@ -123,7 +122,7 @@ public class ReceiveForwardExportBenchmark {
 
     private static GatewayRuntime buildBackend(String protocol) {
         var gw = Gateway.builder();
-        var in = gw.receiver(RECV, receiverFactory(protocol), ephemeralReceiver(protocol));
+        var in = gw.receiver(RECV, new OtlpReceiverFactory(), ephemeralReceiver(protocol));
         // The backend's terminal exporter accepts every batch immediately, standing in for a backend
         // store while keeping the forwarding path fully exercised.
         var out = gw.exporter(
@@ -134,7 +133,7 @@ public class ReceiveForwardExportBenchmark {
 
     private static GatewayRuntime buildGateway(String protocol, int backendPort) {
         var gw = Gateway.builder();
-        var in = gw.receiver(RECV, receiverFactory(protocol), ephemeralReceiver(protocol));
+        var in = gw.receiver(RECV, new OtlpReceiverFactory(), ephemeralReceiver(protocol));
         var out = gw.exporter(SINK, new OtlpExporterFactory(), exporterConfig(protocol, backendPort));
         gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
         return gw.build();
@@ -145,11 +144,10 @@ public class ReceiveForwardExportBenchmark {
         return new OtlpExporterFactory().create(ctx, exporterConfig(protocol, gatewayPort), TRACES);
     }
 
-    /// Selects the consolidated OTLP receiver for the chosen wire protocol.
-    private static ReceiverFactory<OtlpReceiverConfig> receiverFactory(String protocol) {
+    private static OtlpProtocol otlp(String protocol) {
         return switch (protocol) {
-            case "GRPC" -> OtlpReceiverFactory.grpc();
-            case "HTTP" -> OtlpReceiverFactory.http();
+            case "GRPC" -> OtlpProtocol.GRPC;
+            case "HTTP" -> OtlpProtocol.HTTP_PROTOBUF;
             default -> throw new IllegalArgumentException("unknown protocol: " + protocol);
         };
     }
@@ -157,7 +155,7 @@ public class ReceiveForwardExportBenchmark {
     /// An exporter config speaking the chosen wire protocol to localhost `port`.
     private static OtlpExporterConfig exporterConfig(String protocol, int port) {
         return OtlpExporterConfig.builder()
-                .protocol(protocol.equals("GRPC") ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
+                .protocol(otlp(protocol))
                 .port(port)
                 .build();
     }
@@ -165,7 +163,7 @@ public class ReceiveForwardExportBenchmark {
     /// The chosen factory's default config carries the conventional port for the protocol and is
     /// rebound to an ephemeral one for the benchmark.
     private static OtlpReceiverConfig ephemeralReceiver(String protocol) {
-        return receiverFactory(protocol).defaultConfig().withEphemeralPort();
+        return OtlpReceiverConfig.builder().protocols(otlp(protocol)).ephemeralPort().build();
     }
 
     private static int boundPort(GatewayRuntime runtime) {

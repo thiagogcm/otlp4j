@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.transport;
 
-/// The OTLP transport an exporter speaks, as named by `OTEL_EXPORTER_OTLP_PROTOCOL`. OTLP/JSON is not
+/// An OTLP transport, as `OTEL_EXPORTER_OTLP_PROTOCOL` names it: what an exporter speaks or a receiver
+/// serves. OTLP/JSON is not
 /// supported.
 public enum OtlpProtocol {
 

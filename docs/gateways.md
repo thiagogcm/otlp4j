@@ -20,8 +20,8 @@ import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 var graph = Gateway.builder();
 var receiver = graph.receiver(
         ComponentId.parse("in"),
-        OtlpReceiverFactory.grpc(),
-        OtlpReceiverConfig.defaults(4317).withEphemeralPort());
+        new OtlpReceiverFactory(),
+        OtlpReceiverConfig.builder().ephemeralPort().build());
 var output = graph.exporter(
         ComponentId.parse("out"),
         new OtlpExporterFactory(),

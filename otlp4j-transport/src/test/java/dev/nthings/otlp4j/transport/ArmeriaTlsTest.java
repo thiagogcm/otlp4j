@@ -62,20 +62,25 @@ class ArmeriaTlsTest {
     @Test
     void inlineTlsRoundTripsGrpc() {
         var received = new AtomicReference<TracesData>();
-        var receiver = OtlpReceiver.grpcBuilder()
-                .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
+        var receiver = OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder()
+                        .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
+                        .ephemeralPort()
+                        .build())
                 .route(TRACES, Consumers.record(TRACES, received))
-                .ephemeralPort()
                 .build()
                 .start();
         cleanup.receiver(receiver);
 
         var exporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port())
-                .tls(Tls.trust(TlsTestMaterial.caPem()))
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .tls(Tls.trust(TlsTestMaterial.caPem()))
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
@@ -92,20 +97,27 @@ class ArmeriaTlsTest {
         var caFile = write(dir, "ca.pem", TlsTestMaterial.caPem());
 
         var received = new AtomicReference<TracesData>();
-        var receiver = OtlpReceiver.httpBuilder()
-                .tls(Tls.custom(certFile, keyFile, null))
+        var receiver = OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder()
+                        .protocols(OtlpProtocol.HTTP_PROTOBUF)
+                        .tls(Tls.custom(certFile, keyFile, null))
+                        .ephemeralPort()
+                        .build())
                 .route(TRACES, Consumers.record(TRACES, received))
-                .ephemeralPort()
                 .build()
                 .start();
         cleanup.receiver(receiver);
 
-        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
-                .endpoint("localhost", receiver.port())
-                .tls(Tls.trust(caFile))
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("localhost", receiver.port())
+                        .tls(Tls.trust(caFile))
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
@@ -117,21 +129,26 @@ class ArmeriaTlsTest {
     @DisplayName("an untrusted client fails the TLS handshake")
     @Test
     void untrustedClientFailsHandshake() {
-        var receiver = OtlpReceiver.grpcBuilder()
-                .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
+        var receiver = OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder()
+                        .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
+                        .ephemeralPort()
+                        .build())
                 .route(TRACES, Consumers.accepting())
-                .ephemeralPort()
                 .build()
                 .start();
         cleanup.receiver(receiver);
 
         // System-trust client does not trust the self-signed test CA, so the handshake fails.
         var exporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port())
-                .tls(Tls.systemTrust())
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .tls(Tls.systemTrust())
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
 
         assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())

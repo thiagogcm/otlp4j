@@ -68,7 +68,7 @@ public final class PipelineBuilder {
             if (handle == null) {
                 throw new IllegalArgumentException("pipeline handle must be non-null");
             }
-            if (!(handle instanceof ComponentHandle component) || component.owner() != owner) {
+            if (((ComponentHandle) handle).owner() != owner) {
                 throw new IllegalArgumentException("component handle belongs to another builder");
             }
         }

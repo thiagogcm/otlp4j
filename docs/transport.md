@@ -4,14 +4,14 @@ Add `otlp4j-transport` for OTLP receivers and exporters. The bundled implementat
 
 ## Select a protocol
 
-| Use | gRPC | HTTP binary protobuf |
-| --- | --- | --- |
-| Graph receiver factory | `OtlpReceiverFactory.grpc()` | `OtlpReceiverFactory.http()` |
-| Owned receiver builder | `OtlpReceiver.grpcBuilder()` | `OtlpReceiver.httpBuilder()` |
-| Exporter configuration | `OtlpProtocol.GRPC`, the default | `OtlpProtocol.HTTP_PROTOBUF` |
-| Default port | 4317 | 4318 |
+| Use            | gRPC                | HTTP binary protobuf |
+| -------------- | ------------------- | -------------------- |
+| `OtlpProtocol` | `GRPC`, the default | `HTTP_PROTOBUF`      |
+| Default port   | 4317                | 4318                 |
 
-An exporter's protocol is part of its `OtlpExporterConfig`, so one `OtlpExporterFactory` and one `OtlpExporter.builder()` serve both; set it with `protocol(...)` or `OTEL_EXPORTER_OTLP_PROTOCOL`. An endpoint without a port uses the protocol's default port.
+The protocol is part of the configuration: `OtlpExporterConfig.protocol(...)` (or `OTEL_EXPORTER_OTLP_PROTOCOL`) for an exporter, and `OtlpReceiverConfig.protocols(...)` for a receiver, which can serve both on one port. One `OtlpExporterFactory`, `OtlpReceiverFactory`, `OtlpExporter.builder()` and `OtlpReceiver.builder()` serve every protocol. An exporter endpoint without a port uses its protocol's default port; a receiver without a port binds 4318 when it serves OTLP/HTTP alone and 4317 otherwise.
+
+Each transport keeps its settings in one place, its config record. The owned builders take a config with `config(...)` and add only what is not a transport setting: routes, a component id, a clock, and a metrics registry.
 
 Both protocols carry all four signals. HTTP uses `POST` and `application/x-protobuf` with these routes:
 
@@ -113,7 +113,7 @@ For example, this receiver configuration limits concurrent work and advertises a
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import java.time.Duration;
 
-var receiverConfig = OtlpReceiverConfig.builder(4317)
+var receiverConfig = OtlpReceiverConfig.builder()
         .bindHost("localhost")
         .maxInFlightRequests(64)
         .maxInFlightBytes(32L * 1024 * 1024)
@@ -152,7 +152,7 @@ import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.Tls;
 import java.nio.file.Path;
 
-var secured = OtlpReceiverConfig.builder(4317)
+var secured = OtlpReceiverConfig.builder()
         .tls(Tls.custom(Path.of("server-cert.pem"), Path.of("server-key.pem"),
                 Path.of("client-ca.pem")))
         .clientAuth(ClientAuth.REQUIRE)
@@ -163,7 +163,7 @@ This authenticates certificates at the transport layer. Application authorizatio
 
 ## Retries and time budgets
 
-`RetryPolicy` caps attempts and defines backoff. `TimeoutPolicy` caps each attempt and the total delivery time, including waits. A caller's `ConsumeContext` deadline can shorten the total budget. Set a larger total budget explicitly when several attempts should fit; the default total budget does not grant ten seconds to every attempt.
+`RetryPolicy` caps attempts and defines backoff. `TimeoutPolicy` caps each attempt and the total delivery time, including waits. A caller's `ConsumeContext` deadline can shorten the total budget: whichever ends first settles the export as a retryable `TIMEOUT`, and only an explicit cancellation of the context cancels it. Set a larger total budget explicitly when several attempts should fit; the default total budget does not grant ten seconds to every attempt.
 
 | Protocol | Retry decisions |
 | --- | --- |
@@ -202,11 +202,11 @@ The [delivery guide](delivery.md#receiver-responses) maps receiver results to wi
 
 ## Environment configuration
 
-Environment loading is opt-in through `OtlpExporterConfig.Builder.fromEnvironment()` or `OtlpExporter.Builder.fromEnvironment()`. Explicit builder values win regardless of call order. Recognized values are parsed at build time, and malformed applicable values fail even when an explicit value would take precedence.
+Environment loading is opt-in through `OtlpExporterConfig.Builder.fromEnvironment()`. A variable fills only a setting the builder left unset, whatever the call order, so a config's `toBuilder()` takes nothing from the environment but headers it lacks. Recognized values are parsed at build time, and malformed applicable values fail even when an explicit value would take precedence.
 
 | Variable under `OTEL_EXPORTER_OTLP_` | Effect |
 | --- | --- |
-| `ENDPOINT` | Host, optional port (else the scheme default, 80 or 443), HTTP prefix, and TLS scheme; an explicitly set builder port wins |
+| `ENDPOINT` | Host, optional port (else the scheme default, 80 or 443), HTTP prefix, and TLS scheme; a port set on the builder wins |
 | `HEADERS` | Comma-separated `key=value` pairs; percent-decode values |
 | `TIMEOUT` | Positive milliseconds for the per-attempt timeout; also the total unless set separately |
 | `COMPRESSION` | `gzip` or `none` |
@@ -229,14 +229,16 @@ An owned exporter is useful for direct delivery without a graph. For an existing
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 
 import dev.nthings.otlp4j.transport.OtlpExporter;
+import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 
-try (var exporter = OtlpExporter.builder().endpoint("localhost", 4317).build()) {
+var config = OtlpExporterConfig.builder().endpoint("localhost", 4317).build();
+try (var exporter = OtlpExporter.builder().config(config).build()) {
     exporter.start();
     var result = exporter.export(TRACES, batch).toCompletableFuture().join();
     System.out.println(result);
 }
 ```
 
-Owned receivers register typed `route(signal, consumer)` callbacks before build. `OtlpReceiver.builder()` serves both protocols on one listener; protocol-specific builders serve one. Set `ephemeralPort()` for tests and read `port()` after startup. Every accepted signal needs a route.
+Owned receivers register typed `route(signal, consumer)` callbacks before build. Set the config's `ephemeralPort()` for tests and read `port()` after startup. Every accepted signal needs a route.
 
 `build()` does not start wire resources. Owned `start()` calls are idempotent after successful startup, and `shutdown(timeout)` preserves its first result. `close()` uses a ten-second budget. Receiver cleanup remains graceful if the caller's wait expires; there is no force-stop API. Graph-owned transports follow the [runtime lifecycle](delivery.md#lifecycle-and-deadlines).

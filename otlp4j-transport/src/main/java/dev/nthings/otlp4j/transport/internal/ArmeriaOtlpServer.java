@@ -8,15 +8,14 @@ import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.Tls;
 import dev.nthings.otlp4j.transport.internal.AdmissionControl;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -65,7 +64,6 @@ public final class ArmeriaOtlpServer {
     private final OtlpReceiverConfig config;
     private final PayloadDispatch dispatch;
     private final GatewayMetrics telemetry;
-    private final Set<Protocol> protocols;
     private final Clock clock;
 
     private @Nullable Server server;
@@ -79,28 +77,14 @@ public final class ArmeriaOtlpServer {
     /// @param config    the transport config (its [OtlpReceiverConfig#clientAuth] selects mutual TLS)
     /// @param dispatch  the per-signal dispatch seam
     /// @param telemetry the self-observability registry for admission health
-    /// @param protocols the protocols to serve (at least one of [Protocol#GRPC], [Protocol#HTTP])
     /// @param clock     the clock request deadlines are measured on
     public ArmeriaOtlpServer(ComponentId id, OtlpReceiverConfig config, PayloadDispatch dispatch,
-            GatewayMetrics telemetry, Set<Protocol> protocols, Clock clock) {
-        if (protocols.isEmpty()) {
-            throw new IllegalArgumentException("at least one protocol must be served");
-        }
+            GatewayMetrics telemetry, Clock clock) {
         this.id = id;
         this.config = config;
         this.dispatch = dispatch;
         this.telemetry = telemetry;
-        this.protocols = EnumSet.copyOf(protocols);
         this.clock = clock;
-    }
-
-    /// Convenience constructor with no self-observability ([GatewayMetrics#noop]).
-    ///
-    /// @param config    the transport config
-    /// @param dispatch  the per-signal dispatch seam
-    /// @param protocols the protocols to serve
-    public ArmeriaOtlpServer(OtlpReceiverConfig config, PayloadDispatch dispatch, Set<Protocol> protocols) {
-        this(ComponentId.parse("otlp"), config, dispatch, GatewayMetrics.noop(), protocols, Clock.systemUTC());
     }
 
     /// Binds and starts the server. A call after a successful start does nothing; a call after
@@ -133,7 +117,7 @@ public final class ArmeriaOtlpServer {
         var admissionControl = AdmissionControl.of(config, telemetry, id);
         this.admission = admissionControl;
 
-        if (protocols.contains(Protocol.GRPC)) {
+        if (config.protocols().contains(OtlpProtocol.GRPC)) {
             var grpc = GrpcService.builder()
                     .maxRequestMessageLength(config.maxInboundMessageSizeBytes())
                     .maxResponseMessageLength(config.maxInboundMessageSizeBytes())
@@ -146,10 +130,10 @@ public final class ArmeriaOtlpServer {
                     // SignalConsumer nor a large protobuf parse can stall the shared event loop and
                     // every other connection multiplexed onto it.
                     .useBlockingTaskExecutor(true);
-            GrpcServiceAdapters.create(dispatch, admissionControl, clock).forEach(grpc::addService);
+            GrpcServiceAdapters.create(id, dispatch, admissionControl, clock).forEach(grpc::addService);
             sb.service(grpc.build());
         }
-        if (protocols.contains(Protocol.HTTP)) {
+        if (config.protocols().contains(OtlpProtocol.HTTP_PROTOBUF)) {
             // Cap the wire request length on each HTTP route at the decoded-size limit, so Armeria
             // rejects an oversize body at the framing layer before aggregating it into heap. A gzip
             // body is bounded here by its compressed size (never larger than the decoded size it must
@@ -159,6 +143,7 @@ public final class ArmeriaOtlpServer {
                 sb.route().post(route.path())
                         .maxRequestLength(wireCap)
                         .build(route.guard().apply(HttpProtocolMapping.service(
+                                id,
                                 route.codec(),
                                 dispatch,
                                 config.maxInboundMessageSizeBytes(),
@@ -183,7 +168,7 @@ public final class ArmeriaOtlpServer {
             throw failure;
         }
         this.server = built;
-        log.info("OTLP Armeria server ({}) listening on port {}", protocols, built.activeLocalPort());
+        log.info("OTLP Armeria server ({}) listening on port {}", config.protocols(), built.activeLocalPort());
     }
 
     private static void closeAfterFailedStart(AdmissionControl admissionControl, @Nullable Server built) {

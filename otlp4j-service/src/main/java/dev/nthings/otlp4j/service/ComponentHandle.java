@@ -1,10 +1,12 @@
 package dev.nthings.otlp4j.service;
 
+import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.ComponentFactory;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.SignalSupport;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import java.util.Locale;
 import java.util.Objects;
 
 /// One component registration: the id, the factory and its configuration, and the builder that owns
@@ -17,10 +19,26 @@ public abstract sealed class ComponentHandle
 
     private final ComponentId id;
     private final GatewayBuilder owner;
+    private final ComponentKind kind;
+    private final ComponentFactory<?> factory;
+    private final ComponentConfig config;
 
-    ComponentHandle(ComponentId id, GatewayBuilder owner) {
+    /// Each subclass constructor takes a factory and a config of the same config type, so
+    /// [#config()] always suits the factory it is passed back to.
+    ComponentHandle(
+            ComponentId id, GatewayBuilder owner, ComponentKind kind, ComponentFactory<?> factory,
+            ComponentConfig config) {
+        if (factory == null) {
+            throw new IllegalArgumentException(kind.name().toLowerCase(Locale.ROOT) + " factory must be non-null");
+        }
+        if (config == null) {
+            throw new IllegalArgumentException(kind.name().toLowerCase(Locale.ROOT) + " config must be non-null");
+        }
         this.id = Objects.requireNonNull(id, "id");
         this.owner = owner;
+        this.kind = kind;
+        this.factory = factory;
+        this.config = config;
     }
 
     /// The id the component is registered under.
@@ -34,23 +52,22 @@ public abstract sealed class ComponentHandle
         return owner;
     }
 
-    abstract ComponentKind kind();
+    final ComponentKind kind() {
+        return kind;
+    }
 
-    abstract ComponentFactory<?> factory();
+    final ComponentFactory<?> factory() {
+        return factory;
+    }
+
+    final ComponentConfig config() {
+        return config;
+    }
 
     /// Whether the registered factory accepts `signal`. A factory that does not declare
     /// [SignalSupport] accepts every signal.
     final boolean supports(SignalDescriptor<?> signal) {
-        return !(factory() instanceof SignalSupport support) || support.supportsSignal(signal);
-    }
-
-    static <F, C> void requireRegistration(String kind, F factory, C config) {
-        if (factory == null) {
-            throw new IllegalArgumentException(kind + " factory must be non-null");
-        }
-        if (config == null) {
-            throw new IllegalArgumentException(kind + " config must be non-null");
-        }
+        return !(factory instanceof SignalSupport support) || support.supportsSignal(signal);
     }
 
     @Override

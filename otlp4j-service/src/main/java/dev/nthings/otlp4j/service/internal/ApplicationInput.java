@@ -39,7 +39,8 @@ public final class ApplicationInput<T> implements Receiver {
                              ComponentId id, Object owner) {
         this.signal = signal;
         this.provenance = new Provenance(id, ComponentKind.RECEIVER, signal);
-        this.downstream = SignalConsumer.guarded(downstream, provenance);
+        // The gateway hands an input the guarded head of its pipelines.
+        this.downstream = downstream;
         this.owner = owner;
     }
 

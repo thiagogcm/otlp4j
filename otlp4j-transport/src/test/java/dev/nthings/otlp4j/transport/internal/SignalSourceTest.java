@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.transport.internal;
 
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
@@ -28,8 +27,8 @@ class SignalSourceTest {
 
     private static final ComponentId RECEIVER = ComponentId.parse("otlp/in");
 
-    private static SignalSource<TracesData> source() {
-        return new SignalSource<>(TRACES, RECEIVER);
+    private static SignalSource<TracesData> source(SignalConsumer<TracesData> consumer) {
+        return new SignalSource<>(TRACES, RECEIVER, consumer);
     }
 
     private static Payload<TracesData> payload() {
@@ -43,7 +42,7 @@ class SignalSourceTest {
     @DisplayName("dispatch returns a retryable NO_CONSUMER rejection when no consumer is attached")
     @Test
     void dispatchWithoutConsumerReturnsNoConsumer() {
-        var result = dispatch(source());
+        var result = dispatch(source(null));
         assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.reason()).isEqualTo(DeliveryReason.NO_CONSUMER);
@@ -51,32 +50,21 @@ class SignalSourceTest {
         });
     }
 
-    @DisplayName("dispatch invokes the attached consumer once per payload")
+    @DisplayName("dispatch invokes the routed consumer once per payload")
     @Test
     void dispatchInvokesAttachedConsumer() {
-        var source = source();
         var hits = new AtomicInteger();
-        source.attach(accepting(hits));
+        var source = source(accepting(hits));
 
         assertThat(dispatch(source)).isInstanceOf(DeliveryResult.Accepted.class);
         dispatch(source);
         assertThat(hits.get()).isEqualTo(2);
     }
 
-    @DisplayName("attach rejects a second consumer")
-    @Test
-    void doubleAttachRejected() {
-        var source = source();
-        source.attach(accepting(new AtomicInteger()));
-        assertThatThrownBy(() -> source.attach(accepting(new AtomicInteger())))
-                .isInstanceOf(IllegalStateException.class);
-    }
-
     @DisplayName("dispatch turns a synchronous consumer throw into a retryable rejection")
     @Test
     void dispatchNormalizesAConsumerException() {
-        var source = source();
-        source.attach(new SignalConsumer<>() {
+        var source = source(new SignalConsumer<>() {
             @Override
             public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<TracesData> data) {
                 throw new RuntimeException("boom");
@@ -92,8 +80,7 @@ class SignalSourceTest {
     @DisplayName("dispatch turns an asynchronous consumer failure into a retryable rejection")
     @Test
     void dispatchNormalizesAnAsyncConsumerFailure() {
-        var source = source();
-        source.attach(new SignalConsumer<>() {
+        var source = source(new SignalConsumer<>() {
             @Override
             public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<TracesData> data) {
                 return CompletableFuture.failedFuture(new IllegalStateException("async boom"));
@@ -109,9 +96,8 @@ class SignalSourceTest {
     @DisplayName("dispatch keeps the empty payload path exercised")
     @Test
     void emptyPayloadStillDispatches() {
-        var source = source();
         var hits = new AtomicInteger();
-        source.attach(accepting(hits));
+        var source = source(accepting(hits));
         var result = source.dispatch(
                 new TestConsumeContext(), Payload.of(TRACES, new TracesData(List.of())))
                 .toCompletableFuture().join();

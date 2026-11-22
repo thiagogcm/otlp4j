@@ -42,7 +42,7 @@ class ArmeriaExtraCoverageTest {
     static final WireCleanup cleanup = new WireCleanup();
 
     private OtlpReceiver start(OtlpReceiver.Builder builder) {
-        var receiver = builder.ephemeralPort().build().start();
+        var receiver = builder.build().start();
         cleanup.receiver(receiver);
         return receiver;
     }
@@ -56,19 +56,30 @@ class ArmeriaExtraCoverageTest {
     @Test
     void dualBuilderServesBothProtocols() {
         var received = new CopyOnWriteArrayList<TracesData>();
-        var receiver = start(OtlpReceiver.builder()
+        var receiver = start(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.GRPC, OtlpProtocol.HTTP_PROTOBUF))
                 .route(TRACES, Consumers.of(p -> {
                     received.add(p.data());
                     return DeliveryResult.accepted(Consumers.PROV);
                 })));
 
         var grpcExporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port()).timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false)).build().start();
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(grpcExporter);
-        var httpExporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
-                .endpoint("localhost", receiver.port()).timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false)).build().start();
+        var httpExporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("localhost", receiver.port())
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(httpExporter);
 
         var grpcSent = Fixtures.traceData(Fixtures.span("grpc", Span.Kind.SERVER));
@@ -85,18 +96,21 @@ class ArmeriaExtraCoverageTest {
     void grpcHeadersRoundTrip() {
         var received = new AtomicReference<TracesData>();
         var metadata = new AtomicReference<ClientMetadata>();
-        var receiver = start(OtlpReceiver.grpcBuilder()
+        var receiver = start(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, (context, payload) -> {
                     received.set(payload.data());
                     metadata.set(context.metadata());
                     return DeliveryResult.acceptedStage(Consumers.PROV);
                 }));
         var exporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port())
-                .addHeader("authorization", "Bearer token")
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .addHeader("authorization", "Bearer token")
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
@@ -111,18 +125,22 @@ class ArmeriaExtraCoverageTest {
     void httpHeadersAndKnobsRoundTrip() {
         var received = new AtomicReference<TracesData>();
         var metadata = new AtomicReference<ClientMetadata>();
-        var receiver = start(OtlpReceiver.httpBuilder()
+        var receiver = start(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF))
                 .route(TRACES, (context, payload) -> {
                     received.set(payload.data());
                     metadata.set(context.metadata());
                     return DeliveryResult.acceptedStage(Consumers.PROV);
                 }));
-        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
-                .endpoint("localhost", receiver.port())
-                .addHeader("authorization", "Bearer token")
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("localhost", receiver.port())
+                        .addHeader("authorization", "Bearer token")
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
@@ -135,11 +153,16 @@ class ArmeriaExtraCoverageTest {
     @DisplayName("a gRPC rejection carrying a cause still maps to UNAVAILABLE")
     @Test
     void grpcRejectionWithCauseMapsToUnavailable() {
-        var receiver = start(OtlpReceiver.grpcBuilder()
+        var receiver = start(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, Consumers.retryableWithCause("downstream flaked", new IllegalStateException("boom"))));
         var exporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port()).timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false)).build().start();
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
 
         assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
@@ -154,8 +177,7 @@ class ArmeriaExtraCoverageTest {
     void httpAdmissionNoHintYields429() throws Exception {
         var entered = new CountDownLatch(1);
         var gate = new CompletableFuture<DeliveryResult>();
-        var receiver = start(OtlpReceiver.httpBuilder()
-                .maxInFlightRequests(1)
+        var receiver = start(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF).maxInFlightRequests(1))
                 .route(TRACES, Consumers.gated(entered::countDown, gate)));
         var client = WebClient.of("http://localhost:" + receiver.port());
 
@@ -175,7 +197,7 @@ class ArmeriaExtraCoverageTest {
     @DisplayName("a body declared gzip but not gzip yields 400")
     @Test
     void invalidGzipBodyYields400() {
-        var receiver = start(OtlpReceiver.httpBuilder().route(TRACES, Consumers.accepting()));
+        var receiver = start(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF)).route(TRACES, Consumers.accepting()));
         var request = HttpRequest.builder().post("/v1/traces")
                 .content(PROTOBUF, HttpData.wrap(new byte[] {1, 2, 3, 4, 5}).array())
                 .header(HttpHeaderNames.CONTENT_ENCODING, "gzip")
@@ -183,5 +205,10 @@ class ArmeriaExtraCoverageTest {
         var response = WebClient.of("http://localhost:" + receiver.port())
                 .execute(request).aggregate().join();
         assertThat(response.status().code()).isEqualTo(400);
+    }
+
+    /// A receiver builder over `config` bound to an ephemeral port.
+    private static OtlpReceiver.Builder receiver(OtlpReceiverConfig.Builder config) {
+        return OtlpReceiver.builder().config(config.ephemeralPort().build());
     }
 }

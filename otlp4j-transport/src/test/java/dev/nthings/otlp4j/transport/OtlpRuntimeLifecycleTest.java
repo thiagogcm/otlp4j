@@ -43,8 +43,11 @@ class OtlpRuntimeLifecycleTest {
     @Test
     @DisplayName("an exporter is inert until started and rejects work after shutdown")
     void exporterHasExplicitLifecycle() {
-        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)
-                .endpoint("127.0.0.1", 1)
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("127.0.0.1", 1)
+                        .build())
                 .build();
         assertThat(exporter.isStarted()).isFalse();
         assertThat(exporter.flush(SHORT).toCompletableFuture().join()).isEqualTo(
@@ -63,7 +66,12 @@ class OtlpRuntimeLifecycleTest {
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
                     assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN);
                 });
-        var neverStarted = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).endpoint("127.0.0.1", 1).build();
+        var neverStarted = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("127.0.0.1", 1)
+                        .build())
+                .build();
         assertThatThrownBy(() -> neverStarted.export(TRACES, EMPTY_TRACES.data()).toCompletableFuture().join())
                 .hasRootCauseInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not been started");
@@ -73,7 +81,9 @@ class OtlpRuntimeLifecycleTest {
     @DisplayName("an exporter starts idempotently, bounds context, flushes, and shuts down")
     void exporterLifecycleAndContext() {
         var exporter = OtlpExporter.builder()
-                .endpoint("127.0.0.1", 1)
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("127.0.0.1", 1)
+                        .build())
                 .build();
         exporter.start();
         exporter.start();
@@ -122,7 +132,12 @@ class OtlpRuntimeLifecycleTest {
     @Test
     @DisplayName("a receiver binds one port through its owned lifecycle")
     void receiverLifecycle() {
-        var receiver = OtlpReceiver.httpBuilder().ephemeralPort().build();
+        var receiver = OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder()
+                        .protocols(OtlpProtocol.HTTP_PROTOBUF)
+                        .ephemeralPort()
+                        .build())
+                .build();
         assertThat(receiver.isStarted()).isFalse();
         assertThat(receiver.port()).isZero();
         receiver.start();
@@ -139,12 +154,20 @@ class OtlpRuntimeLifecycleTest {
     @Test
     @DisplayName("runtime lifecycle methods reject negative deadlines")
     void negativeDeadlinesRejected() {
-        var exporter = OtlpExporter.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build();
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .build())
+                .build();
         assertThatThrownBy(() -> exporter.flush(Duration.ofSeconds(-1)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> exporter.shutdown(Duration.ofSeconds(-1)))
                 .isInstanceOf(IllegalArgumentException.class);
-        var receiver = OtlpReceiver.httpBuilder().build();
+        var receiver = OtlpReceiver.builder()
+                .config(OtlpReceiverConfig.builder()
+                        .protocols(OtlpProtocol.HTTP_PROTOBUF)
+                        .build())
+                .build();
         assertThatThrownBy(() -> receiver.shutdown(Duration.ofSeconds(-1)))
                 .isInstanceOf(IllegalArgumentException.class);
         receiver.shutdown(Duration.ZERO).toCompletableFuture().join();

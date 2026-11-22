@@ -8,7 +8,6 @@ import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.ShutdownContext;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.delivery.QueuedExporter;
-import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -21,15 +20,12 @@ import dev.nthings.otlp4j.transport.internal.MemoizingExporter;
 import dev.nthings.otlp4j.transport.internal.QueueEvents;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Supplier;
 
 /**
  * An owned in-process OTLP exporter.
@@ -129,16 +125,18 @@ public final class OtlpExporter implements AutoCloseable {
         var budget = remaining.compareTo(total) < 0 ? remaining : total;
         // The client gates registration against shutdown; encoding need not serialize every caller
         // on the owner's lifecycle monitor.
-        var delivery = client.export(effectivePayload, provenance).toCompletableFuture();
+        // The client's timer bounds the export by the budget and settles it as a retryable timeout, so a
+        // deadline the context reports as cancellation is left to that timer: only an explicit
+        // cancellation cancels the stage.
+        var delivery = client.export(effectivePayload, provenance, budget).toCompletableFuture();
         delivery.whenComplete((result, failure) ->
                 metrics.recordSend(effectivePayload, serializedBytes, System.nanoTime() - startedAt, result, failure));
-        context.onCancel(() -> delivery.cancel(true));
-        // The caller's remaining deadline may be shorter than the client's own total deadline; when it
-        // elapses first the export settles as the same retryable timeout the client would report, and
-        // the client cancels the wire call because it sees its stage settled early.
-        return delivery.completeOnTimeout(
-                ArmeriaOtlpClient.totalDeadlineExceeded(provenance), TimeUnit.NANOSECONDS.convert(budget),
-                TimeUnit.NANOSECONDS);
+        context.onCancel(() -> {
+            if (!context.deadline().isExpired(Clock.systemUTC())) {
+                delivery.cancel(true);
+            }
+        });
+        return delivery;
     }
 
     /** Flushes in-flight exports and returns an empty report because the wire client has no buffer. */
@@ -189,102 +187,38 @@ public final class OtlpExporter implements AutoCloseable {
         return PayloadWire.size(payload);
     }
 
-    /** Fluent owned exporter builder. */
+    /**
+     * Builds an owned exporter from its {@link OtlpExporterConfig}, the one place its transport settings
+     * live, plus the identity and registry its instruments report under.
+     */
     public static final class Builder {
 
-        private OtlpExporterConfig.Builder config = OtlpExporterConfig.builder();
+        private OtlpExporterConfig config = OtlpExporterConfig.defaults();
         private ComponentId id = ComponentId.parse("otlp");
         private GatewayMetrics gatewayMetrics = GatewayMetrics.noop();
 
         private Builder() {}
 
+        /** The transport settings; {@link OtlpExporterConfig#defaults()} when not set. */
         public Builder config(OtlpExporterConfig config) {
-            this.config = Objects.requireNonNull(config, "config").toBuilder();
+            this.config = Objects.requireNonNull(config, "config");
             return this;
         }
 
-        public Builder fromEnvironment() {
-            config.fromEnvironment();
-            return this;
-        }
-
-        public Builder protocol(OtlpProtocol protocol) {
-            config.protocol(protocol);
-            return this;
-        }
-
-        public Builder endpoint(String url) {
-            config.endpoint(url);
-            return this;
-        }
-
-        public Builder endpoint(String host, int port) {
-            config.endpoint(host, port);
-            return this;
-        }
-
-        public Builder path(String path) {
-            config.path(path);
-            return this;
-        }
-
-        public Builder timeout(Duration timeout) {
-            config.timeout(timeout);
-            return this;
-        }
-
-        public Builder totalTimeout(Duration timeout) {
-            config.totalTimeout(timeout);
-            return this;
-        }
-
-        public Builder tls(Tls tls) {
-            config.tls(tls);
-            return this;
-        }
-
-        public Builder addHeader(String key, String value) {
-            config.addHeader(key, value);
-            return this;
-        }
-
-        public Builder headers(Map<String, String> headers) {
-            config.headers(headers);
-            return this;
-        }
-
-        public Builder headers(Supplier<Map<String, String>> supplier) {
-            config.headers(supplier);
-            return this;
-        }
-
-        public Builder compression(Compression compression) {
-            config.compression(compression);
-            return this;
-        }
-
-        public Builder compression(String compression) {
-            config.compression(compression);
-            return this;
-        }
-
-        public Builder retryPolicy(RetryPolicy retry) {
-            config.retryPolicy(retry);
-            return this;
-        }
-
+        /** The registry the exporter's instruments report to; none when not set. */
         public Builder telemetry(GatewayMetrics telemetry) {
             gatewayMetrics = Objects.requireNonNull(telemetry, "telemetry");
             return this;
         }
 
+        /** The id the exporter's results and instruments are attributed to; {@code otlp} when not set. */
         public Builder componentId(ComponentId id) {
             this.id = Objects.requireNonNull(id, "id");
             return this;
         }
 
         public OtlpExporter build() {
-            return new OtlpExporter(config.build(), id, gatewayMetrics);
+            return new OtlpExporter(config, id, gatewayMetrics);
         }
     }
 

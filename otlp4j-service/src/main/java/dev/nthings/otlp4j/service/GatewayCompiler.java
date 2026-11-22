@@ -5,8 +5,6 @@ import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Connector;
 import dev.nthings.otlp4j.core.component.CreateContext;
-import dev.nthings.otlp4j.core.component.Exporter;
-import dev.nthings.otlp4j.core.component.Processor;
 import dev.nthings.otlp4j.core.component.SharedComponents;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
@@ -27,7 +25,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.jspecify.annotations.Nullable;
 
 /// Turns a builder's registrations and pipelines into a [GatewayRuntime].
 ///
@@ -48,10 +45,21 @@ final class GatewayCompiler {
 
     private final List<ComponentHandle> components;
     private final List<PipelineSpec> pipelines;
+    private final Map<PipelineSource, List<PipelineSpec>> fedBy = new HashMap<>();
 
     GatewayCompiler(List<ComponentHandle> components, List<PipelineSpec> pipelines) {
         this.components = components;
         this.pipelines = pipelines;
+        for (var pipeline : pipelines) {
+            for (var source : pipeline.sources()) {
+                fedBy.computeIfAbsent(source, ignored -> new ArrayList<>()).add(pipeline);
+            }
+        }
+    }
+
+    /// The pipelines `source` feeds, in declaration order.
+    private List<PipelineSpec> fedBy(PipelineSource source) {
+        return fedBy.getOrDefault(source, List.of());
     }
 
     GatewayRuntime compile(ServiceOptions options, ComponentContext base) {
@@ -71,14 +79,14 @@ final class GatewayCompiler {
         } catch (Error | RuntimeException failure) {
             // A factory that returned a component may have acquired resources; release them all.
             try {
-                new GatewayRuntime(pipelines, options, assembly.created)
+                new GatewayRuntime(PipelineSpec.toDot(pipelines), options, assembly.created)
                         .shutdown(options.shutdownDeadline()).toCompletableFuture().join();
             } catch (Error | RuntimeException cleanupFailure) {
                 failure.addSuppressed(cleanupFailure);
             }
             throw failure;
         }
-        return new GatewayRuntime(pipelines, options, assembly.created);
+        return new GatewayRuntime(PipelineSpec.toDot(pipelines), options, assembly.created);
     }
 
     // ---- validation -------------------------------------------------------------------------------
@@ -138,9 +146,9 @@ final class GatewayCompiler {
                 if (pipeline.sinks().contains(connector)) {
                     inputs.add(pipeline.signal());
                 }
-                if (pipeline.sources().contains(connector)) {
-                    outputs.add(pipeline.signal());
-                }
+            }
+            for (var pipeline : fedBy(connector)) {
+                outputs.add(pipeline.signal());
             }
             if (inputs.isEmpty() && outputs.isEmpty()) {
                 continue; // reported as an unreferenced component
@@ -214,10 +222,7 @@ final class GatewayCompiler {
             if (!(sink instanceof ConnectorHandle connector)) {
                 continue;
             }
-            for (var fed : pipelines) {
-                if (!fed.sources().contains(connector)) {
-                    continue;
-                }
+            for (var fed : fedBy(connector)) {
                 if (Boolean.FALSE.equals(settled.get(fed.id()))) {
                     diagnostics.add(Diagnostic.of(DiagnosticCode.CYCLE_DETECTED,
                             "connector " + connector + " routes pipeline " + pipeline.id() + " into pipeline "
@@ -276,10 +281,8 @@ final class GatewayCompiler {
                     continue;
                 }
                 var routes = new LinkedHashMap<SignalDescriptor<?>, SignalConsumer<?>>();
-                for (var pipeline : pipelines) {
-                    if (pipeline.sources().contains(receiver)) {
-                        routes.computeIfAbsent(pipeline.signal(), signal -> headsFedBy(receiver, signal));
-                    }
+                for (var pipeline : fedBy(receiver)) {
+                    routes.computeIfAbsent(pipeline.signal(), signal -> headsFedBy(receiver, signal));
                 }
                 var built = receiver.create(context(receiver), new RoutedConsumers(routes));
                 created.add(new ComponentRef(ComponentKind.RECEIVER, receiver.id(), built));
@@ -288,67 +291,48 @@ final class GatewayCompiler {
 
         /// One exporter per handle and signal, shared by every pipeline of that signal naming it.
         private SignalConsumer<?> exporter(ExporterHandle handle, SignalDescriptor<?> signal) {
-            var facet = new ExporterFacet(handle, signal);
-            var existing = exporters.get(facet);
-            if (existing == null) {
-                existing = createExporter(handle, signal);
-                exporters.put(facet, existing);
-            }
-            return existing;
+            return exporters.computeIfAbsent(new ExporterFacet(handle, signal),
+                    facet -> createExporter(handle, signal));
         }
 
         private <T> SignalConsumer<T> createExporter(ExporterHandle handle, SignalDescriptor<T> signal) {
-            Exporter<T> exporter = handle.create(context(handle), signal);
-            return register(handle, exporter, exporter, signal);
+            return register(handle, handle.create(context(handle), signal), signal);
         }
 
         /// One processor per handle and pipeline.
         private <T> SignalConsumer<T> processor(
                 ProcessorHandle handle, SignalDescriptor<T> signal, SignalConsumer<?> next) {
-            Processor<T> processor = handle.create(context(handle), signal, GatewayCompiler.<T>typed(next));
-            return register(handle, processor, processor, signal);
+            return register(handle, handle.create(context(handle), signal, GatewayCompiler.<T>typed(next)), signal);
         }
 
-        /// One connector per handle, emitting into the heads of the pipelines it is a source of.
+        /// One connector per handle, emitting into the heads of the pipelines it is a source of. Validation
+        /// has established that those pipelines share one signal.
         private SignalConsumer<?> connector(ConnectorHandle handle, SignalDescriptor<?> from) {
-            var existing = connectors.get(handle);
-            if (existing == null) {
-                @Nullable SignalDescriptor<?> to = null;
-                for (var pipeline : pipelines) {
-                    if (pipeline.sources().contains(handle)) {
-                        to = pipeline.signal();
-                    }
-                }
-                if (to == null) {
-                    throw new IllegalStateException("connector " + handle + " feeds no pipeline");
-                }
-                existing = createConnector(handle, from, to);
-                connectors.put(handle, existing);
-            }
-            return existing;
+            return connectors.computeIfAbsent(handle,
+                    connector -> createConnector(connector, from, fedBy(connector).getFirst().signal()));
         }
 
         private <I, O> SignalConsumer<I> createConnector(
                 ConnectorHandle handle, SignalDescriptor<I> from, SignalDescriptor<O> to) {
             Connector<I> connector = handle.create(
                     context(handle), new SignalPair<>(from, to), GatewayCompiler.<O>typed(headsFedBy(handle, to)));
-            return register(handle, connector, connector, from);
+            return register(handle, connector, from);
         }
 
         private SignalConsumer<?> headsFedBy(PipelineSource source, SignalDescriptor<?> signal) {
             var fed = new ArrayList<SignalConsumer<?>>();
-            for (var pipeline : pipelines) {
-                if (pipeline.signal() == signal && pipeline.sources().contains(source)) {
+            for (var pipeline : fedBy(source)) {
+                if (pipeline.signal() == signal) {
                     fed.add(heads.get(pipeline.id()));
                 }
             }
             return fanOut(fed);
         }
 
-        private <T> SignalConsumer<T> register(
-                ComponentHandle handle, Component component, SignalConsumer<T> consumer, SignalDescriptor<T> signal) {
+        private <T, X extends Component & SignalConsumer<T>> SignalConsumer<T> register(
+                ComponentHandle handle, X component, SignalDescriptor<T> signal) {
             created.add(new ComponentRef(handle.kind(), handle.id(), component));
-            return SignalConsumer.guarded(consumer, new Provenance(handle.id(), handle.kind(), signal));
+            return SignalConsumer.guarded(component, new Provenance(handle.id(), handle.kind(), signal));
         }
 
         private CreateContext context(ComponentHandle handle) {

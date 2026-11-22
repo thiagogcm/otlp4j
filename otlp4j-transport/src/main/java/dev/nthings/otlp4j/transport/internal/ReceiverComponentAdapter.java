@@ -24,12 +24,9 @@ public final class ReceiverComponentAdapter implements Receiver, NetworkBound {
     }
 
     public static ReceiverComponentAdapter create(
-            OtlpReceiver.Builder builder,
-            OtlpReceiverConfig config,
-            SignalConsumers consumers,
-            ComponentContext base,
-            ComponentId id) {
-        builder.config(config)
+            OtlpReceiverConfig config, SignalConsumers consumers, ComponentContext base, ComponentId id) {
+        var builder = OtlpReceiver.builder()
+                .config(config)
                 .telemetry(base.metrics())
                 .componentId(id)
                 .clock(base.clock());

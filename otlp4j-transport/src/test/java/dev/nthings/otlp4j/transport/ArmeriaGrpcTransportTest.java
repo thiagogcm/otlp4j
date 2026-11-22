@@ -57,7 +57,7 @@ class ArmeriaGrpcTransportTest {
         var metrics = new AtomicReference<MetricsData>();
         var logs = new AtomicReference<LogsData>();
         var profiles = new AtomicReference<ProfilesData>();
-        var receiver = startReceiver(OtlpReceiver.grpcBuilder()
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, Consumers.record(TRACES, traces))
                 .route(METRICS, Consumers.record(METRICS, metrics))
                 .route(LOGS, Consumers.record(LOGS, logs))
@@ -87,7 +87,7 @@ class ArmeriaGrpcTransportTest {
     @DisplayName("a dangling dictionary reference is the sender's error")
     @Test
     void danglingReferenceYieldsInvalidArgument() {
-        var receiver = startReceiver(OtlpReceiver.grpcBuilder()
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(PROFILES, Consumers.record(PROFILES, new AtomicReference<>())));
         var stub = GrpcClients.newClient(
                 "gproto+http://localhost:" + receiver.port() + "/", ProfilesServiceGrpc.ProfilesServiceBlockingStub.class);
@@ -111,7 +111,7 @@ class ArmeriaGrpcTransportTest {
                         ComponentId.parse("test"), ComponentKind.EXPORTER, TRACES));
             }
         };
-        var receiver = startReceiver(OtlpReceiver.grpcBuilder().maxInFlightRequests(1).route(TRACES, consumer));
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().maxInFlightRequests(1)).route(TRACES, consumer));
         var exporter = exporterTo(receiver);
         var traces = Fixtures.traceData(Fixtures.span("op", Span.Kind.SERVER));
 
@@ -128,7 +128,7 @@ class ArmeriaGrpcTransportTest {
     @DisplayName("propagates partial success")
     @Test
     void propagatesPartialSuccess() {
-        var receiver = startReceiver(OtlpReceiver.grpcBuilder()
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, Consumers.partial(1L, "one span rejected")));
         var result = exporterTo(receiver)
                 .export(TRACES, Fixtures.traceData(Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
@@ -142,8 +142,7 @@ class ArmeriaGrpcTransportTest {
     @Test
     void boundsClientRequestedDeadline() {
         var seen = new AtomicReference<Deadline>();
-        var receiver = startReceiver(OtlpReceiver.grpcBuilder()
-                .maxClientTimeout(Duration.ofSeconds(5))
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().maxClientTimeout(Duration.ofSeconds(5)))
                 .route(TRACES, (context, payload) -> {
                     seen.set(context.deadline());
                     return CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV));
@@ -165,14 +164,17 @@ class ArmeriaGrpcTransportTest {
     @Test
     void gzipRoundTrips() {
         var received = new AtomicReference<TracesData>();
-        var receiver = startReceiver(OtlpReceiver.grpcBuilder()
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, Consumers.record(TRACES, received)));
         var exporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port())
-                .compression(Compression.GZIP)
-                .timeout(Duration.ofSeconds(5))
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .compression(Compression.GZIP)
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
@@ -184,7 +186,7 @@ class ArmeriaGrpcTransportTest {
     @DisplayName("an unrouted signal surfaces as retryable UNAVAILABLE")
     @Test
     void unroutedSignalSurfacesAsUnavailable() {
-        var receiver = startReceiver(OtlpReceiver.grpcBuilder());
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder()));
         var exporter = exporterTo(receiver);
 
         assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
@@ -196,7 +198,7 @@ class ArmeriaGrpcTransportTest {
     }
 
     private OtlpReceiver startReceiver(OtlpReceiver.Builder builder) {
-        var receiver = builder.ephemeralPort().build();
+        var receiver = builder.build();
         cleanup.receiver(receiver);
         return receiver.start();
     }
@@ -207,11 +209,19 @@ class ArmeriaGrpcTransportTest {
 
     private OtlpExporter exporterTo(OtlpReceiver receiver, Duration timeout) {
         var exporter = OtlpExporter.builder()
-                .endpoint("localhost", receiver.port())
-                .timeout(timeout)
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                .build().start();
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .timeout(timeout)
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
         cleanup.client(exporter);
         return exporter;
+    }
+
+    /// A receiver builder over `config` bound to an ephemeral port.
+    private static OtlpReceiver.Builder receiver(OtlpReceiverConfig.Builder config) {
+        return OtlpReceiver.builder().config(config.ephemeralPort().build());
     }
 }
