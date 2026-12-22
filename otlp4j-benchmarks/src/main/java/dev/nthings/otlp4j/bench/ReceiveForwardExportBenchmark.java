@@ -152,11 +152,13 @@ public class ReceiveForwardExportBenchmark {
         };
     }
 
-    /// An exporter config speaking the chosen wire protocol to localhost `port`.
+    /// An exporter config speaking the chosen wire protocol to localhost `port`. Without a queue each
+    /// hop answers only once the next one has, which is what makes an operation end to end.
     private static OtlpExporterConfig exporterConfig(String protocol, int port) {
         return OtlpExporterConfig.builder()
                 .protocol(otlp(protocol))
                 .port(port)
+                .noQueue()
                 .build();
     }
 
