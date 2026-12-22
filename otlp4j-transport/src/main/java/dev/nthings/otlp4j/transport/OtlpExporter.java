@@ -28,6 +28,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 /**
  * An owned in-process OTLP exporter.
@@ -128,7 +129,7 @@ public final class OtlpExporter implements AutoCloseable {
         // The client's timer bounds the export by the budget and settles it as a retryable timeout, so a
         // deadline the context reports as cancellation is left to that timer: only an explicit
         // cancellation cancels the stage.
-        var delivery = client.export(encoded, provenance, budget).toCompletableFuture();
+        var delivery = client.export(encoded, context.metadata(), provenance, budget).toCompletableFuture();
         delivery.whenComplete((result, failure) ->
                 metrics.recordSend(
                         encoded, PayloadWire.size(encoded), System.nanoTime() - startedAt, result, failure));
@@ -172,25 +173,29 @@ public final class OtlpExporter implements AutoCloseable {
      * one wire client.
      */
     <T> Exporter<T> queuedFacet(SignalDescriptor<T> signal) {
-        var queue = withinRequestLimit(
-                Objects.requireNonNull(config.queue(), "config.queue"), config.maxRequestBytes());
+        var queue = queuePolicy(config);
         var provenance = new Provenance(id, ComponentKind.EXPORTER, signal);
         var events = new QueueEvents(id, signal, telemetry);
         var queued = new QueuedExporter<>(
                 facet(signal), queue, config.redelivery(), OtlpPayloadSizer.exact(), provenance, events);
         return new EncodingExporter<>(
-                queued, id, signal, config.maxRequestBytes(), queue.batch() != null, events);
+                queued, id, signal, config.forwardedHeaders(), config.maxRequestBytes(), queue.batch() != null, events);
     }
 
-    /** Lowers the queue's batch sizes to the largest request the wire client sends. */
-    private static DeliveryQueuePolicy withinRequestLimit(DeliveryQueuePolicy queue, long maxRequestBytes) {
+    /**
+     * The configured queue policy, with its batches limited to what one wire request can carry: the
+     * client's largest request, and one set of forwarded header values.
+     */
+    private static DeliveryQueuePolicy queuePolicy(OtlpExporterConfig config) {
+        var queue = Objects.requireNonNull(config.queue(), "config.queue");
         var batch = queue.batch();
-        if (batch == null || batch.maxBytes() <= maxRequestBytes) {
+        if (batch == null) {
             return queue;
         }
+        var maxBytes = Math.min(batch.maxBytes(), config.maxRequestBytes());
+        var partition = Stream.concat(batch.metadataKeys().stream(), config.forwardedHeaders().stream()).toList();
         return new DeliveryQueuePolicy(queue.capacityBytes(), queue.numConsumers(), queue.overflow(),
-                new BatchPolicy(Math.min(batch.minBytes(), maxRequestBytes), maxRequestBytes,
-                        batch.flushTimeout(), batch.metadataKeys()));
+                new BatchPolicy(Math.min(batch.minBytes(), maxBytes), maxBytes, batch.flushTimeout(), partition));
     }
 
     private CompletionStage<Void> releaseFacet(Duration timeout) {

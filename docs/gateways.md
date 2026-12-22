@@ -56,6 +56,8 @@ In each pipeline block, call `from`, `via`, and `to` at most once. Pass several 
 
 Multiple pipelines can share a receiver or exporter registration. An exporter that two pipelines of one signal reach without a processor in between receives each payload once. A processor handle used in several pipelines gets one processor instance per pipeline. The OTLP exporter shares one underlying client across its signal facets and releases it after the last facet shuts down. Each facet has its own [queue](delivery.md#exporter-queues) in front of that client, so a registration has one queue per signal, and a destination that is down holds back only its own queues. Use separate registrations when endpoints or policies must differ, and `noQueue()` on the exporter config when a downstream failure must reach the sender synchronously.
 
+An exporter sends none of the client's headers on by default. To tell the destination which tenant sent the telemetry, [forward the header](transport.md#forward-client-headers) that names it.
+
 ## Submit inside the JVM
 
 Declare an application input before wiring the graph. This example uses an existing `graph`, `output`, and trace `batch`:

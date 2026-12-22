@@ -48,8 +48,6 @@ var config = OtlpExporterConfig.builder()
 
 An endpoint URL's scheme selects plaintext or TLS. A URL sets the port: its own, else `80` for `http` and `443` for `https`, as the OTLP exporter specification requires. The builder's seed port (4317 or 4318) applies when no URL is set. For HTTP, the exporter appends the signal path to the prefix: this example sends traces to `/otlp/v1/traces`. The bundled receiver serves the paths in the table; a prefix is useful when a proxy exposes it under another path.
 
-`addHeader(key, value)` configures static headers. `headers(supplier)` supplies headers per export, for example to obtain a current credential. Concurrent exports call the supplier concurrently, so it must be thread-safe. Supplier values override matching static keys and are validated on resolution. An invalid supplied header makes the export a permanent rejection that is not retried. Outgoing headers do not provide a receiver-side authentication policy.
-
 `export` encodes and compresses the request on the calling thread for both protocols, then hands the bytes to the network threads. Exports from several threads therefore compress in parallel, although they share one connection.
 
 ### Exporter defaults
@@ -58,7 +56,7 @@ An endpoint URL's scheme selects plaintext or TLS. A URL sets the port: its own,
 | --- | --- |
 | Host and path prefix | `localhost`, empty prefix |
 | TLS and compression | Disabled, `NONE` |
-| Static headers and header supplier | Empty, absent |
+| Static headers, header supplier, forwarded headers | Empty, absent, none |
 | Maximum serialized request | 64 MiB |
 | Maximum response | 4 MiB |
 | Per-attempt and total timeout | 10 seconds each |
@@ -69,6 +67,42 @@ An endpoint URL's scheme selects plaintext or TLS. A URL sets the port: its own,
 
 The shared exporter record requires positive byte caps no larger than `Integer.MAX_VALUE`. To change size caps on an owned builder, create a configuration record and pass it through `.config(config)`.
 
+### Request headers
+
+An export request takes its headers from three sources. When a name is in several, the lowest row in this table wins:
+
+| Builder method | Value | Use |
+| --- | --- | --- |
+| `addHeader(key, value)` | Fixed when the config is built | A constant, such as a region |
+| `headers(supplier)` | Read on every export | A credential that rotates |
+| `forwardHeaders(names...)` | Sent by the client whose telemetry is exported | A tenant id |
+
+Header names are case-insensitive. Concurrent exports call the supplier concurrently, so it must be thread-safe. An invalid supplied header makes the export a permanent rejection that is not retried. Outgoing headers do not provide a receiver-side authentication policy.
+
+### Forward client headers
+
+A gateway receives telemetry from several clients and exports it as one. To tell the destination which tenant each request belongs to, name the header that carries the tenant:
+
+```java
+import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+
+var config = OtlpExporterConfig.builder()
+        .endpoint("backend.example.com", 4317)
+        .addHeader("x-scope-orgid", "unassigned")
+        .forwardHeaders("x-scope-orgid")
+        .build();
+```
+
+The exporter forwards every value the client sent for the header. Here a client that sends no `x-scope-orgid` is exported as `unassigned`. Without that static header, its telemetry is exported with no tenant.
+
+**Batching.** Telemetry with different values for a forwarded header never shares a request, so tenants stay apart without any batch setting. Each distinct value fills its own requests. A header whose value changes on every request, such as a request id, therefore defeats batching.
+
+**Credentials.** No client header is forwarded unless you name it, because clients authenticate to your gateway, not to its destination. Forward `authorization` only to a destination that may hold those credentials. The queue sends a forwarded credential as it was received, so it can expire while the request waits for redelivery. A header supplier is read again for each redelivery.
+
+**Limits.** A client header value with characters outside printable ASCII and tab cannot be forwarded unchanged. The exporter refuses that telemetry permanently before queueing it, so its sender is told. Binary gRPC metadata (`-bin`) and headers that describe the received message, such as `content-encoding` and `grpc-timeout`, cannot be named: `build()` fails.
+
+An owned `OtlpExporter` forwards the same headers from the `ConsumeContext` passed to `export`.
+
 ### Queue and redelivery
 
 A graph exporter acknowledges a payload once it is in the exporter's own queue. Its workers merge waiting payloads into requests and export them. An exporter id has one queue per signal, and all of its signals share one wire client. A queue redelivers a request the destination failed retryably, which carries data through an outage longer than the wire retry. See [Exporter queues](delivery.md#exporter-queues) for the semantics.
@@ -76,7 +110,7 @@ A graph exporter acknowledges a payload once it is in the exporter's own queue. 
 | Policy | Sets |
 | --- | --- |
 | `DeliveryQueuePolicy` | Capacity in bytes, consumer count, full-queue behavior, and the batch policy |
-| `BatchPolicy` | Request size range in bytes, longest wait, and partition headers |
+| `BatchPolicy` | Request size range in bytes, longest wait, and extra partition headers |
 | `RedeliveryPolicy` | Backoff and the total time to keep trying |
 
 This exporter holds up to 256 MiB per signal and waits up to one second to build requests of at least 2 MiB:

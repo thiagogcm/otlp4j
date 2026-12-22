@@ -37,6 +37,16 @@ class HeadersTest {
                 .hasMessageContaining("-bin");
     }
 
+    @DisplayName("a header that describes the received message cannot be forwarded")
+    @ParameterizedTest
+    @ValueSource(strings = {"Content-Encoding", "content-type", "grpc-timeout", "te"})
+    void messageHeadersCannotBeForwarded(String name) {
+        var config = OtlpExporterConfig.builder().forwardHeaders("x-tenant", name);
+        assertThatThrownBy(config::build)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(name);
+    }
+
     @DisplayName("valid values pass: visible ASCII, space, tab")
     @ParameterizedTest
     @ValueSource(strings = {"Bearer abc123", "a\tb", "!#$%&'*+.^_`|~", " leading and trailing "})

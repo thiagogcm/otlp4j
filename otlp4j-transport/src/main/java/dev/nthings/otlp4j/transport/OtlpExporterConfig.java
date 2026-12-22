@@ -10,11 +10,14 @@ import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /// The configuration for an OTLP exporter. It is the single source of truth the transport is built
@@ -29,7 +32,16 @@ import org.jspecify.annotations.Nullable;
 /// ([dev.nthings.otlp4j.transport.internal.ArmeriaOtlpClient]) consumes it directly.
 ///
 /// `path` is an OTLP/HTTP endpoint path prefix (e.g. `/otlp`) prepended to the per-signal paths; gRPC
-/// ignores it. `headerSupplier`, when set, is evaluated per export and overlays the static `headers`.
+/// ignores it.
+///
+/// ## Headers
+///
+/// `headerSupplier`, when set, is evaluated per export and overlays the static `headers`.
+/// `forwardedHeaders` names the headers of the client that sent the telemetry which the exporter passes
+/// on to its destination, over both. None is forwarded unless it is named, because client headers can
+/// carry credentials meant for this process alone. The queue keeps telemetry with different values for
+/// a forwarded header in separate requests, whatever the batch policy's own partition keys are. Header
+/// names are case-insensitive and held in lower case.
 ///
 /// ## Queue and redelivery
 ///
@@ -59,6 +71,7 @@ import org.jspecify.annotations.Nullable;
 /// @param retry          the neutral retry policy of one wire attempt
 /// @param timeout        the neutral timeout policy
 /// @param headerSupplier the per-export header supplier, or null
+/// @param forwardedHeaders the names of the client headers sent on to the destination, possibly empty
 /// @param maxRequestBytes  the cap on one uncompressed request
 /// @param maxResponseBytes the cap on one decompressed response
 /// @param queue          the per-signal queue of a graph exporter, or null for none
@@ -74,6 +87,7 @@ public record OtlpExporterConfig(
         RetryPolicy retry,
         TimeoutPolicy timeout,
         @Nullable Supplier<Map<String, String>> headerSupplier,
+        Set<String> forwardedHeaders,
         long maxRequestBytes,
         long maxResponseBytes,
         @Nullable DeliveryQueuePolicy queue,
@@ -82,7 +96,8 @@ public record OtlpExporterConfig(
 
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
 
-    /// Validates the components, normalizes the path, and defensively copies and validates the headers.
+    /// Validates the components, normalizes the path and header names, and defensively copies and
+    /// validates the headers.
     public OtlpExporterConfig {
         Objects.requireNonNull(protocol, "protocol");
         Objects.requireNonNull(host, "host");
@@ -91,10 +106,15 @@ public record OtlpExporterConfig(
         Objects.requireNonNull(retry, "retry");
         Objects.requireNonNull(timeout, "timeout");
         Objects.requireNonNull(redelivery, "redelivery");
-        headers = headers == null
-                ? Map.of()
-                : Collections.unmodifiableMap(new LinkedHashMap<>(headers));
-        Headers.requireValid(headers);
+        var normalized = new LinkedHashMap<String, String>();
+        if (headers != null) {
+            Headers.requireValid(headers).forEach((name, value) -> normalized.put(lowerCase(name), value));
+        }
+        headers = Collections.unmodifiableMap(normalized);
+        forwardedHeaders.forEach(Headers::requireForwardable);
+        forwardedHeaders = forwardedHeaders.stream()
+                .map(OtlpExporterConfig::lowerCase)
+                .collect(Collectors.toUnmodifiableSet());
         path = normalizePath(path);
         Ports.requireValid(port);
         if (maxRequestBytes <= 0) {
@@ -148,11 +168,16 @@ public record OtlpExporterConfig(
         b.perAttempt = timeout.perAttempt();
         b.totalTimeout = timeout.total();
         b.headerSupplier = headerSupplier;
+        b.forwardedHeaders = forwardedHeaders;
         b.maxRequestBytes = maxRequestBytes;
         b.maxResponseBytes = maxResponseBytes;
         b.queue = queue;
         b.redelivery = redelivery;
         return b;
+    }
+
+    private static String lowerCase(String headerName) {
+        return headerName.toLowerCase(Locale.ROOT);
     }
 
     /// Normalizes a path prefix to `""` or a `/`-led form with no trailing slash; blank and `/`
@@ -231,6 +256,7 @@ public record OtlpExporterConfig(
         private @Nullable Duration perAttempt;
         private @Nullable Duration totalTimeout = null;
         private @Nullable Supplier<Map<String, String>> headerSupplier = null;
+        private Set<String> forwardedHeaders = Set.of();
         private long maxRequestBytes = 64L * 1024 * 1024;
         private long maxResponseBytes = 4L * 1024 * 1024;
         private @Nullable DeliveryQueuePolicy queue = DeliveryQueuePolicy.defaults();
@@ -377,7 +403,7 @@ public record OtlpExporterConfig(
         /// @param value the header value
         /// @return this builder
         public Builder addHeader(String key, String value) {
-            this.headers.put(key, value);
+            this.headers.put(lowerCase(key), value);
             return this;
         }
 
@@ -387,7 +413,7 @@ public record OtlpExporterConfig(
         /// @return this builder
         public Builder headers(Map<String, String> headers) {
             this.headers.clear();
-            this.headers.putAll(headers);
+            headers.forEach(this::addHeader);
             return this;
         }
 
@@ -404,10 +430,26 @@ public record OtlpExporterConfig(
             return this;
         }
 
+        /// Forwards the named headers of the client that sent the telemetry, such as a tenant id, so that
+        /// the destination can tell whose telemetry it is. Replaces the names set before; none is
+        /// forwarded by default.
+        ///
+        /// A header is forwarded with every value the client sent and wins over a static or supplied
+        /// header of the same name, which is what the destination gets when the client did not send it.
+        /// Name a header that carries credentials, such as `authorization`, only for a destination that
+        /// may hold them.
+        ///
+        /// @param names the header names, in any case
+        /// @return this builder
+        public Builder forwardHeaders(String... names) {
+            this.forwardedHeaders = Set.copyOf(List.of(names));
+            return this;
+        }
+
         // Adds an env-sourced header only when the key is not already set explicitly, so explicit
         // headers win. Package-private seam for [OtlpEnv].
         Builder addHeaderIfAbsent(String key, String value) {
-            this.headers.putIfAbsent(key, value);
+            this.headers.putIfAbsent(lowerCase(key), value);
             return this;
         }
 
@@ -526,6 +568,7 @@ public record OtlpExporterConfig(
                     retry,
                     new TimeoutPolicy(attempt, totalTimeout == null ? attempt : totalTimeout),
                     headerSupplier,
+                    forwardedHeaders,
                     maxRequestBytes,
                     maxResponseBytes,
                     queue,
