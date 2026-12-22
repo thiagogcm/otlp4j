@@ -71,13 +71,8 @@ public final class FilterProcessor<T> implements Processor<T> {
         if (kept == resources.size()) {
             return next.consume(context, data);
         }
-        var selected = data.withData(
-                signal.filterResources(data.data(), resource -> keep.test(resource.attributes())));
-        // The decision above read routing metadata; the selection read the decoded batch. A payload
-        // whose two views disagree must still never be forwarded once nothing is left of it.
-        return selected.routingMetadata().resources().isEmpty()
-                ? DeliveryResult.acceptedStage(provenance)
-                : next.consume(context, selected);
+        return next.consume(context, data.withData(
+                signal.filterResources(data.data(), resource -> keep.test(resource.attributes()))));
     }
 
     @Override

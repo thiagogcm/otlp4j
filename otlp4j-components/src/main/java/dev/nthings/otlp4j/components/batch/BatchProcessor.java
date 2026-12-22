@@ -163,18 +163,9 @@ public final class BatchProcessor<M> implements Processor<M> {
                 return completed(DeliveryResult.permanentFrom("batch cap", failure, provenance));
             }
         }
-        final MetadataBatchKey key;
-        final ConsumeContext detachedContext;
-        try {
-            // Capture metadata and construct the detached downstream context before reserving any
-            // admission capacity. A malformed context must not leave a reserved slot or a partially
-            // appended batch if metadata access itself fails.
-            var metadata = Objects.requireNonNull(context.metadata(), "context metadata");
-            key = computeKey(metadata);
-            detachedContext = ConsumeContext.of(metadata, Deadline.never());
-        } catch (Throwable failure) {
-            return completed(DeliveryResult.permanentFrom("batch context capture", failure, provenance));
-        }
+        var metadata = context.metadata();
+        var key = computeKey(metadata);
+        var detachedContext = ConsumeContext.of(metadata, Deadline.never());
         // A submission the sizer could not weigh is charged by its items instead of its bytes.
         var unweighedItems = bytes == 0 ? items : 0;
         Batch snapshot;
