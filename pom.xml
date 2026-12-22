@@ -39,41 +39,41 @@
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-        <protobuf.version>4.36.2</protobuf.version>
-        <grpc.version>1.85.1</grpc.version>
+        <protobuf.version>4.37.1</protobuf.version>
+        <grpc.version>1.86.0</grpc.version>
         <!-- com.google.rpc.Status / RetryInfo are used directly by the consolidated transport for
              the grpc-status-details-bin RetryInfo trailer. This artifact is not managed by grpc-bom,
              so keep its version explicit. -->
-        <proto-google-common-protos.version>2.82.0</proto-google-common-protos.version>
-        <armeria.version>1.43.1</armeria.version>
+        <proto-google-common-protos.version>2.85.0</proto-google-common-protos.version>
+        <armeria.version>1.44.0</armeria.version>
         <!-- Keep all Netty artifacts on one current patch line across Armeria and gRPC. -->
-        <netty.version>4.2.21.Final</netty.version>
+        <netty.version>4.2.22.Final</netty.version>
         <slf4j.version>2.0.20</slf4j.version>
-        <logback.version>1.6.8</logback.version>
+        <logback.version>1.6.10</logback.version>
         <jspecify.version>1.0.1</jspecify.version>
         <junit.version>6.1.3</junit.version>
         <assertj.version>3.27.7</assertj.version>
-        <awaitility.version>4.3.0</awaitility.version>
+        <awaitility.version>4.4.1</awaitility.version>
         <!-- JMH is used only by the otlp4j-benchmarks module, which builds solely under the
              `bench` profile and never in the default reactor. Pinned here so the module POM
              stays version-free. -->
         <jmh.version>1.37</jmh.version>
 
-        <protobuf-maven-plugin.version>5.1.12</protobuf-maven-plugin.version>
+        <protobuf-maven-plugin.version>5.1.13</protobuf-maven-plugin.version>
         <maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
         <maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
-        <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
+        <maven-surefire-plugin.version>3.7.0</maven-surefire-plugin.version>
         <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
         <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
         <maven-install-plugin.version>3.2.0</maven-install-plugin.version>
         <maven-deploy-plugin.version>3.2.0</maven-deploy-plugin.version>
         <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
-        <flatten-maven-plugin.version>1.9.0</flatten-maven-plugin.version>
-        <native-maven-plugin.version>1.1.19</native-maven-plugin.version>
+        <flatten-maven-plugin.version>1.10.1</flatten-maven-plugin.version>
+        <native-maven-plugin.version>1.1.21</native-maven-plugin.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <maven-dependency-plugin.version>3.11.0</maven-dependency-plugin.version>
-        <opentelemetry.version>1.68.0</opentelemetry.version>
+        <opentelemetry.version>1.69.1</opentelemetry.version>
         <opentelemetry-alpha.version>${opentelemetry.version}-alpha</opentelemetry-alpha.version>
     </properties>
 
