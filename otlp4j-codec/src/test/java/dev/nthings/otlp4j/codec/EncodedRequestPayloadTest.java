@@ -1,0 +1,94 @@
+package dev.nthings.otlp4j.codec;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.protobuf.UnknownFieldSet;
+import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
+import dev.nthings.otlp4j.model.LogRecord;
+import dev.nthings.otlp4j.model.ProfilesData;
+import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.testing.Fixtures;
+import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
+import io.opentelemetry.proto.profiles.v1development.Profile;
+import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
+import io.opentelemetry.proto.profiles.v1development.Sample;
+import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+@DisplayName("Encoded payload")
+class EncodedRequestPayloadTest {
+
+    static Stream<Arguments> batchesOfEverySignal() {
+        return Stream.of(
+                Arguments.of(SignalDescriptor.TRACES, List.of(
+                        Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER)),
+                        Fixtures.traceData(Fixtures.span("b", Span.Kind.CLIENT), Fixtures.span("c", Span.Kind.CLIENT)))),
+                Arguments.of(SignalDescriptor.METRICS, List.of(
+                        Fixtures.metricsData(Fixtures.metric("requests")),
+                        Fixtures.metricsData(Fixtures.metric("errors")))),
+                Arguments.of(SignalDescriptor.LOGS, List.of(
+                        Fixtures.logsData(Fixtures.logRecord("started", LogRecord.Severity.INFO)),
+                        Fixtures.logsData(Fixtures.logRecord("finished", LogRecord.Severity.INFO)))),
+                Arguments.of(SignalDescriptor.PROFILES, List.of(
+                        Fixtures.profilesData(Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock")),
+                        Fixtures.profilesData(Fixtures.profile("1112131415161718191a1b1c1d1e1f20", "chargeCard")))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("batchesOfEverySignal")
+    @DisplayName("merging encoded payloads carries the telemetry of every one, in order")
+    <T> void mergesEverySignal(SignalDescriptor<T> signal, List<T> batches) {
+        var payloads = batches.stream().map(batch -> PayloadWire.encoded(Payload.of(signal, batch))).toList();
+
+        var merged = payloads.getFirst().mergedWith(payloads.subList(1, payloads.size()));
+
+        assertThat(merged.data()).isEqualTo(signal.merge(batches));
+        assertThat(merged.itemCount()).isEqualTo(payloads.stream().mapToLong(Payload::itemCount).sum());
+        // What the queue charges for the merged request is what is sent.
+        assertThat(PayloadWire.size(merged)).isEqualTo(PayloadWire.bytes(merged).size());
+    }
+
+    @Test
+    @DisplayName("merging received requests keeps the fields this version does not model")
+    void mergingKeepsUnknownFields() throws InvalidProtocolBufferException {
+        var span = Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER));
+        var request = SignalCodec.TRACES.toProto(span);
+        var extended = request.toBuilder().setResourceSpans(0, request.getResourceSpans(0).toBuilder()
+                .setUnknownFields(UnknownFieldSet.newBuilder()
+                        .mergeField(999, UnknownFieldSet.Field.newBuilder().addVarint(42).build())
+                        .build())).build();
+        var received = PayloadWire.encoded(PayloadWire.proto(SignalCodec.TRACES, extended));
+
+        var merged = PayloadWire.encoded(Payload.of(SignalDescriptor.TRACES, span)).mergedWith(List.of(received));
+
+        assertThat(SignalCodec.TRACES.parseRequest(PayloadWire.bytes(merged).toByteArray()).getResourceSpansList())
+                .containsExactly(request.getResourceSpans(0), extended.getResourceSpans(0));
+    }
+
+    @Test
+    @DisplayName("a request the domain cannot express is sent as received but refuses to merge")
+    void anUndecodableProfilesRequestDoesNotMerge() {
+        var request = ExportProfilesServiceRequest.newBuilder()
+                .addResourceProfiles(ResourceProfiles.newBuilder().addScopeProfiles(ScopeProfiles.newBuilder()
+                        .addProfiles(Profile.newBuilder()
+                                .addSamples(Sample.newBuilder().setStackIndex(9).addValues(1L)))))
+                .build();
+        Payload<ProfilesData> invalid = PayloadWire.encoded(PayloadWire.proto(SignalCodec.PROFILES, request));
+        var valid = PayloadWire.encoded(Payload.of(SignalDescriptor.PROFILES, Fixtures.profilesData(
+                Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock"))));
+
+        assertThat(PayloadWire.bytes(invalid)).isEqualTo(request.toByteString());
+        assertThatThrownBy(() -> valid.mergedWith(List.of(invalid)))
+                .isInstanceOf(UndecodablePayloadException.class);
+    }
+}

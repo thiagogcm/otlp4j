@@ -12,7 +12,7 @@ import org.slf4j.LoggerFactory;
 
 /// The exporter's side of a [dev.nthings.otlp4j.core.delivery.QueuedExporter]: the queue lives in the
 /// contracts module and cannot log or count, so this logs each loss at WARN with the component id, item
-/// count and reason, and writes the queue's loss, refusal and depth instruments, attributed to the
+/// count and reason, and writes the queue's loss, refusal and size instruments, attributed to the
 /// exporter and the signal the queue carries.
 public final class QueueEvents implements QueueObserver {
 
@@ -36,7 +36,7 @@ public final class QueueEvents implements QueueObserver {
         this.telemetry = telemetry;
         this.attributes = GatewayMetrics.attributes(id, signal);
         this.refused = telemetry.counter("otlp4j.exporter.queue.refused.items",
-                "items an exporter queue refused to its sender because it was full or stopping", attributes);
+                "items an exporter queue refused to its sender", attributes);
         this.lost = telemetry.counter("otlp4j.exporter.queue.lost.items",
                 "items an exporter queue acknowledged and then lost", attributes);
     }
@@ -53,8 +53,9 @@ public final class QueueEvents implements QueueObserver {
     }
 
     @Override
-    public GatewayMetrics.Registration depth(LongSupplier size) {
-        return telemetry.gauge("otlp4j.exporter.queue.size",
-                "telemetry entries accepted by an exporter queue and not yet delivered or given up", attributes, size);
+    public GatewayMetrics.Registration size(LongSupplier bytes) {
+        return telemetry.gauge("otlp4j.exporter.queue.bytes",
+                "encoded telemetry an exporter queue acknowledged and has not yet delivered or given up",
+                attributes, bytes);
     }
 }

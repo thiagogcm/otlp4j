@@ -2,7 +2,7 @@
 
 otlp4j is a Java 25 library for receiving, processing, and exporting [OpenTelemetry Protocol (OTLP)](https://opentelemetry.io/docs/specs/otlp/) telemetry inside a JVM. Use it to embed telemetry policy in an application, build a custom gateway, or exercise telemetry flows in tests.
 
-Applications work with typed, immutable batches of traces, metrics, logs, and profiles. You can filter and transform batches in Java, add bounded buffering, forward to several destinations, or connect pipelines to derive another signal. The bundled transport receives and exports OTLP over gRPC and HTTP with binary protobuf.
+Applications work with typed, immutable batches of traces, metrics, logs, and profiles. You can filter and transform batches in Java, queue and batch exports, forward to several destinations, or connect pipelines to derive another signal. The bundled transport receives and exports OTLP over gRPC and HTTP with binary protobuf.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ The project is experimental (`0.1.0-SNAPSHOT`). See [project scope and limits](d
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-The sample redacts a user identifier, enriches resource attributes, filters spans, batches the result, and exports traces and a derived metric. See [sample scenarios](otlp4j-samples/README.md) for the expected output.
+The sample redacts a user identifier, enriches resource attributes, filters spans, and exports traces and a derived metric. See [sample scenarios](otlp4j-samples/README.md) for the expected output.
 
 ## Find the guide you need
 
@@ -39,9 +39,9 @@ The sample redacts a user identifier, enriches resource attributes, filters span
 | Install dependencies and run a first example | [Getting started](docs/getting-started.md) |
 | Filter, transform, buffer, or export one signal | [Typed pipelines](docs/pipelines.md) |
 | Receive OTLP, share components, or connect signals | [Gateway graphs](docs/gateways.md) |
-| Configure batching, memory limiting, or routing | [Built-in components](docs/components.md) |
+| Configure memory limiting, routing, or span counting | [Built-in components](docs/components.md) |
 | Configure endpoints, TLS, headers, compression, or retries | [OTLP transport](docs/transport.md) |
-| Interpret acceptance, flush reports, and shutdown | [Delivery and lifecycle](docs/delivery.md) |
+| Size queues and batches, and interpret acceptance, flush reports, and shutdown | [Delivery and lifecycle](docs/delivery.md) |
 | Connect OpenTelemetry Java instrumentation | [SDK integration](docs/sdk-integration.md) |
 | Construct or inspect telemetry batches | [Domain model](docs/model.md) |
 | Find public types or extend the library | [Public API](docs/public-api.md) |

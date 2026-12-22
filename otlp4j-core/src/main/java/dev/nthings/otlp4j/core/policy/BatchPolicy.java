@@ -3,43 +3,52 @@ package dev.nthings.otlp4j.core.policy;
 import java.time.Duration;
 import java.util.List;
 
-/// The batching policy for a batch processor: the target and maximum batch sizes by item count and
-/// by byte size, the flush timeout, and the metadata keys a batch is partitioned by. The
-/// `metadataKeys` list makes metadata-keyed batching expressible, which depends on the receiver
-/// capturing client metadata into the consume context.
+/// How a delivery queue merges the payloads waiting in it into larger requests. Sizes are in bytes of
+/// the payload's encoding, as the queue's sizer weighs them.
 ///
-/// @param sendBatchSize     the target batch size in items before a flush
-/// @param sendBatchMaxSize  the hard cap on batch size in items, or `0` for no cap
-/// @param sendBatchMaxBytes the hard cap on batch size in bytes, or `0` for no cap
-/// @param timeout           the maximum time a partial batch waits before flushing
-/// @param metadataKeys      the metadata keys a batch is partitioned by and delivered with, possibly empty
-public record BatchPolicy(
-        int sendBatchSize,
-        int sendBatchMaxSize,
-        long sendBatchMaxBytes,
-        Duration timeout,
-        List<String> metadataKeys) {
+/// A batch becomes ready for a consumer once it holds `minBytes` or has waited `flushTimeout`. While no
+/// consumer is free to take it, it keeps accepting payloads up to `maxBytes`, so requests grow when the
+/// destination is slower than the senders. A `minBytes` of one never holds a payload back: payloads
+/// merge only while every consumer is busy.
+///
+/// A payload above `maxBytes` is split into parts within it. A single item that exceeds `maxBytes` on
+/// its own cannot be split and is delivered alone, leaving the decision to the destination.
+///
+/// `metadataKeys` names the client headers that keep payloads apart: only payloads whose values for
+/// those headers are equal share a batch, and the batch is delivered with those headers alone, since
+/// they are what its senders have in common.
+///
+/// @param minBytes     the batch size that makes a batch ready at once, at least one
+/// @param maxBytes     the batch size that is not exceeded by merging, at least `minBytes`
+/// @param flushTimeout how long a batch below `minBytes` waits for more, positive
+/// @param metadataKeys the client headers a batch is partitioned by and delivered with, possibly empty
+public record BatchPolicy(long minBytes, long maxBytes, Duration flushTimeout, List<String> metadataKeys) {
+
+    private static final long MIB = 1024 * 1024;
+    private static final BatchPolicy DEFAULT = new BatchPolicy(MIB, 4 * MIB, Duration.ofMillis(200), List.of());
 
     /// Validates the sizes and timeout and defensively copies the metadata keys.
     public BatchPolicy {
-        if (sendBatchSize < 1) {
-            throw new IllegalArgumentException("sendBatchSize must be >= 1, got " + sendBatchSize);
+        if (minBytes < 1) {
+            throw new IllegalArgumentException("minBytes must be >= 1, got " + minBytes);
         }
-        if (sendBatchMaxSize < 0) {
-            throw new IllegalArgumentException("sendBatchMaxSize must be >= 0, got " + sendBatchMaxSize);
+        if (maxBytes < minBytes) {
+            throw new IllegalArgumentException("maxBytes must be >= minBytes, got " + maxBytes + " < " + minBytes);
         }
-        if (sendBatchMaxSize != 0 && sendBatchMaxSize < sendBatchSize) {
-            throw new IllegalArgumentException("sendBatchMaxSize, when set, must be >= sendBatchSize");
-        }
-        if (sendBatchMaxBytes < 0) {
-            throw new IllegalArgumentException("sendBatchMaxBytes must be >= 0, got " + sendBatchMaxBytes);
-        }
-        if (timeout == null || timeout.isNegative()) {
-            throw new IllegalArgumentException("timeout must be non-null and non-negative");
+        if (flushTimeout == null || flushTimeout.isNegative() || flushTimeout.isZero()) {
+            throw new IllegalArgumentException("flushTimeout must be positive, got " + flushTimeout);
         }
         if (metadataKeys == null) {
             throw new IllegalArgumentException("metadataKeys must be non-null; use List.of()");
         }
         metadataKeys = List.copyOf(metadataKeys);
+    }
+
+    /// The default batching: ready at 1 MiB or after 200 milliseconds, at most 4 MiB, which is the
+    /// request limit a gRPC server applies unless configured otherwise, and no partitioning.
+    ///
+    /// @return the default batch policy
+    public static BatchPolicy defaults() {
+        return DEFAULT;
     }
 }

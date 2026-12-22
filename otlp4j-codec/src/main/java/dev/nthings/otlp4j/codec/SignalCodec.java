@@ -45,7 +45,7 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                     TraceMapper::toDomain, TraceMapper::toProto, TraceMapper::itemCount,
                     TraceMapper::protoResourceAttributes,
                     TraceMapper::deliveryResult, DeliveryResultResponses::traces,
-                    ExportTraceServiceRequest::parseFrom, ExportTraceServiceResponse::parseFrom);
+                    ExportTraceServiceRequest::parseFrom, ExportTraceServiceResponse::parseFrom, true);
 
     /// Metrics marshalling.
     public static final SignalCodec<MetricsData, ExportMetricsServiceRequest, ExportMetricsServiceResponse> METRICS =
@@ -53,7 +53,7 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                     MetricsMapper::toDomain, MetricsMapper::toProto, MetricsMapper::itemCount,
                     MetricsMapper::protoResourceAttributes,
                     MetricsMapper::deliveryResult, DeliveryResultResponses::metrics,
-                    ExportMetricsServiceRequest::parseFrom, ExportMetricsServiceResponse::parseFrom);
+                    ExportMetricsServiceRequest::parseFrom, ExportMetricsServiceResponse::parseFrom, true);
 
     /// Logs marshalling.
     public static final SignalCodec<LogsData, ExportLogsServiceRequest, ExportLogsServiceResponse> LOGS =
@@ -61,7 +61,7 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                     LogsMapper::toDomain, LogsMapper::toProto, LogsMapper::itemCount,
                     LogsMapper::protoResourceAttributes,
                     LogsMapper::deliveryResult, DeliveryResultResponses::logs,
-                    ExportLogsServiceRequest::parseFrom, ExportLogsServiceResponse::parseFrom);
+                    ExportLogsServiceRequest::parseFrom, ExportLogsServiceResponse::parseFrom, true);
 
     /// Profiles marshalling (development signal).
     public static final SignalCodec<ProfilesData, ExportProfilesServiceRequest, ExportProfilesServiceResponse> PROFILES =
@@ -69,7 +69,7 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                     ProfilesMapper::toDomain, ProfilesMapper::toProto, ProfilesMapper::itemCount,
                     ProfilesMapper::protoResourceAttributes,
                     ProfilesMapper::deliveryResult, DeliveryResultResponses::profiles,
-                    ExportProfilesServiceRequest::parseFrom, ExportProfilesServiceResponse::parseFrom);
+                    ExportProfilesServiceRequest::parseFrom, ExportProfilesServiceResponse::parseFrom, false);
 
     private static final List<SignalCodec<?, ?, ?>> VALUES = List.of(TRACES, METRICS, LOGS, PROFILES);
 
@@ -82,6 +82,7 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     private final Function<DeliveryResult, RESP> deliveryResponse;
     private final Parse<REQ> parseRequest;
     private final Parse<RESP> parseResponse;
+    private final boolean requestsConcatenate;
 
     private SignalCodec(SignalDescriptor<T> descriptor,
                         Function<REQ, T> toDomain, Function<T, REQ> toProto,
@@ -89,7 +90,8 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                         Function<REQ, List<Attributes>> protoResourceAttributes,
                         BiFunction<RESP, Provenance, DeliveryResult> deliveryResult,
                         Function<DeliveryResult, RESP> deliveryResponse,
-                        Parse<REQ> parseRequest, Parse<RESP> parseResponse) {
+                        Parse<REQ> parseRequest, Parse<RESP> parseResponse,
+                        boolean requestsConcatenate) {
         this.descriptor = descriptor;
         this.toDomain = toDomain;
         this.toProto = toProto;
@@ -99,6 +101,7 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
         this.deliveryResponse = deliveryResponse;
         this.parseRequest = parseRequest;
         this.parseResponse = parseResponse;
+        this.requestsConcatenate = requestsConcatenate;
     }
 
     /// The signal descriptor this codec marshals.
@@ -191,6 +194,16 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     /// Parses a proto export response from its wire bytes.
     public RESP parseResponse(byte[] bytes) throws InvalidProtocolBufferException {
         return parseResponse.parse(bytes);
+    }
+
+    /// Whether appending one encoded export request to another yields the request holding the resource
+    /// groups of both. Protobuf defines that for a message made of repeated fields, which the requests of
+    /// traces, metrics and logs are. The resource groups of a profiles request refer to a dictionary of
+    /// their own request, so those requests do not concatenate.
+    ///
+    /// @return true when encoded requests of this signal can be concatenated
+    boolean requestsConcatenate() {
+        return requestsConcatenate;
     }
 
     /// The four codecs, in wire order (traces, metrics, logs, profiles).

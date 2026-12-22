@@ -3,7 +3,8 @@ package dev.nthings.otlp4j.transport;
 import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
 
-/// Exact OTLP sizing for components that bound or cap work in bytes, such as the batch processor.
+/// Exact OTLP sizing for components that bound or cap work in bytes, such as the
+/// [queue][dev.nthings.otlp4j.core.delivery.QueuedExporter] in front of a custom exporter.
 public final class OtlpPayloadSizer {
 
     private static final PayloadSizer EXACT = PayloadWire::size;

@@ -45,6 +45,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /// protocols. Every destination is an [OtlpReceiver] with a programmable consumer, so the failure a
 /// queue sees is a genuine 503 or UNAVAILABLE off the wire. Backoffs are milliseconds to keep the tests
 /// fast; the wire-level retry is cut to two attempts so that an outage outlasts it many times over.
+/// Batching is off, so that one submission is one request; [BatchedExporterWireTest] covers it.
 @Timeout(60)
 class QueuedExporterWireTest {
 
@@ -139,7 +140,16 @@ class QueuedExporterWireTest {
                 .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
                 .endpoint("127.0.0.1", destination.port())
                 .retryPolicy(SHORT_WIRE_RETRY)
+                .queue(unbatched(DeliveryQueuePolicy.defaults().capacityBytes(), 10))
                 .redelivery(redelivery(20, 30_000));
+    }
+
+    private static DeliveryQueuePolicy unbatched(long capacityBytes, int consumers) {
+        return new DeliveryQueuePolicy(capacityBytes, consumers, OverflowPolicy.FAIL, null);
+    }
+
+    private static long requestBytes(int spans) {
+        return OtlpPayloadSizer.exact().sizeOf(Payload.of(TRACES, spans(spans)));
     }
 
     /// A gateway `in -> exporters`, one pipeline, started.
@@ -242,7 +252,7 @@ class QueuedExporterWireTest {
         var runtime = graph(grpc, metrics, List.of(toward(grpc, dead)
                 .retryPolicy(NO_WIRE_RETRY)
                 .timeoutPolicy(new TimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(30)))
-                .queue(new DeliveryQueuePolicy(1, 1, OverflowPolicy.FAIL))
+                .queue(unbatched(Math.max(requestBytes(4), 2 * requestBytes(1)), 1))
                 .build()));
         var sender = sender(grpc, runtime);
 
@@ -256,7 +266,7 @@ class QueuedExporterWireTest {
             assertThat(rejected.retryAfter()).isNotNull();
         });
         assertThat(metrics.counterValue("otlp4j.exporter.queue.refused.items")).isEqualTo(4);
-        assertThat(metrics.gaugeValue("otlp4j.exporter.queue.size")).isEqualTo(2);
+        assertThat(metrics.gaugeValue("otlp4j.exporter.queue.bytes")).isEqualTo(2 * requestBytes(1));
 
         // The sender owns that retry. Once the destination answers, the flush report holds no trace of it.
         dead.mode = Destination.Mode.ACCEPT;
@@ -264,13 +274,13 @@ class QueuedExporterWireTest {
         var report = runtime.flush(PROMPT).toCompletableFuture().join();
         assertThat(report.isSuccess()).isTrue();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isZero();
-        assertThat(metrics.gaugeValue("otlp4j.exporter.queue.size")).isZero();
+        assertThat(metrics.gaugeValue("otlp4j.exporter.queue.bytes")).isZero();
     }
 
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
-    @DisplayName("an entry that outlasts the redelivery budget is lost once, in the report and the metric")
-    void budgetExpiryLosesTheEntryOnce(boolean grpc) {
+    @DisplayName("a request that outlasts the redelivery budget is lost once, in the report and the metric")
+    void budgetExpiryLosesTheRequestOnce(boolean grpc) {
         var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
         var metrics = new RecordingGatewayMetrics();
         var runtime = graph(grpc, metrics, List.of(
@@ -343,13 +353,13 @@ class QueuedExporterWireTest {
     }
 
     @Test
-    @DisplayName("shutdown gives a waiting entry and the queued ones one attempt each and finishes in its budget")
-    void shutdownAttemptsEachEntryOnce() {
+    @DisplayName("shutdown gives a waiting request and the queued ones one attempt each and finishes in its budget")
+    void shutdownAttemptsEachRequestOnce() {
         var destination = new Destination(true, Destination.Mode.RETRYABLE);
         var metrics = new RecordingGatewayMetrics();
         var runtime = graph(true, metrics, List.of(toward(true, destination)
                 .retryPolicy(NO_WIRE_RETRY)
-                .queue(new DeliveryQueuePolicy(16, 1, OverflowPolicy.FAIL))
+                .queue(unbatched(1024 * 1024, 1))
                 .redelivery(redelivery(60_000, 600_000))
                 .build()));
         var sender = sender(true, runtime);
@@ -363,7 +373,7 @@ class QueuedExporterWireTest {
         var shutdown = runtime.shutdown(Duration.ofSeconds(10)).toCompletableFuture();
         await().atMost(Duration.ofSeconds(10)).until(shutdown::isDone);
 
-        // 1 + 1 for the entry that was waiting, 1 for each that was queued.
+        // 1 + 1 for the request that was waiting, 1 for each that was queued.
         assertThat(destination.calls).hasValue(4);
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(8));
         assertThat(shutdown).isCompletedExceptionally();
@@ -378,7 +388,7 @@ class QueuedExporterWireTest {
         var runtime = graph(true, metrics, List.of(toward(true, dead)
                 .retryPolicy(NO_WIRE_RETRY)
                 .timeoutPolicy(new TimeoutPolicy(Duration.ofSeconds(60), Duration.ofSeconds(60)))
-                .queue(new DeliveryQueuePolicy(16, 1, OverflowPolicy.FAIL))
+                .queue(unbatched(1024 * 1024, 1))
                 .build()));
         var sender = sender(true, runtime);
 

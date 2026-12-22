@@ -35,9 +35,11 @@ import org.jspecify.annotations.Nullable;
 ///
 /// `queue` and `redelivery` govern the exporter as a graph component, where the exporter id gets one
 /// [DeliveryQueuePolicy] queue per signal, as the upstream Collector exporter does. A payload is
-/// acknowledged to its sender once it is in the queue; the queue's workers then export it, and when the
-/// destination fails retryably they redeliver it under `redelivery`, so the data survives an outage
-/// that outlasts the short wire-level `retry`. A full queue refuses the arriving payload retryably, and
+/// encoded and acknowledged to its sender once it is in the queue, whose capacity is in encoded bytes.
+/// The queue's workers merge what waits there into requests of the batch policy's size and export them,
+/// and when the destination fails retryably they redeliver under `redelivery`, so the data survives an
+/// outage that outlasts the short wire-level `retry`. The lower of the batch policy's size cap and
+/// `maxRequestBytes` bounds a merged request. A full queue refuses the arriving payload retryably, and
 /// the refusal reaches the sender as `503` or `UNAVAILABLE`. `queue` is `null` to disable queueing, for
 /// a graph exporter that must relay a downstream failure to its sender synchronously. The default is
 /// [DeliveryQueuePolicy#defaults()] and [RedeliveryPolicy#defaults()].
@@ -101,9 +103,8 @@ public record OtlpExporterConfig(
         if (maxResponseBytes <= 0) {
             throw new IllegalArgumentException("maxResponseBytes must be positive: " + maxResponseBytes);
         }
-        // The gRPC client builder accepts int byte limits. Keep this shared configuration
-        // representable for both protocol implementations so invalid values fail at build time,
-        // rather than only when a gRPC exporter is started.
+        // A request is one byte array and the gRPC client builder takes an int response limit, so reject
+        // here what no exporter could honour.
         if (maxRequestBytes > Integer.MAX_VALUE) {
             throw new IllegalArgumentException(
                     "maxRequestBytes must be <= " + Integer.MAX_VALUE + ": " + maxRequestBytes);
@@ -443,8 +444,8 @@ public record OtlpExporterConfig(
             return this;
         }
 
-        /// Sets the per-signal queue a graph exporter acknowledges into. Replaces the default
-        /// ([DeliveryQueuePolicy#defaults()]); has no effect on a standalone [OtlpExporter].
+        /// Sets the per-signal queue a graph exporter acknowledges into and batches in. Replaces the
+        /// default ([DeliveryQueuePolicy#defaults()]); has no effect on a standalone [OtlpExporter].
         ///
         /// @param queue the queue policy
         /// @return this builder

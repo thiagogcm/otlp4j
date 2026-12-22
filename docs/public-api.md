@@ -34,7 +34,7 @@ All packages below have the prefix `dev.nthings.otlp4j.core`.
 | `.component` | `ComponentContext`, `CreateContext`, `FlushContext`, `ShutdownContext`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |
 | `.result` | `DeliveryResult`, `Disposition`, `DeliveryReason`, `Provenance`, `FlushReport`, `LossLedger` | Delivery and drain outcomes |
 | `.policy` | `BatchPolicy`, `DeliveryQueuePolicy`, `OverflowPolicy`, `RetryPolicy`, `RedeliveryPolicy`, `BackoffPolicy`, `TimeoutPolicy` | Immutable policy values |
-| `.delivery` | `DeliveryQueue<T>`, `QueuedExporter<T>`, `QueueObserver`, `LossListener` | Bounded acknowledge-on-enqueue queue with optional redelivery, and the decorator that puts one in front of an exporter |
+| `.delivery` | `QueuedExporter<T>`, `QueueObserver` | Decorator that gives an exporter a byte-bounded queue with batching and optional redelivery, and the observer of its losses, refusals, and size |
 | `.pipeline` | `PipelineId` | Signal and optional pipeline name |
 | `.telemetry` | `GatewayMetrics` | Counters and gauges for component health |
 
@@ -59,7 +59,7 @@ The core includes helpers for small components:
 - `ProcessorFactory.filter(type, signal, predicate)` wraps a whole-batch predicate.
 - `ExporterFactory.of(type, terminal)` wraps an asynchronous terminal callback.
 
-The [first pipeline](getting-started.md#run-a-first-pipeline) demonstrates a terminal callback. Use a full component implementation when you need owned resources, scheduling, buffering, or custom lifecycle.
+The [first pipeline](getting-started.md#run-a-first-pipeline) demonstrates a terminal callback. Use a full component implementation when you need owned resources, scheduling, buffering, or custom lifecycle. To give your own exporter a queue, wrap it in a `QueuedExporter` in its factory; see [Exporter queues](delivery.md#exporter-queues).
 
 A component receives its metrics handle and clock through the `CreateContext` its factory is given, so `start()` takes no arguments. A processor, an exporter, and a connector are each a `SignalConsumer` of the signal they accept; a connector emits into the consumer it was created with.
 
@@ -79,14 +79,13 @@ The bundled components report these instruments:
 | --- | --- | --- | --- |
 | `otlp4j.exporter.export.success`, `.failure` | Counter | component | Batches the endpoint acknowledged, and batches rejected or failed in transit |
 | `otlp4j.exporter.export.items`, `.bytes`, `.duration.nanos`, `.retries` | Counter | component | Items, request bytes, send latency, and retry attempts |
-| `otlp4j.exporter.queue.size` | Gauge | component, signal | Entries accepted and not yet finished |
-| `otlp4j.exporter.queue.refused.items` | Counter | component, signal | Items refused to the sender because the queue was full or stopping |
+| `otlp4j.exporter.queue.bytes` | Gauge | component, signal | Encoded bytes acknowledged and not yet delivered or given up |
+| `otlp4j.exporter.queue.refused.items` | Counter | component, signal | Items refused to the sender because the queue was full or stopping, or could never hold them |
 | `otlp4j.exporter.queue.lost.items` | Counter | component, signal | Items acknowledged and then lost |
-| `otlp4j.batch.lost.items` | Counter | component, signal | Items the batch processor accepted and then lost |
 | `otlp4j.receiver.admission.in_flight.requests`, `.bytes` | Gauge | component | Requests and bytes in flight |
 | `otlp4j.receiver.admission.rejected` | Counter | component | Requests refused at admission |
 
-`DeliveryQueue` reports each loss to a `LossListener`, and the owning component logs and counts it. The SPI is not an automatic bridge to a monitoring backend, and the SDK exporter bridge does not implement such a backend.
+A `QueuedExporter` reports to its `QueueObserver`, and the owner of the exporter logs and counts. The SPI is not an automatic bridge to a monitoring backend, and the SDK exporter bridge does not implement such a backend.
 
 ## Component and transport configuration
 

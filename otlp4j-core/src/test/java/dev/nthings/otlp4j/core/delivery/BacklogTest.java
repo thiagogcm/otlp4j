@@ -1,0 +1,108 @@
+package dev.nthings.otlp4j.core.delivery;
+
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.policy.BatchPolicy;
+import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
+import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.model.TracesData;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+/// When a batch may be taken and what it holds, with an explicit clock. Batches are ready at 10 bytes,
+/// hold at most 20, and time out after 100 nanoseconds. The capacity is 60.
+class BacklogTest {
+
+    private final Backlog<TracesData> backlog = new Backlog<>(new DeliveryQueuePolicy(
+            60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), List.of())));
+
+    private static WeighedPayload<TracesData> weighing(long bytes) {
+        return new WeighedPayload<>(traces(1), bytes);
+    }
+
+    private static ClientMetadata tenant(String name) {
+        return new ClientMetadata(Optional.empty(), Map.of("x-tenant", List.of(name)));
+    }
+
+    private static List<Long> weights(Batch<TracesData> batch) {
+        return batch.parts().stream().map(WeighedPayload::bytes).toList();
+    }
+
+    @Test
+    void aBatchBelowTheMinimumWaitsForItsOwnTimeout() {
+        backlog.add(weighing(4), tenant("a"), 0);
+        backlog.add(weighing(5), tenant("b"), 60);
+
+        assertThat(backlog.take(99)).isNull();
+        assertThat(backlog.nanosUntilReady(99)).hasValue(1);
+
+        assertThat(weights(backlog.take(100))).containsExactly(4L);
+        assertThat(backlog.take(100)).isNull();
+        assertThat(backlog.nanosUntilReady(100)).hasValue(60);
+        assertThat(weights(backlog.take(160))).containsExactly(5L);
+        assertThat(backlog.nanosUntilReady(160)).isEmpty();
+    }
+
+    @Test
+    void aReadyBatchGrowsToTheCapWhileNoWorkerTakesIt() {
+        backlog.add(weighing(10), ANYONE, 0);
+        backlog.add(weighing(6), ANYONE, 0);
+        backlog.add(weighing(5), ANYONE, 0);
+
+        assertThat(weights(backlog.take(0))).containsExactly(10L, 6L);
+        // The payload that did not fit started a batch of its own, which is still filling.
+        assertThat(backlog.take(0)).isNull();
+        assertThat(weights(backlog.take(100))).containsExactly(5L);
+    }
+
+    @Test
+    void aBatchThatIsTakenOrClosedAcceptsNothingMore() {
+        backlog.add(weighing(10), ANYONE, 0);
+        var taken = backlog.take(0);
+        backlog.add(weighing(3), ANYONE, 0);
+        backlog.closeAll();
+        backlog.add(weighing(4), ANYONE, 0);
+
+        assertThat(weights(taken)).containsExactly(10L);
+        assertThat(weights(backlog.take(0))).containsExactly(3L);
+        assertThat(backlog.take(0)).isNull();
+    }
+
+    @Test
+    void makingRoomEvictsSinglePayloadsOldestFirstAcrossPartitions() {
+        backlog.add(weighing(10), tenant("a"), 0);
+        var inDelivery = backlog.take(0);
+        backlog.add(weighing(8), tenant("b"), 0);
+        backlog.add(weighing(9), tenant("b"), 0);
+        backlog.add(weighing(15), tenant("a"), 0);
+        backlog.add(weighing(18), tenant("c"), 0);
+
+        var evicted = backlog.makeRoomFor(12);
+
+        assertThat(evicted).extracting(WeighedPayload::bytes).containsExactly(8L, 9L);
+        assertThat(backlog.hasRoomFor(12)).isTrue();
+        // Only 50 bytes can ever be freed while the first batch is being delivered.
+        assertThat(backlog.makeRoomFor(51)).isEmpty();
+        assertThat(backlog.heldBytes()).isEqualTo(10 + 15 + 18);
+        backlog.finish(inDelivery);
+        assertThat(backlog.heldBytes()).isEqualTo(15 + 18);
+    }
+
+    @Test
+    void anEvictedBatchDoesNotHoldBackTheBarrier() {
+        backlog.add(weighing(20), ANYONE, 0);
+        var barrier = backlog.lastSequence();
+        assertThat(backlog.isFinishedThrough(barrier)).isFalse();
+
+        backlog.makeRoomFor(60);
+
+        assertThat(backlog.isFinishedThrough(barrier)).isTrue();
+        assertThat(backlog.hasWaiting()).isFalse();
+    }
+}

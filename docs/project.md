@@ -43,13 +43,13 @@ The repository includes unit, property, integration, wire-conformance, and lifec
 | --- | --- | --- |
 | Signals | Traces, metrics, logs, and profiles | Profiles use the experimental `v1development` schema; see [Domain model](model.md#profiles) |
 | Wire delivery | OTLP/gRPC and OTLP/HTTP binary protobuf | OTLP/JSON and other ingestion protocols are not implemented |
-| Processing | Java transforms, built-in processors, and connector contracts | A batched profile cannot be divided, so bound profile pipelines in bytes; see [Components](components.md#batch-profiles) |
+| Processing | Java transforms, built-in processors, and connector contracts | A single item, such as a whole profile, is not divided to fit a request limit; see [Batching](delivery.md#batching) |
 | Configuration | Java builders and immutable configuration records | No bundled YAML loader or configuration-reload service |
-| Buffering | Bounded in-memory batching and delivery queues | No persistent queue or replay after process termination |
+| Buffering | Exporter queues bounded in bytes, with batching and redelivery | No persistent queue or replay after process termination |
 | Security | TLS, client certificates, and outgoing headers | No bundled application authentication or authorization subsystem; see [Transport](transport.md#tls-and-client-authentication) |
 | Operational visibility | Optional `GatewayMetrics` SPI | No built-in storage, query engine, or telemetry UI |
 | Extensibility | Receiver, processor, exporter, and connector factories | No extension host or plugin-discovery service |
 
 Wire receivers require an explicit downstream route for each signal the application intends to accept. An unwired signal is refused retryably.
 
-For configuration defaults and their practical meaning, use the [component limits](components.md#batching-defaults) and [transport limits](transport.md#receiver-admission-and-size-limits). For delivery guarantees, use [Delivery and lifecycle](delivery.md).
+For configuration defaults and their practical meaning, use the [queue limits](delivery.md#exporter-queues) and [transport limits](transport.md#receiver-admission-and-size-limits). For delivery guarantees, use [Delivery and lifecycle](delivery.md).

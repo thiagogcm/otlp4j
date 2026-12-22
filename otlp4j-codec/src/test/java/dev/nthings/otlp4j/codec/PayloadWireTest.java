@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.codec;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.UnknownFieldSet;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.TracesData;
@@ -13,29 +14,37 @@ import org.junit.jupiter.api.Test;
 
 /// Forwarding preserves wire extensions alongside modeled telemetry.
 @DisplayName("Payload wire passthrough")
-class PayloadWireMemoizationTest {
+class PayloadWireTest {
 
     @Test
-    @DisplayName("proto spans and unknown fields are preserved")
+    @DisplayName("a received request is sent on byte for byte, unknown fields included")
     void preservesProtoPassThrough() {
         var request = requestWithUnknownField();
         Payload<TracesData> payload = PayloadWire.proto(SignalCodec.TRACES, request);
 
-        var memoizedRequest = PayloadWire.request(SignalCodec.TRACES, PayloadWire.memoize(payload));
-        assertThat(memoizedRequest.toByteArray()).isEqualTo(request.toByteArray());
+        assertThat(PayloadWire.bytes(payload)).isEqualTo(request.toByteString());
+        assertThat(PayloadWire.size(payload)).isEqualTo(request.getSerializedSize());
+    }
+
+    @Test
+    @DisplayName("exporters that share a payload share its encoding")
+    void encodesOncePerPayload() {
+        var payload = PayloadWire.proto(SignalCodec.TRACES, requestWithUnknownField());
+
+        assertThat(PayloadWire.encoded(payload)).isSameAs(PayloadWire.encoded(payload));
     }
 
     @Test
     @DisplayName("an item-level transform forwards the received request unless it changes an item")
-    void itemTransformKeepsTheReceivedRequestUnlessItChangesAnItem() {
+    void itemTransformKeepsTheReceivedRequestUnlessItChangesAnItem() throws InvalidProtocolBufferException {
         var request = requestWithUnknownField();
         Payload<TracesData> payload = PayloadWire.proto(SignalCodec.TRACES, request);
 
         var untouched = payload.withData(payload.data().mapSpans(span -> rename(span, "absent", "renamed")));
-        assertThat(PayloadWire.request(SignalCodec.TRACES, untouched)).isSameAs(request);
+        assertThat(PayloadWire.bytes(untouched)).isEqualTo(request.toByteString());
 
         var renamed = payload.withData(payload.data().mapSpans(span -> rename(span, "checkout", "renamed")));
-        var encoded = PayloadWire.request(SignalCodec.TRACES, renamed);
+        var encoded = SignalCodec.TRACES.parseRequest(PayloadWire.bytes(renamed).toByteArray());
         assertThat(encoded.getResourceSpans(0).getScopeSpans(0).getSpans(0).getName()).isEqualTo("renamed");
         assertThat(encoded.getUnknownFields().asMap()).isEmpty();
     }

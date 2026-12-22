@@ -1,0 +1,229 @@
+package dev.nthings.otlp4j.core.delivery;
+
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.PROV;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.SPANS;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.policy.BatchPolicy;
+import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
+import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.signal.PayloadSizer;
+import dev.nthings.otlp4j.core.signal.RoutingMetadata;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.model.TracesData;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/// How the queue merges payloads into requests. A span weighs one byte, so every size reads in spans.
+class DeliveryQueueBatchingTest {
+
+    /// Longer than any test, so that only size, a flush or a shutdown can make a batch ready.
+    private static final Duration NEVER = Duration.ofHours(1);
+
+    private final DeliverySupport.Recording next = new DeliverySupport.Recording();
+    private final AtomicLong lost = new AtomicLong();
+    private final CountDownLatch gate = new CountDownLatch(1);
+    private final List<DeliveryQueue<TracesData>> started = new CopyOnWriteArrayList<>();
+
+    @AfterEach
+    void stopQueues() {
+        gate.countDown();
+        started.forEach(DeliverySupport::stopped);
+    }
+
+    private DeliveryQueue<TracesData> started(BatchPolicy batch) {
+        return started(100, batch, SPANS, next);
+    }
+
+    private DeliveryQueue<TracesData> started(
+            long capacity, BatchPolicy batch, PayloadSizer sizer, SignalConsumer<TracesData> next) {
+        var q = new DeliveryQueue<>(
+                new DeliveryQueuePolicy(capacity, 1, OverflowPolicy.FAIL, batch), null, sizer, next, PROV,
+                (items, reason) -> lost.addAndGet(items));
+        q.start();
+        started.add(q);
+        return q;
+    }
+
+    private static BatchPolicy batches(long min, long max, Duration timeout, String... keys) {
+        return new BatchPolicy(min, max, timeout, List.of(keys));
+    }
+
+    private List<Long> requestSizes() {
+        return next.received().stream().map(Payload::itemCount).toList();
+    }
+
+    @Test
+    void aBatchIsDeliveredOnceItReachesTheMinimumSize() {
+        var q = started(batches(5, 10, NEVER));
+
+        q.offer(ANYONE, traces(2));
+        q.offer(ANYONE, traces(3));
+
+        await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> assertThat(requestSizes()).containsExactly(5L));
+        assertThat(next.received().getFirst().data().spans()).hasSize(5);
+    }
+
+    @Test
+    void aBatchBelowTheMinimumIsDeliveredAfterTheFlushTimeout() {
+        var q = started(batches(50, 50, Duration.ofMillis(50)));
+
+        q.offer(ANYONE, traces(2));
+        q.offer(ANYONE, traces(1));
+
+        await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> assertThat(next.totalItems()).isEqualTo(3));
+    }
+
+    @Test
+    void payloadsArrivingWhileEveryWorkerIsBusyShareTheNextRequest() {
+        var q = started(batches(1, 4, NEVER));
+        next.gate(gate);
+        q.offer(ANYONE, traces(1));
+        await().atMost(2, TimeUnit.SECONDS).until(() -> next.received().size() == 1);
+
+        for (var i = 0; i < 6; i++) {
+            q.offer(ANYONE, traces(1));
+        }
+        gate.countDown();
+        flushed(q);
+
+        assertThat(requestSizes()).containsExactly(1L, 4L, 2L);
+    }
+
+    @Test
+    void flushAndShutdownDeliverABatchThatIsStillFilling() {
+        var q = started(batches(50, 50, NEVER));
+
+        q.offer(ANYONE, traces(2));
+        assertThat(flushed(q).isSuccess()).isTrue();
+        assertThat(requestSizes()).containsExactly(2L);
+
+        q.offer(ANYONE, traces(3));
+        assertThat(stopped(q).isSuccess()).isTrue();
+        assertThat(requestSizes()).containsExactly(2L, 3L);
+    }
+
+    @Test
+    void onlyPayloadsWithEqualPartitionHeadersShareARequest() {
+        var delivered = new CopyOnWriteArrayList<Map.Entry<ClientMetadata, Long>>();
+        var q = started(100, batches(50, 50, NEVER, "x-tenant"), SPANS, (context, payload) -> {
+            delivered.add(Map.entry(context.metadata(), payload.itemCount()));
+            return DeliveryResult.acceptedStage(PROV);
+        });
+
+        q.offer(headers(Map.of("x-tenant", List.of("a"), "x-request", List.of("1"))), traces(1));
+        q.offer(headers(Map.of("x-tenant", List.of("b"))), traces(2));
+        q.offer(headers(Map.of("x-tenant", List.of("a"), "x-request", List.of("2"))), traces(3));
+        q.offer(headers(Map.of("x-request", List.of("3"))), traces(5));
+        flushed(q);
+
+        // The other headers describe one sender, not the batch.
+        assertThat(delivered).containsExactlyInAnyOrder(
+                Map.entry(headers(Map.of("x-tenant", List.of("a"))), 4L),
+                Map.entry(headers(Map.of("x-tenant", List.of("b"))), 2L),
+                Map.entry(ClientMetadata.empty(), 5L));
+    }
+
+    private static ClientMetadata headers(Map<String, List<String>> headers) {
+        return new ClientMetadata(Optional.empty(), headers);
+    }
+
+    @Test
+    void aPayloadAboveTheCapIsDeliveredInPartsWithinIt() {
+        var q = started(batches(1, 4, NEVER));
+
+        q.offer(ANYONE, traces(10));
+        flushed(q);
+
+        assertThat(requestSizes()).allSatisfy(size -> assertThat(size).isLessThanOrEqualTo(4));
+        assertThat(next.totalItems()).isEqualTo(10);
+    }
+
+    @Test
+    void aSplitPayloadThatDoesNotFitIsRefusedWhole() {
+        next.gate(gate);
+        var q = started(10, batches(1, 4, NEVER), SPANS, next);
+        q.offer(ANYONE, traces(4));
+        await().atMost(2, TimeUnit.SECONDS).until(() -> next.received().size() == 1);
+
+        assertThat(q.offer(ANYONE, traces(7))).isInstanceOf(DeliveryResult.Rejected.class);
+
+        assertThat(q.heldBytes()).isEqualTo(4);
+    }
+
+    @Test
+    void aPayloadThatCannotBeMergedIsDeliveredAloneAndTheOthersStillArrive() {
+        var q = started(batches(50, 50, NEVER));
+        var undecodable = new Undecodable();
+
+        for (var i = 0; i < 5; i++) {
+            q.offer(ANYONE, i == 3 ? undecodable : traces(1));
+        }
+        assertThat(flushed(q).isSuccess()).isTrue();
+
+        // Whether the bytes it carries are acceptable is the destination's decision.
+        assertThat(next.received()).filteredOn(request -> request == undecodable).hasSize(1);
+        assertThat(next.totalItems()).isEqualTo(5);
+        assertThat(lost).hasValue(0);
+    }
+
+    @Test
+    void aMergeThatOutgrowsTheCapIsDeliveredInSmallerRequests() {
+        // Merging can cost more than the sum of the parts, as rebuilding a profiles dictionary does.
+        PayloadSizer superlinear = payload -> payload.itemCount() * payload.itemCount();
+        var q = started(100, batches(8, 8, NEVER), superlinear, next);
+
+        for (var i = 0; i < 8; i++) {
+            q.offer(ANYONE, traces(1));
+        }
+        flushed(q);
+
+        assertThat(requestSizes()).containsExactly(2L, 2L, 2L, 2L);
+    }
+
+    /// A received payload whose request does not decode: it answers its item count but has no batch.
+    private static final class Undecodable implements Payload<TracesData> {
+
+        @Override
+        public SignalDescriptor<TracesData> signal() {
+            return SignalDescriptor.TRACES;
+        }
+
+        @Override
+        public TracesData data() {
+            throw new IllegalStateException("malformed request");
+        }
+
+        @Override
+        public long itemCount() {
+            return 1;
+        }
+
+        @Override
+        public RoutingMetadata routingMetadata() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Payload<TracesData> withData(TracesData replacement) {
+            return Payload.of(SignalDescriptor.TRACES, replacement);
+        }
+    }
+}

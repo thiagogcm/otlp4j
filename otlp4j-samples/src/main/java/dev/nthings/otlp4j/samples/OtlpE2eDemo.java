@@ -3,8 +3,6 @@ package dev.nthings.otlp4j.samples;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 
-import dev.nthings.otlp4j.components.batch.BatchProcessorConfig;
-import dev.nthings.otlp4j.components.batch.BatchProcessorFactory;
 import dev.nthings.otlp4j.components.connector.SpanCountConnectorConfig;
 import dev.nthings.otlp4j.components.connector.SpanCountConnectorFactory;
 import dev.nthings.otlp4j.components.routing.FilterConfig;
@@ -15,7 +13,6 @@ import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
 import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
-import dev.nthings.otlp4j.core.policy.BatchPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
@@ -33,7 +30,6 @@ import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpExporterFactory;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -43,11 +39,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /// End-to-end demo: one request carrying spans from two services flows through a service-graph gateway
-/// (drop one service's resource, enrich, redact, filter, drop-empty, batch, fan out to an OTLP exporter
-/// and a span-count connector) to a backend gateway. The resource filter, the batch stage, and the
-/// span-count connector are built-in components from `otlp4j-components`; the four domain transforms
-/// stay inline through the typed `ProcessorFactory.map` and `filter` helpers.
-/// Both the
+/// (drop one service's resource, enrich, redact, filter, drop-empty, fan out to an OTLP exporter and a
+/// span-count connector) to a backend gateway. The resource filter and the span-count connector are
+/// built-in components from `otlp4j-components`; the four domain transforms stay inline through the
+/// typed `ProcessorFactory.map` and `filter` helpers. The exporter batches in its own queue. Both the
 /// gateway and the backend are single [dev.nthings.otlp4j.service.GatewayBuilder] graphs booted
 /// by a [GatewayRuntime]; telemetry still crosses two real OTLP/gRPC hops, and this class never
 /// touches a proto or gRPC wire type.
@@ -77,7 +72,7 @@ public final class OtlpE2eDemo {
                 + "2 SERVER spans from {}.", MONITOR_SERVICE);
         log.info("Gateway pipeline: drop the {} resource -> enrich resource attribute -> "
                 + "redact enduser.id span attribute -> filter SERVER spans -> drop-empty-traces processor -> "
-                + "batch processor -> fan out to exporter + span count connector.", MONITOR_SERVICE);
+                + "fan out to exporter + span count connector.", MONITOR_SERVICE);
         log.info("Backend received:");
         log.info("  filtered spans          : {} (expected 3)", result.spansAtBackend());
         log.info("  derived span-count metric: {} (expected 3)", result.derivedSpanCount());
@@ -105,7 +100,7 @@ public final class OtlpE2eDemo {
             log.info("Backend receiver started on port {}.", backendPort);
 
             // --- Gateway: receive -> drop the monitor's resource -> enrich -> redact -> filter ->
-            // drop-empty -> batch -> fan out to the OTLP exporter (forwarding traces to the backend) +
+            // drop-empty -> fan out to the OTLP exporter (forwarding traces to the backend) +
             // the span-count connector (deriving a metric into the metrics pipeline, itself exported
             // to the backend).
             gateway = buildGateway(backendPort);
@@ -162,7 +157,6 @@ public final class OtlpE2eDemo {
     private static final ComponentId REDACT = ComponentId.parse("redact");
     private static final ComponentId FILTER = ComponentId.parse("filter");
     private static final ComponentId DROP_EMPTY = ComponentId.parse("drop-empty");
-    private static final ComponentId BATCH = ComponentId.parse("batch");
     private static final ComponentId TRACES_OUT = ComponentId.parse("traces-out");
     private static final ComponentId SPAN_COUNT = ComponentId.parse("spancount");
     private static final ComponentId METRICS_OUT = ComponentId.parse("metrics-out");
@@ -193,8 +187,7 @@ public final class OtlpE2eDemo {
     /// the monitor's resource group from the mixed request, the four inline domain-transform processors
     /// (built through [ProcessorFactory#map] and [ProcessorFactory#filter]) whose transforms read the domain the match engine
     /// cannot express (resource mutation, span-attribute redaction, span-kind filtering, empty-batch
-    /// drop), the built-in [BatchProcessorFactory] coalescing what survives into one batch, and a
-    /// fan-out to the OTLP exporter forwarding traces to the backend and the built-in
+    /// drop), and a fan-out to the OTLP exporter forwarding traces to the backend and the built-in
     /// [SpanCountConnectorFactory] deriving a metric that its own metrics pipeline exports to the backend
     /// too.
     private static GatewayRuntime buildGateway(int backendPort) {
@@ -208,27 +201,14 @@ public final class OtlpE2eDemo {
         var filter = gw.processor(FILTER, ProcessorFactory.map("filter", TRACES, keepServerSpans()));
         var dropEmpty = gw.processor(
                 DROP_EMPTY, ProcessorFactory.filter("drop-empty", TRACES, traces -> traces.spanCount() > 0));
-        var batch = gw.processor(BATCH, new BatchProcessorFactory(), batchConfig());
         var tracesOut = gw.exporter(TRACES_OUT, new OtlpExporterFactory(), OtlpExporterConfig.builder().port(backendPort).build());
         var spanCount = gw.connector(SPAN_COUNT, new SpanCountConnectorFactory(), SpanCountConnectorConfig.defaults());
         var metricsOut = gw.exporter(METRICS_OUT, new OtlpExporterFactory(), OtlpExporterConfig.builder().port(backendPort).build());
         gw.pipeline(PipelineId.of(TRACES),
-                p -> p.from(in).via(dropMonitor, enrich, redact, filter, dropEmpty, batch)
+                p -> p.from(in).via(dropMonitor, enrich, redact, filter, dropEmpty)
                         .to(tracesOut, spanCount));
         gw.pipeline(PipelineId.of(METRICS), p -> p.from(spanCount).to(metricsOut));
         return gw.build();
-    }
-
-    /// The batch stage's config: a short flush timeout so the single surviving batch coalesces and
-    /// flushes promptly during the run rather than only on shutdown, keeping the whole surviving batch
-    /// in one unit (no send-batch cap) so the span-count connector observes one count of three.
-    private static BatchProcessorConfig batchConfig() {
-        return new BatchProcessorConfig(
-                new BatchPolicy(8192, 0, 0, Duration.ofMillis(200), List.of()),
-                BatchProcessorConfig.DEFAULT_NUM_CONSUMERS,
-                BatchProcessorConfig.DEFAULT_MAX_PENDING_SUBMISSIONS,
-                BatchProcessorConfig.DEFAULT_MAX_PENDING_BYTES,
-                BatchProcessorConfig.DEFAULT_MAX_PARTITIONS);
     }
 
     private static OtlpReceiverConfig ephemeralReceiver() {

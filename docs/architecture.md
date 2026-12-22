@@ -16,7 +16,7 @@ Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where th
 | `otlp4j-opentelemetry` | Official Java SDK exporter adapters | Feed local inputs from instrumentation |
 | `otlp4j-codec` | Domain/protobuf conversion and wire-payload reuse | Internal implementation dependency |
 | `otlp4j-proto` | Generated protobuf messages and gRPC services | Internal implementation dependency |
-| `otlp4j-samples` | Runnable examples and integration canaries | Learn and exercise complete flows |
+| `otlp4j-samples` | Runnable examples and their tests | Learn and exercise complete flows |
 | `otlp4j-testing` | Fixtures and reusable wire/policy suites | Repository test support |
 | `otlp4j-conformance` | Bundled transport's black-box suite runners | Verify wire behavior |
 | `otlp4j-coverage` | Aggregate JaCoCo reporting | Inspect test coverage |
@@ -67,9 +67,17 @@ For wiring examples, use [Pipelines](pipelines.md) and [Gateways](gateways.md). 
 
 Received payloads can retain a parsed protobuf request. Metadata routing and forwarding reuse that request without constructing the domain batch, unless a [filter](components.md#filtering-and-routing) must drop some of a payload's resource groups. This is protobuf-object reuse, not a promise of zero-copy networking or identical complete request bytes.
 
-A transform that returns a different batch replaces the domain data and causes encoding of that replacement. A transform that returns the batch it received leaves the payload and its parsed request in place; the model's [item operations](model.md#select-and-replace-items) do so when they change nothing. Batching also requests the domain view to merge and split items. Domain conversion preserves modeled fields; it does not expose arbitrary unknown protobuf fields. Forwarding an unchanged protobuf-backed payload retains fields present in that parsed request.
+A transform that returns a different batch replaces the domain data and causes encoding of that replacement. A transform that returns the batch it received leaves the payload and its parsed request in place; the model's [item operations](model.md#select-and-replace-items) do so when they change nothing. Domain conversion preserves modeled fields; it does not expose arbitrary unknown protobuf fields. Forwarding an unchanged protobuf-backed payload retains fields present in that parsed request.
 
-Profiles follow the same rules, with one more step in each conversion: decoding resolves references into the request's shared dictionary, and encoding builds a new dictionary for the batch. See [Profiles](model.md#profiles).
+The OTLP exporter encodes a payload before queueing it and drops the parsed request. The exporter queue then works on encoded bytes:
+
+| Operation | Traces, metrics, and logs | Profiles |
+| --- | --- | --- |
+| Merge payloads into a request | Concatenate the encoded requests, which protobuf defines as merging them. Unknown fields are kept | Decode, merge, and encode with one dictionary |
+| Split a payload above the size limit | Decode, split, and encode each part | The same |
+| Redeliver a request | Send the same bytes | The same |
+
+Profiles follow the same rules outside the queue, with one more step in each conversion: decoding resolves references into the request's shared dictionary, and encoding builds a new dictionary for the batch. See [Profiles](model.md#profiles).
 
 ## JPMS encapsulation
 
@@ -83,6 +91,6 @@ Some implementation dependencies are automatic modules, including dependencies o
 
 New receiver, processor, exporter, and connector factories implement the core contracts. The gateway builder assembles them without requiring a transport-specific implementation. Configuration belongs to the component and uses `ComponentConfig`; delivery outcomes use core result types.
 
-An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with redelivery, as the OTLP exporter factory does; see [Delivery](delivery.md#exporter-queues-and-redelivery). The queue reports losses to a listener its owner supplies, which keeps core free of logging and metrics dependencies.
+An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching and redelivery, as the OTLP exporter factory does; see [Delivery](delivery.md#exporter-queues). The owner supplies a sizer that weighs payloads and an observer that receives losses, which keeps core free of protobuf, logging, and metrics dependencies.
 
 `GatewayMetrics` supplies optional counters and gauge registrations without choosing a monitoring backend. It defaults to a no-op implementation. See [Public API](public-api.md#self-observability) for installation and thread-safety requirements.

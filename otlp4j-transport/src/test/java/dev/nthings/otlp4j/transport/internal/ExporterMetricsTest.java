@@ -96,7 +96,7 @@ class ExporterMetricsTest {
         assertThat(registry.counterValue(RETRIES)).isEqualTo(3);
     }
 
-    private static final String QUEUE_SIZE = "otlp4j.exporter.queue.size";
+    private static final String QUEUE_BYTES = "otlp4j.exporter.queue.bytes";
 
     @DisplayName("each exporter reports its own series")
     @Test
@@ -111,30 +111,30 @@ class ExporterMetricsTest {
         assertThat(registry.counterValue(FAILURE, GatewayMetrics.attributes(other))).isEqualTo(1);
     }
 
-    @DisplayName("each queue reports refusals, losses and depth under its exporter and signal")
+    @DisplayName("each queue reports refusals, losses and size under its exporter and signal")
     @Test
     void eachQueueReportsUnderItsExporterAndSignal() {
         var registry = new RecordingGatewayMetrics();
         var traces = new QueueEvents(EXPORTER, TRACES, registry);
         var metrics = new QueueEvents(EXPORTER, METRICS, registry);
-        var tracesDepth = new AtomicLong(3);
+        var tracesBytes = new AtomicLong(3);
 
         traces.refused(4, (DeliveryResult.Rejected) DeliveryResult.shuttingDown("stopping", PROV));
         traces.lost(7, "given up");
         metrics.lost(2, "given up");
-        var tracesGauge = traces.depth(tracesDepth::get);
-        var metricsGauge = metrics.depth(() -> 5);
+        var tracesGauge = traces.size(tracesBytes::get);
+        var metricsGauge = metrics.size(() -> 5);
 
         var tracesSeries = GatewayMetrics.attributes(EXPORTER, TRACES);
         assertThat(registry.counterValue("otlp4j.exporter.queue.refused.items", tracesSeries)).isEqualTo(4);
         assertThat(registry.counterValue("otlp4j.exporter.queue.lost.items", tracesSeries)).isEqualTo(7);
         assertThat(registry.counterValue("otlp4j.exporter.queue.lost.items")).isEqualTo(9);
-        assertThat(registry.gaugeValue(QUEUE_SIZE, tracesSeries)).isEqualTo(3);
-        assertThat(registry.gaugeValue(QUEUE_SIZE)).isEqualTo(8);
+        assertThat(registry.gaugeValue(QUEUE_BYTES, tracesSeries)).isEqualTo(3);
+        assertThat(registry.gaugeValue(QUEUE_BYTES)).isEqualTo(8);
 
         tracesGauge.close();
-        assertThat(registry.gaugeValue(QUEUE_SIZE, tracesSeries)).isZero();
-        assertThat(registry.gaugeValue(QUEUE_SIZE)).isEqualTo(5);
+        assertThat(registry.gaugeValue(QUEUE_BYTES, tracesSeries)).isZero();
+        assertThat(registry.gaugeValue(QUEUE_BYTES)).isEqualTo(5);
         metricsGauge.close();
     }
 }

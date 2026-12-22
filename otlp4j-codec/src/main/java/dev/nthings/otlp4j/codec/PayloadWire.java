@@ -1,10 +1,8 @@
 package dev.nthings.otlp4j.codec;
 
+import com.google.protobuf.ByteString;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import java.io.IOException;
-import java.io.OutputStream;
 import java.util.Objects;
 
 /**
@@ -18,12 +16,6 @@ public final class PayloadWire {
 
     private PayloadWire() {}
 
-    /** Creates a memoized domain payload for an internal codec path. */
-    public static <T, REQ extends MessageLite, RESP extends MessageLite> Payload<T> domain(
-            SignalCodec<T, REQ, RESP> codec, T data) {
-        return new DomainRequestPayload<>(codec, data);
-    }
-
     /** Wraps a decoded request for lazy domain conversion and wire pass-through. */
     public static <T, REQ extends MessageLite, RESP extends MessageLite> Payload<T> proto(
             SignalCodec<T, REQ, RESP> codec, REQ request) {
@@ -31,64 +23,54 @@ public final class PayloadWire {
     }
 
     /**
-     * Gives an arbitrary core payload a memoized codec boundary for repeated wire operations.
-     * Already codec-backed payloads are returned unchanged: protobuf requests remain exact
-     * pass-through objects, including unknown fields, while domain-backed payloads retain their
-     * existing request cache.
+     * Returns {@code payload} held as its encoded export request alone, so that keeping it costs its
+     * {@linkplain #size(Payload) size} and sending it again costs no encoding. A payload received over
+     * OTLP keeps every field its sender wrote. A payload backed by a request encodes once, however many
+     * exporters ask.
      *
-     * @param payload the payload to memoize
+     * @param payload the payload to encode
      * @param <T> the domain batch type
-     * @return the original codec-backed payload or a memoized codec-backed wrapper
+     * @return the encoded payload
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    public static <T> Payload<T> memoize(Payload<T> payload) {
-        Objects.requireNonNull(payload, "payload");
-        if (payload instanceof ProtoRequestPayload<?, ?, ?>
-                || payload instanceof DomainRequestPayload<?, ?, ?>) {
-            return payload;
-        }
-        var codec = SignalCodec.forDescriptor(payload.signal());
-        return (Payload<T>) new DomainRequestPayload((SignalCodec) codec, payload.data());
+    @SuppressWarnings("unchecked")
+    public static <T> Payload<T> encoded(Payload<T> payload) {
+        return (Payload<T>) encode(payload);
+    }
+
+    /** Returns the encoded export request of {@code payload}, encoding it when it is not already. */
+    public static ByteString bytes(Payload<?> payload) {
+        return encode(payload).bytes();
     }
 
     /** Returns the exact encoded request size, without exposing its protobuf representation. */
     public static long size(Payload<?> payload) {
-        Objects.requireNonNull(payload, "payload");
-        return sizeUnchecked(payload);
+        return switch (Objects.requireNonNull(payload, "payload")) {
+            case ProtoRequestPayload<?, ?, ?> proto -> proto.request().getSerializedSize();
+            case DomainRequestPayload<?, ?, ?> domain -> domain.encoded().bytes().size();
+            case EncodedRequestPayload<?, ?, ?> encoded -> encoded.bytes().size();
+            default -> requestSize(payload);
+        };
     }
 
-    /** Returns the request selected by {@code codec}, preserving a pass-through request when present. */
-    public static <T, REQ extends MessageLite, RESP extends MessageLite> REQ request(
-            SignalCodec<T, REQ, RESP> codec, Payload<T> payload) {
-        Objects.requireNonNull(codec, "codec");
-        Objects.requireNonNull(payload, "payload");
-        if (!codec.descriptor().equals(payload.signal())) {
-            throw new IllegalArgumentException("payload signal does not match codec descriptor");
-        }
-        return requestUnchecked(codec, payload);
+    private static <T> long requestSize(Payload<T> payload) {
+        return SignalCodec.forDescriptor(payload.signal()).toProto(payload.data()).getSerializedSize();
     }
 
-    /** Writes the exact request selected by {@code codec} without an intermediate byte array. */
-    public static <T, REQ extends MessageLite, RESP extends MessageLite> void write(
-            SignalCodec<T, REQ, RESP> codec, Payload<T> payload, OutputStream output) throws IOException {
-        request(codec, payload).writeTo(Objects.requireNonNull(output, "output"));
+    private static EncodedRequestPayload<?, ?, ?> encode(Payload<?> payload) {
+        return switch (Objects.requireNonNull(payload, "payload")) {
+            case EncodedRequestPayload<?, ?, ?> encoded -> encoded;
+            case ProtoRequestPayload<?, ?, ?> proto -> proto.encoded();
+            case DomainRequestPayload<?, ?, ?> domain -> domain.encoded();
+            default -> encodeDomain(payload);
+        };
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static long sizeUnchecked(Payload<?> payload) {
-        var codec = SignalCodec.forDescriptor((SignalDescriptor) payload.signal());
-        return requestUnchecked((SignalCodec) codec, payload).getSerializedSize();
+    private static <T> EncodedRequestPayload<T, ?, ?> encodeDomain(Payload<T> payload) {
+        return encodeDomain(SignalCodec.forDescriptor(payload.signal()), payload.data());
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static <T, REQ extends MessageLite, RESP extends MessageLite> REQ requestUnchecked(
-            SignalCodec<T, REQ, RESP> codec, Payload<T> payload) {
-        if (payload instanceof ProtoRequestPayload<?, ?, ?> proto) {
-            return (REQ) proto.request();
-        }
-        if (payload instanceof DomainRequestPayload<?, ?, ?> domain) {
-            return (REQ) domain.request();
-        }
-        return codec.toProto(payload.data());
+    private static <T, REQ extends MessageLite, RESP extends MessageLite> EncodedRequestPayload<T, REQ, RESP>
+            encodeDomain(SignalCodec<T, REQ, RESP> codec, T data) {
+        return new EncodedRequestPayload<>(codec, codec.toProto(data));
     }
 }

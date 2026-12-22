@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.codec;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.protobuf.InvalidProtocolBufferException;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Span;
@@ -9,8 +10,6 @@ import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -41,29 +40,29 @@ class DomainRequestPayloadTest {
     }
 
     @Test
-    @DisplayName("wire sizing and writing use the qualified codec boundary")
-    void sizeAndWrite() throws IOException {
+    @DisplayName("the encoded request and its size come from the codec")
+    void sizeAndBytes() {
         var batch = Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER));
         Payload<TracesData> payload = tracePayload(batch);
         var request = SignalCodec.TRACES.toProto(batch);
 
         assertThat(PayloadWire.size(payload)).isEqualTo(request.getSerializedSize());
-
-        var out = new ByteArrayOutputStream();
-        PayloadWire.write(SignalCodec.TRACES, payload, out);
-        assertThat(out.toByteArray()).isEqualTo(request.toByteArray());
+        assertThat(PayloadWire.bytes(payload)).isEqualTo(request.toByteString());
     }
 
     @Test
     @DisplayName("replacement exports new telemetry and leaves the original payload intact")
-    void replacementExportsNewData() {
+    void replacementExportsNewData() throws InvalidProtocolBufferException {
         var batch = Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER));
         var payload = tracePayload(batch);
         var replacement = Fixtures.traceData(Fixtures.span("b", Span.Kind.CLIENT));
         var replaced = payload.withData(replacement);
-        assertThat(PayloadWire.request(SignalCodec.TRACES, replaced)
-                .getResourceSpans(0).getScopeSpans(0).getSpans(0).getName()).isEqualTo("b");
-        assertThat(PayloadWire.request(SignalCodec.TRACES, payload)
-                .getResourceSpans(0).getScopeSpans(0).getSpans(0).getName()).isEqualTo("a");
+        assertThat(sentSpanName(replaced)).isEqualTo("b");
+        assertThat(sentSpanName(payload)).isEqualTo("a");
+    }
+
+    private static String sentSpanName(Payload<TracesData> payload) throws InvalidProtocolBufferException {
+        return SignalCodec.TRACES.parseRequest(PayloadWire.bytes(payload).toByteArray())
+                .getResourceSpans(0).getScopeSpans(0).getSpans(0).getName();
     }
 }

@@ -1,8 +1,11 @@
 package dev.nthings.otlp4j.core.delivery;
 
-import static dev.nthings.otlp4j.core.delivery.DeliverySupport.CTX;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.FIVE_SECONDS;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.PROV;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.SPANS;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.queue;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -31,7 +34,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /// Redelivery: which outcomes are retried, how long the queue waits, when it gives up, and what
-/// shutdown does to an entry that is waiting. Backoffs are milliseconds so the tests stay fast; jitter
+/// shutdown does to a request that is waiting. Backoffs are milliseconds so the tests stay fast; jitter
 /// is zero wherever a test reads the timing.
 class DeliveryQueueRedeliveryTest {
 
@@ -48,7 +51,7 @@ class DeliveryQueueRedeliveryTest {
     private DeliveryQueue<TracesData> started(
             int consumers, RedeliveryPolicy redelivery, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
-                new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL), redelivery, next, PROV,
+                new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL, null), redelivery, SPANS, next, PROV,
                 (items, reason) -> {
                     lostItems.addAndGet(items);
                     reasons.add(reason);
@@ -73,8 +76,8 @@ class DeliveryQueueRedeliveryTest {
                 : DeliveryResult.accepted(PROV));
         var q = started(1, redelivery(5, 5, 5_000), next);
 
-        assertThat(q.offer(CTX, traces(3)).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
-        var report = q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        assertThat(q.offer(ANYONE, traces(3))).isInstanceOf(DeliveryResult.Accepted.class);
+        var report = flushed(q);
 
         assertThat(next.received()).hasSize(4);
         assertThat(next.received()).allSatisfy(p -> assertThat(p).isSameAs(next.received().getFirst()));
@@ -88,8 +91,8 @@ class DeliveryQueueRedeliveryTest {
         next.always(DeliveryResult.permanent("bad request", PROV));
         var q = started(1, redelivery(5, 5, 5_000), next);
 
-        q.offer(CTX, traces(2));
-        var report = q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        q.offer(ANYONE, traces(2));
+        var report = flushed(q);
 
         assertThat(next.received()).hasSize(1);
         assertThat(report.rejectedItems()).isEqualTo(2);
@@ -103,8 +106,8 @@ class DeliveryQueueRedeliveryTest {
         next.always(DeliveryResult.partial(1, "one bad span", PROV));
         var q = started(1, redelivery(5, 5, 5_000), next);
 
-        q.offer(CTX, traces(3));
-        var report = q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        q.offer(ANYONE, traces(3));
+        var report = flushed(q);
 
         assertThat(next.received()).hasSize(1);
         assertThat(report.rejectedItems()).isEqualTo(1);
@@ -112,13 +115,13 @@ class DeliveryQueueRedeliveryTest {
     }
 
     @Test
-    void anEntryThatOutlastsTheBudgetIsLostOnceInTheReportAndTheListener() {
+    void aRequestThatOutlastsTheBudgetIsLostOnceInTheReportAndTheListener() {
         var next = new DeliverySupport.Recording();
         next.always(DeliveryResult.retryable("still down", PROV));
         var q = started(1, redelivery(10, 10, 120), next);
 
-        q.offer(CTX, traces(4));
-        var report = q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        q.offer(ANYONE, traces(4));
+        var report = flushed(q);
 
         assertThat(next.received().size()).isBetween(3, 14);
         assertThat(report.rejectedItems()).isEqualTo(4);
@@ -135,8 +138,8 @@ class DeliveryQueueRedeliveryTest {
                 : DeliveryResult.accepted(PROV));
         var q = started(1, redelivery(1, 1, 5_000), next);
 
-        q.offer(CTX, traces(1));
-        q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        q.offer(ANYONE, traces(1));
+        flushed(q);
 
         var times = next.attemptTimes();
         assertThat(times).hasSize(2);
@@ -149,9 +152,9 @@ class DeliveryQueueRedeliveryTest {
         next.always(DeliveryResult.throttled(Duration.ofHours(1), "come back tomorrow", PROV));
         var q = started(1, redelivery(1, 1, 300), next);
 
-        q.offer(CTX, traces(2));
+        q.offer(ANYONE, traces(2));
         var begun = System.nanoTime();
-        var report = q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        var report = flushed(q);
 
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(2));
         assertThat(next.received()).hasSize(1);
@@ -167,8 +170,8 @@ class DeliveryQueueRedeliveryTest {
                 new BackoffPolicy(Duration.ofMillis(40), 2.0, 0.0, Duration.ofMillis(80)), Duration.ofMillis(400));
         var q = started(1, policy, next);
 
-        q.offer(CTX, traces(1));
-        q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        q.offer(ANYONE, traces(1));
+        flushed(q);
 
         // Waits of 40, 80, 80, ...: the third wait is capped rather than 160.
         var times = next.attemptTimes();
@@ -185,8 +188,8 @@ class DeliveryQueueRedeliveryTest {
                 new BackoffPolicy(Duration.ofMillis(20), 1.0, 1.0, Duration.ofMillis(20)), Duration.ofMillis(400));
         var q = started(1, policy, next);
 
-        q.offer(CTX, traces(1));
-        q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        q.offer(ANYONE, traces(1));
+        flushed(q);
 
         var times = next.attemptTimes();
         assertThat(times.size()).isGreaterThan(3);
@@ -196,7 +199,7 @@ class DeliveryQueueRedeliveryTest {
     }
 
     @Test
-    void aRetryingEntryKeepsItsWorkerSoConcurrencyStaysBoundedByTheConsumerCount() {
+    void aRetryingRequestKeepsItsWorkerSoConcurrencyStaysBoundedByTheConsumerCount() {
         var order = new CopyOnWriteArrayList<Long>();
         var failuresLeft = new AtomicInteger(2);
         SignalConsumer<TracesData> next = (context, payload) -> {
@@ -207,16 +210,16 @@ class DeliveryQueueRedeliveryTest {
         };
         var q = started(1, redelivery(20, 20, 5_000), next);
 
-        q.offer(CTX, traces(1));
-        q.offer(CTX, traces(2));
-        q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        q.offer(ANYONE, traces(1));
+        q.offer(ANYONE, traces(2));
+        flushed(q);
 
-        // With one consumer the second entry waits behind the first entry's whole redelivery.
+        // With one consumer the second request waits behind the first request's whole redelivery.
         assertThat(order).containsExactly(1L, 1L, 1L, 2L);
     }
 
     @Test
-    void aFlushWaitsForARetryingEntryUpToItsDeadline() {
+    void aFlushWaitsForARetryingRequestUpToItsDeadline() {
         var healthy = new java.util.concurrent.atomic.AtomicBoolean();
         var attempts = new AtomicInteger();
         SignalConsumer<TracesData> next = (context, payload) -> {
@@ -226,19 +229,19 @@ class DeliveryQueueRedeliveryTest {
         };
         var q = started(1, redelivery(10, 10, 60_000), next);
 
-        q.offer(CTX, traces(1));
+        q.offer(ANYONE, traces(1));
         assertThatThrownBy(() -> q.flush(Duration.ofMillis(150)).toCompletableFuture().join())
                 .hasRootCauseInstanceOf(TimeoutException.class);
         assertThat(attempts.get()).isGreaterThan(2);
 
         healthy.set(true);
-        var report = q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        var report = flushed(q);
         assertThat(report.isSuccess()).isTrue();
         assertThat(lostItems).hasValue(0);
     }
 
     @Test
-    void shutdownGivesTheWaitingEntryAndEachQueuedEntryOneAttemptEach() {
+    void shutdownGivesTheWaitingRequestAndEachQueuedRequestOneAttemptEach() {
         var attemptsByItems = new java.util.concurrent.ConcurrentHashMap<Long, AtomicInteger>();
         SignalConsumer<TracesData> next = (context, payload) -> {
             attemptsByItems.computeIfAbsent(payload.itemCount(), k -> new AtomicInteger()).incrementAndGet();
@@ -247,10 +250,10 @@ class DeliveryQueueRedeliveryTest {
         // A wait far longer than the test: only shutdown can end it.
         var q = started(1, redelivery(60_000, 60_000, 600_000), next);
 
-        q.offer(CTX, traces(1));
+        q.offer(ANYONE, traces(1));
         await().atMost(2, TimeUnit.SECONDS).until(() -> attemptsByItems.containsKey(1L));
-        q.offer(CTX, traces(2));
-        q.offer(CTX, traces(3));
+        q.offer(ANYONE, traces(2));
+        q.offer(ANYONE, traces(3));
         var begun = System.nanoTime();
         var report = q.drainAndStop(FIVE_SECONDS).toCompletableFuture().join();
 
@@ -274,16 +277,16 @@ class DeliveryQueueRedeliveryTest {
         };
         var q = started(1, redelivery(10, 10, 600_000), next);
 
-        q.offer(CTX, traces(1));
+        q.offer(ANYONE, traces(1));
         assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
-        q.offer(CTX, traces(2));
-        q.offer(CTX, traces(4));
+        q.offer(ANYONE, traces(2));
+        q.offer(ANYONE, traces(4));
         var begun = System.nanoTime();
         try {
             assertThatThrownBy(() -> q.drainAndStop(Duration.ofMillis(200)).toCompletableFuture().join())
                     .hasRootCauseInstanceOf(TimeoutException.class);
             assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(3));
-            // The two entries no worker will ever take are lost, and said to be.
+            // The two requests no worker will ever take are lost, and said to be.
             assertThat(lostItems).hasValue(6);
             assertThat(reasons).singleElement().asString().contains("abandoned at shutdown");
         } finally {
@@ -292,7 +295,7 @@ class DeliveryQueueRedeliveryTest {
     }
 
     @Test
-    void aFatalWorkerErrorWakesAnEntryWaitingOutItsBackoff() {
+    void aFatalWorkerErrorWakesARequestWaitingOutItsBackoff() {
         var attemptsAtOne = new AtomicInteger();
         SignalConsumer<TracesData> next = (context, payload) -> {
             if (payload.itemCount() == 2) {
@@ -303,11 +306,11 @@ class DeliveryQueueRedeliveryTest {
         };
         var q = started(2, redelivery(60_000, 60_000, 600_000), next);
 
-        q.offer(CTX, traces(1));
+        q.offer(ANYONE, traces(1));
         await().atMost(2, TimeUnit.SECONDS).until(() -> attemptsAtOne.get() == 1);
-        q.offer(CTX, traces(2));
+        q.offer(ANYONE, traces(2));
         var begun = System.nanoTime();
-        var report = q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        var report = flushed(q);
 
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(3));
         assertThat(attemptsAtOne).hasValue(2);
@@ -315,33 +318,31 @@ class DeliveryQueueRedeliveryTest {
     }
 
     @Test
-    void withoutARedeliveryPolicyAnEntryGetsOneAttempt() {
+    void withoutARedeliveryPolicyARequestGetsOneAttempt() {
         var next = new DeliverySupport.Recording();
         next.always(DeliveryResult.retryable("down", PROV));
-        var q = new DeliveryQueue<>(
-                new DeliveryQueuePolicy(4, 1, OverflowPolicy.FAIL), next, PROV, (items, reason) -> {});
+        var q = queue(new DeliveryQueuePolicy(4, 1, OverflowPolicy.FAIL, null), next, QueueObserver.NONE);
         q.start();
         started.add(q);
 
-        q.offer(CTX, traces(1));
-        var report = q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        q.offer(ANYONE, traces(1));
+        var report = flushed(q);
 
         assertThat(next.received()).hasSize(1);
         assertThat(report.rejectedItems()).isEqualTo(1);
     }
 
     @Test
-    void sizeCountsEntriesWaitingBeingDeliveredAndBeingRedelivered() {
+    void theHeldBytesCoverPayloadsWaitingBeingDeliveredAndBeingRedelivered() {
         var next = new DeliverySupport.Recording();
         next.always(DeliveryResult.retryable("down", PROV));
         var q = started(1, redelivery(60_000, 60_000, 600_000), next);
-        assertThat(q.size()).isZero();
 
-        q.offer(CTX, traces(1));
-        q.offer(CTX, traces(1));
+        q.offer(ANYONE, traces(1));
+        q.offer(ANYONE, traces(2));
         await().atMost(2, TimeUnit.SECONDS).until(() -> next.received().size() == 1);
 
-        assertThat(q.size()).isEqualTo(2);
+        assertThat(q.heldBytes()).isEqualTo(3);
     }
 
     @Test
@@ -361,9 +362,9 @@ class DeliveryQueueRedeliveryTest {
         var q = started(2, redelivery(10, 20, 5_000), next);
 
         for (var i = 0; i < 5; i++) {
-            q.offer(CTX, traces(1));
+            q.offer(ANYONE, traces(1));
         }
-        var report = q.flush(FIVE_SECONDS).toCompletableFuture().join();
+        var report = flushed(q);
 
         assertThat(report.isSuccess()).isTrue();
         assertThat(accepted).hasValue(5);

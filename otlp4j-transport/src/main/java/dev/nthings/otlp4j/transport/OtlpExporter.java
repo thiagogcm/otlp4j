@@ -8,6 +8,8 @@ import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.ShutdownContext;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.delivery.QueuedExporter;
+import dev.nthings.otlp4j.core.policy.BatchPolicy;
+import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -15,8 +17,8 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.internal.ArmeriaOtlpClient;
+import dev.nthings.otlp4j.transport.internal.EncodingExporter;
 import dev.nthings.otlp4j.transport.internal.ExporterMetrics;
-import dev.nthings.otlp4j.transport.internal.MemoizingExporter;
 import dev.nthings.otlp4j.transport.internal.QueueEvents;
 import java.time.Clock;
 import java.time.Duration;
@@ -106,11 +108,9 @@ public final class OtlpExporter implements AutoCloseable {
             return CompletableFuture.failedFuture(new CancellationException("export context deadline elapsed"));
         }
         var provenance = new Provenance(id, ComponentKind.EXPORTER, payload.signal());
-        Payload<T> effectivePayload;
-        long serializedBytes;
+        Payload<T> encoded;
         try {
-            effectivePayload = PayloadWire.memoize(payload);
-            serializedBytes = serializedSize(effectivePayload);
+            encoded = PayloadWire.encoded(payload);
         } catch (RuntimeException e) {
             // The payload cannot be marshalled; re-sending the same payload cannot change that.
             return CompletableFuture.completedFuture(
@@ -128,9 +128,10 @@ public final class OtlpExporter implements AutoCloseable {
         // The client's timer bounds the export by the budget and settles it as a retryable timeout, so a
         // deadline the context reports as cancellation is left to that timer: only an explicit
         // cancellation cancels the stage.
-        var delivery = client.export(effectivePayload, provenance, budget).toCompletableFuture();
+        var delivery = client.export(encoded, provenance, budget).toCompletableFuture();
         delivery.whenComplete((result, failure) ->
-                metrics.recordSend(effectivePayload, serializedBytes, System.nanoTime() - startedAt, result, failure));
+                metrics.recordSend(
+                        encoded, PayloadWire.size(encoded), System.nanoTime() - startedAt, result, failure));
         context.onCancel(() -> {
             if (!context.deadline().isExpired(Clock.systemUTC())) {
                 delivery.cancel(true);
@@ -166,25 +167,35 @@ public final class OtlpExporter implements AutoCloseable {
 
     /**
      * Creates a graph exporter facet for one signal behind its own queue, so a payload is acknowledged
-     * once queued and redelivered under the configured policy until the destination takes it. The
-     * queue drives the facet, and all of an exporter's facets still share one wire client. The payload
-     * is memoized before it is queued so that a redelivery reuses the encoded request.
+     * once queued, merged with others waiting there, and redelivered under the configured policy until
+     * the destination takes it. The queue drives the facet, and all of an exporter's facets still share
+     * one wire client.
      */
     <T> Exporter<T> queuedFacet(SignalDescriptor<T> signal) {
-        var queue = Objects.requireNonNull(config.queue(), "config.queue");
+        var queue = withinRequestLimit(
+                Objects.requireNonNull(config.queue(), "config.queue"), config.maxRequestBytes());
         var provenance = new Provenance(id, ComponentKind.EXPORTER, signal);
+        var events = new QueueEvents(id, signal, telemetry);
         var queued = new QueuedExporter<>(
-                facet(signal), queue, config.redelivery(), provenance, new QueueEvents(id, signal, telemetry));
-        return new MemoizingExporter<>(queued, id, signal);
+                facet(signal), queue, config.redelivery(), OtlpPayloadSizer.exact(), provenance, events);
+        return new EncodingExporter<>(
+                queued, id, signal, config.maxRequestBytes(), queue.batch() != null, events);
+    }
+
+    /** Lowers the queue's batch sizes to the largest request the wire client sends. */
+    private static DeliveryQueuePolicy withinRequestLimit(DeliveryQueuePolicy queue, long maxRequestBytes) {
+        var batch = queue.batch();
+        if (batch == null || batch.maxBytes() <= maxRequestBytes) {
+            return queue;
+        }
+        return new DeliveryQueuePolicy(queue.capacityBytes(), queue.numConsumers(), queue.overflow(),
+                new BatchPolicy(Math.min(batch.minBytes(), maxRequestBytes), maxRequestBytes,
+                        batch.flushTimeout(), batch.metadataKeys()));
     }
 
     private CompletionStage<Void> releaseFacet(Duration timeout) {
         var remaining = facetReferences.updateAndGet(count -> count > 0 ? count - 1 : 0);
         return remaining == 0 ? shutdown(timeout) : CompletableFuture.completedFuture(null);
-    }
-
-    private static long serializedSize(Payload<?> payload) {
-        return PayloadWire.size(payload);
     }
 
     /**

@@ -1,12 +1,13 @@
 package dev.nthings.otlp4j.transport.internal;
 
-import com.google.protobuf.MessageLite;
+import com.google.protobuf.ByteString;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.zip.GZIPOutputStream;
 
-/// Turns an OTLP export request into the exact bytes one wire request carries, on the calling thread.
+/// Turns an encoded OTLP export request into the exact bytes one wire request carries, on the calling
+/// thread.
 ///
 /// Armeria serializes and compresses a gRPC message on the connection's event loop, and every export to
 /// an endpoint shares one connection, so leaving that work to it would run all of an endpoint's gzip on
@@ -26,13 +27,13 @@ final class RequestEncoder {
         this.gzip = gzip;
     }
 
-    /// Serializes `request`, compressing it when this encoder does.
+    /// Applies the content encoding to `request`.
     ///
-    /// @param request the request to encode
+    /// @param request the encoded export request
     /// @return the bytes to send
     /// @throws IllegalArgumentException if the request exceeds the cap before or after compression
-    byte[] encode(MessageLite request) {
-        requireWithinCap(request.getSerializedSize());
+    byte[] encode(ByteString request) {
+        requireWithinCap(request.size());
         if (!gzip) {
             return request.toByteArray();
         }
