@@ -19,9 +19,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,6 +35,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class OwnedExporterLifecycleTest {
     private static final Duration BUDGET = Duration.ofSeconds(5);
     private static final TracesData EMPTY = new TracesData(List.of());
+    private static final Executor THREADS = Thread::startVirtualThread;
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
@@ -160,6 +164,55 @@ class OwnedExporterLifecycleTest {
             } finally {
                 response.complete(DeliveryResult.accepted(Consumers.PROV));
             }
+        }
+    }
+
+    /// A slow credential refresh, like the encoding of a large batch, belongs to one export. Each refresh
+    /// here returns only once the other export has reached its own.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void concurrentExportsPrepareTheirRequestsInParallel(boolean grpc) throws Exception {
+        var refreshing = new CyclicBarrier(2);
+        var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (context, payload) ->
+                CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV))).build().start());
+        try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
+                .headers(() -> {
+                    try {
+                        refreshing.await(3, TimeUnit.SECONDS);
+                    } catch (Exception alone) {
+                        throw new IllegalStateException("no other export prepared its request", alone);
+                    }
+                    return Map.of();
+                }).build()).build().start()) {
+            var first = CompletableFuture.supplyAsync(() -> exporter.export(TRACES, EMPTY), THREADS)
+                    .thenCompose(Function.identity());
+            var second = CompletableFuture.supplyAsync(() -> exporter.export(TRACES, EMPTY), THREADS)
+                    .thenCompose(Function.identity());
+            assertThat(first.get(10, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Accepted.class);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Accepted.class);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shutdownDrainsAnExportStillPreparingItsRequest(boolean grpc) throws Exception {
+        var preparing = new CompletableFuture<Void>();
+        var credential = new CompletableFuture<Map<String, String>>().orTimeout(5, TimeUnit.SECONDS);
+        var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (context, payload) ->
+                CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV))).build().start());
+        try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
+                .headers(() -> {
+                    preparing.complete(null);
+                    return credential.join();
+                }).build()).build().start()) {
+            var delivery = CompletableFuture.supplyAsync(() -> exporter.export(TRACES, EMPTY), THREADS)
+                    .thenCompose(Function.identity());
+            preparing.get(3, TimeUnit.SECONDS);
+            var shutdown = exporter.shutdown(BUDGET).toCompletableFuture();
+            assertThat(shutdown).isNotDone();
+            credential.complete(Map.of());
+            assertThat(delivery.get(3, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Accepted.class);
+            shutdown.get(5, TimeUnit.SECONDS);
         }
     }
 
