@@ -10,6 +10,7 @@
 /// a public surface.
 module dev.nthings.otlp4j.components {
     requires transitive dev.nthings.otlp4j.core;
+    requires java.management;
     requires org.slf4j;
     requires static transitive org.jspecify;
 
