@@ -18,7 +18,7 @@ Use otlp4j when telemetry processing benefits from sharing the JVM's code, confi
 - Build test receivers and capturing exporters without deploying a collector.
 - Adapt OpenTelemetry Java SDK exporter callbacks to local processing.
 
-Embedding also shares heap, CPU, and failure boundaries with the host application. If standard SDK export already meets the need, another local processing runtime may add little value. If telemetry infrastructure needs independent scaling, upgrades, or durable buffering, evaluate a separate collector. The [comparison guide](comparison.md) explains these choices.
+Embedding also shares heap, CPU, and failure boundaries with the host application. If standard SDK export already meets the need, another local processing runtime may add little value. If telemetry infrastructure needs independent scaling or upgrades, evaluate a separate collector. The [comparison guide](comparison.md) explains these choices.
 
 ## Composition choices
 
@@ -45,7 +45,7 @@ The repository includes unit, property, integration, wire-conformance, and lifec
 | Wire delivery | OTLP/gRPC and OTLP/HTTP binary protobuf | OTLP/JSON and other ingestion protocols are not implemented |
 | Processing | Java transforms, built-in processors, and connector contracts | A single item, such as a whole profile, is not divided to fit a request limit; see [Batching](delivery.md#batching) |
 | Configuration | Java builders and immutable configuration records | No bundled YAML loader or configuration-reload service |
-| Buffering | Exporter queues bounded in bytes, with batching and redelivery | No persistent queue or replay after process termination |
+| Buffering | Exporter queues bounded in bytes, with batching and redelivery, in memory or on [local disk](delivery.md#persistence) | No replicated or remote queue storage |
 | Security | TLS, client certificates, and outgoing headers | No bundled application authentication or authorization subsystem; see [Transport](transport.md#tls-and-client-authentication) |
 | Operational visibility | Optional `GatewayMetrics` SPI | No built-in storage, query engine, or telemetry UI |
 | Extensibility | Receiver, processor, exporter, and connector factories | No extension host or plugin-discovery service |

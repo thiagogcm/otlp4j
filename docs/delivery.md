@@ -1,6 +1,6 @@
 # Delivery and lifecycle
 
-Treat submission, buffered ownership, downstream delivery, and shutdown as separate events. The result of a call describes the boundary that completed it, not a durable-storage guarantee.
+Treat submission, buffered ownership, downstream delivery, and shutdown as separate events. The result of a call describes the boundary that completed it. It is a durable-storage guarantee only where a [persistent queue](#persistence) is that boundary.
 
 ## Submission results
 
@@ -78,7 +78,8 @@ Every OTLP exporter in a graph has one queue per signal, following the OTLP spec
 
 | Policy | Default |
 | --- | --- |
-| `DeliveryQueuePolicy` | 64 MiB capacity, 10 consumers, `FAIL` when full, batching on |
+| `DeliveryQueuePolicy` | 64 MiB capacity, 10 consumers, `FAIL` when full, batching on, in memory |
+| `PersistencePolicy` | None. When set, `fsync` is off unless you turn it on |
 | `BatchPolicy` | Ready at 1 MiB or after 200 milliseconds, at most 4 MiB, no partitioning |
 | `RedeliveryPolicy` | 5 seconds initial delay, `1.5` multiplier, `0.5` jitter, 30 seconds cap, 5 minutes in total |
 
@@ -86,7 +87,7 @@ Set them on the [exporter config](transport.md#queue-and-redelivery), where `noQ
 
 ### Capacity
 
-The capacity is in bytes of encoded OTLP requests. The OTLP exporter encodes each payload before it enters the queue and keeps only those bytes, so the capacity is close to the memory the queue holds. It covers a payload from its acknowledgement until its delivery is settled, which includes requests being exported and requests waiting for redelivery.
+The capacity is in bytes of encoded OTLP requests. The OTLP exporter encodes each payload before it enters the queue and keeps only those bytes, so the capacity is close to the memory the queue holds, or to the disk space of a [persistent queue](#persistence). It covers a payload from its acknowledgement until its delivery is settled, which includes requests being exported and requests waiting for redelivery.
 
 Size it for the outage it must absorb: the encoded bytes per second you export, multiplied by the seconds to cover. A payload larger than the whole capacity is refused permanently.
 
@@ -131,7 +132,7 @@ With the defaults, a gateway with little traffic exports a payload up to 200 mil
 | `Rejected` with `PERMANENT` | Lost at once |
 | `Rejected` with `RETRYABLE` | Wait for the larger of the jittered backoff and the retry-after hint, then try again |
 
-The queue gives up a request as soon as the next wait would pass the budget, so a hint longer than the remaining budget gives up immediately. A redelivering request occupies its worker, which keeps concurrency within the consumer count. A flush waits for a redelivering request, up to the flush deadline.
+The queue gives up a request as soon as the next wait would pass the budget, so a hint longer than the remaining budget gives up immediately. A budget of `ChronoUnit.FOREVER.getDuration()` never gives up: the queue then holds its data until the destination returns, and the overflow policy decides what happens to the telemetry that no longer fits. A redelivering request occupies its worker, which keeps concurrency within the consumer count. A flush waits for a redelivering request, up to the flush deadline.
 
 ### Overflow
 
@@ -149,13 +150,56 @@ A queue that has stopped accepting returns a retryable shutdown refusal and reco
 
 Telemetry given up, evicted, discarded, or abandoned is lost after it was acknowledged. A failed request does not affect the requests behind it. The exporter logs the loss at WARN with the component id, item count, and reason, adds the items to `otlp4j.exporter.queue.lost.items`, and includes them in the flush report. For a failed request it does so before the flush returns.
 
-### Memory and durability
+### Persistence
 
-The queues are in memory. Process termination loses retained work; acceptance is not durable.
+By default the queues are in memory, and process termination loses what they hold. A `PersistencePolicy` in the `DeliveryQueuePolicy` keeps them on disk instead. See [Transport](transport.md#keep-the-queue-on-disk) for the configuration.
 
-The sum of the queue capacities bounds the telemetry held for delivery. Add the working memory of the requests being received, encoded, merged, and compressed, and keep the total well below the maximum heap. A receiver's admission limits cover a payload only until it is acknowledged. A [memory limiter](components.md#memory-limiting) protects the heap when other work in the process competes for it.
+```mermaid
+sequenceDiagram
+    participant Sender
+    participant Queue as Exporter queue
+    participant Disk
+    participant Destination
+    Sender->>Queue: consume(payload)
+    Queue->>Disk: Write payload and its headers
+    Queue-->>Sender: Accepted
+    Queue->>Disk: Read a batch
+    Queue->>Destination: Export merged request
+    Destination-->>Queue: Accepted
+    Queue->>Disk: Mark payloads finished
+    Note over Queue,Disk: A restart delivers whatever is not marked
+```
+
+The disk replaces the memory queue; it is not an overflow area behind it. Batching, partitions, redelivery, and overflow work the same way, and the capacity can exceed the heap. The heap holds about 100 bytes for each waiting submission, plus the requests being exported: at most about twice `maxBytes` for each consumer.
+
+| Event | What happens to acknowledged telemetry |
+| --- | --- |
+| The process crashes or is killed | The next start delivers it |
+| The machine crashes or loses power | With `fsync`, the next start delivers it. Without, the most recent writes can be lost |
+| Shutdown | It stays on disk for the next start. Call `flush` first to deliver it before stopping |
+| The redelivery budget runs out, or the destination rejects it permanently | Lost, as with a queue in memory |
+| The disk is full or fails to write | It is safe. New submissions are refused retryably, so their senders keep them |
+| A stored payload is damaged | That payload is lost and reported; the others are delivered |
+
+**Redelivery budget.** The default budget of five minutes also applies to a queue on disk. To carry telemetry through a longer outage, raise the `RedeliveryPolicy` budget along with the capacity.
+
+**Duplicates.** Delivery is at least once. A request that the destination accepted just before a crash, or whose answer had not arrived when the shutdown budget ended, is delivered again.
+
+**Restart.** Recovered telemetry is queued in the order it arrived, ahead of new submissions. It counts against the capacity and has a new redelivery budget. It is found again only under the same directory, exporter id, and signal. A `Pipeline` numbers its exporters in the order you add them (`otlp/0`, `otlp/1`), so changing that order gives each queue another exporter's telemetry. Use a [gateway](gateways.md) to name exporters.
+
+**One owner.** One running exporter can use a queue's directory. A second one, in the same process or another, fails to start. Give each replica of an application its own directory.
+
+**Disk space.** Payloads are stored in files of a sixteenth of the capacity, between 1 MiB and 64 MiB. A file is deleted once everything in it is finished, so the files can take up somewhat more than the capacity.
+
+**Privacy.** The files hold telemetry unencrypted, with the client headers the queue keeps: the partition headers and those the exporter [forwards](transport.md#forward-client-headers). If you forward `authorization`, it is written to disk. On POSIX systems the queue creates its directories accessible to their owner only. The authenticated principal is not stored, so a custom exporter does not see it after a restart.
+
+### Memory
+
+The sum of the capacities of the queues in memory bounds the telemetry held for delivery. Add the working memory of the requests being received, encoded, merged, and compressed, and keep the total well below the maximum heap. A receiver's admission limits cover a payload only until it is acknowledged. A [memory limiter](components.md#memory-limiting) protects the heap when other work in the process competes for it.
 
 ### Shutdown
+
+This describes a queue in memory; a [persistent queue](#persistence) waits only for the exports already running and leaves the rest on disk.
 
 Shutdown ends redelivery: a running wait ends and its request gets one last attempt, and each queued request gets one attempt. The exporter then shuts down its wire client with the remaining budget, even when the drain ran out of time. A request that does not make it is a loss, and shutdown completes exceptionally to report it. A destination that never answers cannot hold shutdown past its deadline.
 

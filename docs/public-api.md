@@ -26,15 +26,15 @@ All packages below have the prefix `dev.nthings.otlp4j.core`.
 
 | Package | Main types | Responsibility |
 | --- | --- | --- |
-| `.signal` | `SignalDescriptor<T>`, `SignalPair<I, O>`, `Payload<T>`, `RoutingMetadata`, `PayloadSizer` | Signal identity, batch views, and payload weight |
+| `.signal` | `SignalDescriptor<T>`, `SignalPair<I, O>`, `Payload<T>`, `RoutingMetadata`, `PayloadSizer`, `PayloadCodec<T>` | Signal identity, batch views, and payload weight and storage |
 | `.consumer` | `SignalConsumer<T>`, `SignalConsumers`, `TelemetryInput<T>` | Delivery callbacks and application input |
 | `.consumer` | `ConsumeContext`, `RequestContext`, `ClientMetadata`, `Deadline` | Request metadata, time budget, cancellation |
 | `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector<I>` | Lifecycle and processing components |
 | `.component` | Component factories, `ComponentConfig`, `ComponentId`, `ComponentKind` | Construction, configuration, identity |
 | `.component` | `ComponentContext`, `CreateContext`, `FlushContext`, `ShutdownContext`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |
 | `.result` | `DeliveryResult`, `Disposition`, `DeliveryReason`, `Provenance`, `FlushReport`, `LossLedger` | Delivery and drain outcomes |
-| `.policy` | `BatchPolicy`, `DeliveryQueuePolicy`, `OverflowPolicy`, `RetryPolicy`, `RedeliveryPolicy`, `BackoffPolicy`, `TimeoutPolicy` | Immutable policy values |
-| `.delivery` | `QueuedExporter<T>`, `QueueObserver` | Decorator that gives an exporter a byte-bounded queue with batching and optional redelivery, and the observer of its losses, refusals, and size |
+| `.policy` | `BatchPolicy`, `DeliveryQueuePolicy`, `PersistencePolicy`, `OverflowPolicy`, `RetryPolicy`, `RedeliveryPolicy`, `BackoffPolicy`, `TimeoutPolicy` | Immutable policy values |
+| `.delivery` | `QueuedExporter<T>`, `QueueObserver` | Decorator that gives an exporter a byte-bounded queue with batching, optional redelivery, and optional persistence, and the observer of its losses, refusals, restarts, and size |
 | `.pipeline` | `PipelineId` | Signal and optional pipeline name |
 | `.telemetry` | `GatewayMetrics` | Counters and gauges for component health |
 
@@ -80,7 +80,7 @@ The bundled components report these instruments:
 | `otlp4j.exporter.export.success`, `.failure` | Counter | component | Batches the endpoint acknowledged, and batches rejected or failed in transit |
 | `otlp4j.exporter.export.items`, `.bytes`, `.duration.nanos`, `.retries` | Counter | component | Items, request bytes, send latency, and retry attempts |
 | `otlp4j.exporter.queue.bytes` | Gauge | component, signal | Encoded bytes acknowledged and not yet delivered or given up |
-| `otlp4j.exporter.queue.refused.items` | Counter | component, signal | Items refused to the sender because the queue was full or stopping, or could never hold them |
+| `otlp4j.exporter.queue.refused.items` | Counter | component, signal | Items refused to the sender because the queue was full, stopping, or failing to write to disk, or could never hold them |
 | `otlp4j.exporter.queue.lost.items` | Counter | component, signal | Items acknowledged and then lost |
 | `otlp4j.receiver.admission.in_flight.requests`, `.bytes` | Gauge | component | Requests and bytes in flight |
 | `otlp4j.receiver.admission.rejected` | Counter | component | Requests refused at admission |

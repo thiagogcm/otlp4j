@@ -13,6 +13,8 @@ import dev.nthings.otlp4j.core.result.LossLedger;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -21,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadLocalRandom;
@@ -38,7 +41,7 @@ import org.jspecify.annotations.Nullable;
 /// ## Admission
 ///
 /// The capacity is in bytes and covers everything acknowledged and unfinished, so it bounds the
-/// telemetry held in memory during an outage. A payload that does not fit is handled by the overflow
+/// telemetry held during an outage. A payload that does not fit is handled by the overflow
 /// policy. `FAIL` returns a retryable refusal and records nothing: the sender is told and may retry, and
 /// a successful retry must not later show up as a loss. `DROP_NEWEST` and `DROP_OLDEST` instead
 /// acknowledge the payload and discard data, so those drops are losses the queue owns. A payload that
@@ -51,6 +54,15 @@ import org.jspecify.annotations.Nullable;
 /// the size cap, because one of its payloads cannot be decoded or because the merged encoding outgrew
 /// the sum of its parts, the worker halves it until it does, down to delivering a payload alone as it
 /// arrived. A payload that cannot be merged therefore never takes its batch down with it.
+///
+/// ## Storage
+///
+/// A [QueueStorage] holds the payloads from admission until they are finished: delivered, lost, or
+/// discarded. When it is durable, a payload is stored before it is acknowledged, a payload that cannot be
+/// stored is refused retryably, and [#start] first queues what an earlier run left. Shutdown then loses
+/// nothing it does not have to: it lets the attempts already running end and leaves everything else to
+/// the next start, whose redelivery budget starts afresh. A request that was delivered but not yet
+/// finished when the process died is delivered again.
 ///
 /// ## Losses
 ///
@@ -68,7 +80,7 @@ import org.jspecify.annotations.Nullable;
 /// of the jittered backoff and the rejection's retry-after hint, and the request is given up as soon as
 /// that wait would pass the policy's elapsed budget. [#drainAndStop] ends redelivery: no new wait
 /// starts, a current wait ends, the request that was waiting gets one last attempt, and each request
-/// still queued gets exactly one.
+/// still queued gets exactly one. With durable storage they stay there instead.
 ///
 /// ## Barrier
 ///
@@ -88,6 +100,7 @@ final class DeliveryQueue<T> {
     private final long maxRequestBytes;
     private final @Nullable RedeliveryPolicy redelivery;
     private final PayloadSizer sizer;
+    private final QueueStorage<T> storage;
     private final SignalConsumer<T> next;
     private final Provenance provenance;
     private final QueueObserver observer;
@@ -95,6 +108,8 @@ final class DeliveryQueue<T> {
     private final List<Thread> workers = new ArrayList<>();
     // Raised once, by drainAndStop or a fatal worker error, to end every redelivery wait.
     private final CountDownLatch stopSignal = new CountDownLatch(1);
+    /// Whether shutdown is past recording the outcome of an attempt.
+    private volatile boolean storageClosed;
 
     private final ReentrantLock lock = new ReentrantLock();
     /// A batch is ready, one started filling and needs a worker to time it, or admission closed.
@@ -111,6 +126,7 @@ final class DeliveryQueue<T> {
     /// @param policy     the capacity, consumer count, overflow behaviour and batching
     /// @param redelivery the redelivery schedule and budget, or null to attempt each request once
     /// @param sizer      weighs payloads against the capacity and the batch sizes
+    /// @param storage    holds the admitted payloads
     /// @param next       the downstream consumer every admitted payload is delivered to
     /// @param provenance the component identity attached to results
     /// @param observer   told of every loss after admission
@@ -118,6 +134,7 @@ final class DeliveryQueue<T> {
             DeliveryQueuePolicy policy,
             @Nullable RedeliveryPolicy redelivery,
             PayloadSizer sizer,
+            QueueStorage<T> storage,
             SignalConsumer<T> next,
             Provenance provenance,
             QueueObserver observer) {
@@ -125,17 +142,22 @@ final class DeliveryQueue<T> {
         this.maxRequestBytes = policy.batch() == null ? Long.MAX_VALUE : policy.batch().maxBytes();
         this.redelivery = redelivery;
         this.sizer = sizer;
+        this.storage = storage;
         this.next = next;
         this.provenance = provenance;
         this.observer = observer;
         this.backlog = new Backlog<>(policy);
     }
 
-    /// Starts the virtual delivery workers. Calling this more than once is an error.
+    /// Queues what an earlier run left in the storage and starts the virtual delivery workers. Calling
+    /// this more than once is an error.
+    ///
+    /// @throws UncheckedIOException when the storage cannot be opened
     synchronized void start() {
         if (!workers.isEmpty()) {
             throw new IllegalStateException("delivery queue already started");
         }
+        recover();
         for (var i = 0; i < policy.numConsumers(); i++) {
             var worker = Thread.ofVirtual().name("delivery-queue-" + i).unstarted(this::drainLoop);
             workers.add(worker);
@@ -143,11 +165,36 @@ final class DeliveryQueue<T> {
         }
     }
 
+    /// Queues the recovered payloads whatever the capacity: it bounds what the queue accepts, and these
+    /// were accepted.
+    private void recover() {
+        List<QueueStorage.Recovered<T>> recovered;
+        try {
+            recovered = storage.open();
+        } catch (IOException unusable) {
+            throw new UncheckedIOException("the storage of the delivery queue could not be opened", unusable);
+        }
+        if (recovered.isEmpty()) {
+            return;
+        }
+        lock.lock();
+        try {
+            var now = System.nanoTime();
+            for (var entry : recovered) {
+                backlog.add(entry.payload(), partitionOf(entry.metadata()), now);
+            }
+        } finally {
+            lock.unlock();
+        }
+        observed(() -> observer.recovered(recovered.stream().mapToLong(entry -> entry.payload().items()).sum()));
+    }
+
     // --- admission ---
 
-    /// Attempts bounded admission. An acceptance means only that the payload is in the queue, or was
-    /// discarded by a drop policy; downstream failures are reported by [#flush(Duration)]. A payload
-    /// above the batch size cap is admitted as parts within it, all or none.
+    /// Attempts bounded admission. An acceptance means only that the payload is in the queue, stored as
+    /// durably as its storage promises, or was discarded by a drop policy; downstream failures are
+    /// reported by [#flush(Duration)]. A payload above the batch size cap is admitted as parts within it,
+    /// all or none.
     ///
     /// @param metadata the metadata of the client that sent the payload
     /// @param payload  the payload to queue
@@ -169,7 +216,15 @@ final class DeliveryQueue<T> {
                     + policy.capacityBytes() + " bytes", provenance);
         }
         var partition = partitionOf(metadata);
+        QueueStorage.Prepared<T> prepared;
+        try {
+            prepared = storage.prepare(parts, partition);
+        } catch (RuntimeException unusable) {
+            return DeliveryResult.permanentFrom("failed to store the payload", unusable, provenance);
+        }
         var evictedItems = 0L;
+        var admitted = false;
+        @Nullable IOException unstorable = null;
         lock.lock();
         try {
             if (!accepting) {
@@ -183,27 +238,46 @@ final class DeliveryQueue<T> {
                     case DROP_NEWEST -> { }
                     case DROP_OLDEST -> {
                         // Recorded before the barrier moves, so a flush the eviction completes reports it.
-                        evictedItems = dropped(backlog.makeRoomFor(bytes), EVICTED);
+                        var evicted = backlog.makeRoomFor(bytes);
+                        evictedItems = dropped(evicted, EVICTED);
+                        storage.remove(evicted);
                         progress.signalAll();
                     }
                 }
             }
             if (backlog.hasRoomFor(bytes)) {
+                var stored = prepared.store();
                 var now = System.nanoTime();
-                for (var part : parts) {
+                for (var part : stored) {
                     if (backlog.add(part, partition, now)) {
                         work.signal();
                     }
                 }
-                parts = List.of();
+                admitted = true;
             }
+        } catch (IOException failure) {
+            unstorable = failure;
         } finally {
             lock.unlock();
         }
         if (evictedItems > 0) {
             lost(evictedItems, EVICTED);
         }
-        if (!parts.isEmpty()) {
+        if (admitted) {
+            try {
+                // Outside the lock, so that waiting for the device holds up neither the workers nor the
+                // senders that will share the next wait. A worker may already be delivering the payload: if
+                // this fails, its sender is told to retry and the destination may see it twice.
+                storage.commit();
+            } catch (IOException failure) {
+                unstorable = failure;
+            }
+        }
+        if (unstorable != null) {
+            return DeliveryResult.retryable(
+                    "the delivery queue could not store the payload: " + unstorable, unstorable, provenance);
+        }
+        if (!admitted) {
             lost(dropped(parts, DISCARDED), DISCARDED);
         }
         return DeliveryResult.accepted(provenance);
@@ -270,22 +344,28 @@ final class DeliveryQueue<T> {
         }
     }
 
+    /// A stored payload and what it holds, read once for however many groups its batch is divided into.
+    private record Loaded<T>(StoredPayload<T> stored, Payload<T> payload) {}
+
     private void deliver(Batch<T> batch) {
         var context = ConsumeContext.of(batch.metadata(), Deadline.never());
         // The groups of the batch still to deliver, the next one first.
-        var groups = new ArrayDeque<List<WeighedPayload<T>>>();
-        groups.push(batch.parts());
+        var groups = new ArrayDeque<List<Loaded<T>>>();
         try {
-            while (!groups.isEmpty()) {
+            var loaded = load(batch.parts());
+            if (!loaded.isEmpty()) {
+                groups.push(loaded);
+            }
+            while (!groups.isEmpty() && !leavesTheRest()) {
                 var group = groups.element();
                 var request = merge(group);
-                if (request != null) {
-                    settle(request, context);
-                    groups.pop();
-                } else {
+                if (request == null) {
                     groups.pop();
                     groups.push(group.subList(group.size() / 2, group.size()));
                     groups.push(group.subList(0, group.size() / 2));
+                } else if (settle(request, context)) {
+                    storage.remove(group.stream().map(Loaded::stored).toList());
+                    groups.pop();
                 }
             }
         } catch (Error fatal) {
@@ -296,14 +376,38 @@ final class DeliveryQueue<T> {
         }
     }
 
+    /// Whether the queue is stopping and its storage keeps what is not delivered for the next start.
+    private boolean leavesTheRest() {
+        return storage.isDurable() && stopSignal.getCount() == 0;
+    }
+
+    /// Reads the payloads of a batch. One that cannot be read back is lost without the others.
+    private List<Loaded<T>> load(List<StoredPayload<T>> parts) {
+        var loaded = new ArrayList<Loaded<T>>(parts.size());
+        for (var part : parts) {
+            try {
+                loaded.add(new Loaded<>(part, part.load()));
+            } catch (IOException | RuntimeException unreadable) {
+                if (leavesTheRest()) {
+                    // The storage may have been closed under a worker that outlived the shutdown.
+                    return List.of();
+                }
+                losses.rejected(part.items(), unreadable);
+                lost(part.items(), "could not be read back from the queue storage: " + unreadable);
+                storage.remove(List.of(part));
+            }
+        }
+        return loaded;
+    }
+
     /// Merges `group` into one request, or returns null when it must be delivered in smaller groups.
-    private @Nullable Payload<T> merge(List<WeighedPayload<T>> group) {
+    private @Nullable Payload<T> merge(List<Loaded<T>> group) {
         var first = group.getFirst().payload();
         if (group.size() == 1) {
             return first;
         }
         try {
-            var merged = first.mergedWith(group.stream().skip(1).map(WeighedPayload::payload).toList());
+            var merged = first.mergedWith(group.stream().skip(1).map(Loaded::payload).toList());
             return sizer.sizeOf(merged) <= maxRequestBytes ? merged : null;
         } catch (RuntimeException unmergeable) {
             LOG.log(System.Logger.Level.DEBUG,
@@ -315,7 +419,9 @@ final class DeliveryQueue<T> {
 
     /// Delivers one request, a single attempt or, with redelivery configured, attempts until a terminal
     /// outcome, the elapsed budget, or shutdown ends it, and records what was lost.
-    private void settle(Payload<T> request, ConsumeContext context) {
+    ///
+    /// @return whether the queue is finished with the request, rather than leaving it to the next start
+    private boolean settle(Payload<T> request, ConsumeContext context) {
         var startedAt = System.nanoTime();
         var attempts = 0;
         var lastChance = false;
@@ -324,6 +430,11 @@ final class DeliveryQueue<T> {
         while (true) {
             attempts++;
             result = attempt(request, context);
+            if (leavesTheRest() && (retryable(result) || storageClosed)) {
+                // An answer after the storage has closed cannot be recorded. The next start delivers the
+                // request again, so a rejection is not a loss yet.
+                return false;
+            }
             if (redelivery == null || !retryable(result)) {
                 break;
             }
@@ -340,8 +451,14 @@ final class DeliveryQueue<T> {
             }
             try {
                 lastChance = stopSignal.await(TimeUnit.NANOSECONDS.convert(delay), TimeUnit.NANOSECONDS);
+                if (lastChance && storage.isDurable()) {
+                    return false;
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                if (leavesTheRest()) {
+                    return false;
+                }
                 gaveUp = "redelivery interrupted after " + attempts + " attempts";
                 break;
             }
@@ -353,6 +470,7 @@ final class DeliveryQueue<T> {
         } else if (result instanceof DeliveryResult.Partial partial && partial.rejectedItems() > 0) {
             lost(partial.rejectedItems(), "downstream rejected part of the delivery: " + partial.message());
         }
+        return true;
     }
 
     private DeliveryResult attempt(Payload<T> request, ConsumeContext context) {
@@ -388,7 +506,7 @@ final class DeliveryQueue<T> {
 
     /// Records payloads an overflow policy discarded and returns how many items they held. The observer
     /// is told separately, because it must not run under the lock.
-    private long dropped(List<WeighedPayload<T>> payloads, String reason) {
+    private long dropped(List<? extends StoredPayload<T>> payloads, String reason) {
         var items = 0L;
         for (var payload : payloads) {
             losses.dropped(payload.items(), () -> new IllegalStateException("telemetry " + reason));
@@ -398,8 +516,12 @@ final class DeliveryQueue<T> {
     }
 
     private void lost(long items, String reason) {
+        observed(() -> observer.lost(items, reason));
+    }
+
+    private void observed(Runnable event) {
         try {
-            observer.lost(items, reason);
+            event.run();
         } catch (RuntimeException observerFailure) {
             // A broken instrument must not stop the worker that is draining accepted work.
             LOG.log(System.Logger.Level.WARNING,
@@ -409,27 +531,30 @@ final class DeliveryQueue<T> {
 
     /// Closes the queue after a fatal error killed a worker: callers cannot queue work that may have no
     /// consumer left, and the undelivered groups of its batch and every waiting batch are lost to the
-    /// same failure. A request waiting out a backoff gets its last attempt now rather than holding the
-    /// queue open for the rest of its wait.
-    private void stopAfterFatal(Deque<List<WeighedPayload<T>>> undelivered, Error fatal) {
+    /// same failure, or left to the next start when the storage is durable. A request waiting out a
+    /// backoff gets its last attempt now rather than holding the queue open for the rest of its wait.
+    private void stopAfterFatal(Deque<List<Loaded<T>>> undelivered, Error fatal) {
         stopAccepting();
+        var reason = "delivery worker died of a fatal error: " + fatal;
+        if (storage.isDurable()) {
+            // Nothing is lost, but a flush must not report that everything was delivered.
+            losses.add(new FlushReport(0, 0, 1, fatal));
+            LOG.log(System.Logger.Level.ERROR, "delivery queue " + provenance.componentId()
+                    + " stopped and keeps its payloads for the next start: " + reason);
+            finish(takeWaiting());
+            return;
+        }
         var items = 0L;
         for (var group : undelivered) {
-            items += rejected(group, fatal);
+            items += rejected(group.stream().map(Loaded::stored).toList(), fatal);
         }
-        abandonWaiting(items, fatal, "delivery worker died of a fatal error: " + fatal);
+        abandonWaiting(items, fatal, reason);
     }
 
     /// Gives up every waiting batch, for a queue that has no worker or no time left to deliver them, and
     /// reports it as one loss together with `items` already recorded.
     private void abandonWaiting(long items, Throwable cause, String reason) {
-        List<Batch<T>> abandoned;
-        lock.lock();
-        try {
-            abandoned = backlog.takeAll();
-        } finally {
-            lock.unlock();
-        }
+        var abandoned = takeWaiting();
         var total = items;
         for (var batch : abandoned) {
             total += rejected(batch.parts(), cause);
@@ -440,8 +565,17 @@ final class DeliveryQueue<T> {
         finish(abandoned);
     }
 
-    private long rejected(List<WeighedPayload<T>> payloads, Throwable cause) {
-        var items = payloads.stream().mapToLong(WeighedPayload::items).sum();
+    private List<Batch<T>> takeWaiting() {
+        lock.lock();
+        try {
+            return backlog.takeAll();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private long rejected(List<StoredPayload<T>> payloads, Throwable cause) {
+        var items = payloads.stream().mapToLong(StoredPayload::items).sum();
         losses.rejected(items, cause);
         return items;
     }
@@ -509,19 +643,39 @@ final class DeliveryQueue<T> {
     /// Redelivery stops with it: each request gets at most one attempt more, and one whose backoff was
     /// running gets it immediately. A timeout is exceptional; the workers are interrupted and the
     /// batches still waiting for one are lost and reported as such.
+    ///
+    /// With durable storage this only waits for the attempts that are running. Everything else stays in
+    /// the storage, which is closed, and so does a request whose attempt outlasts the deadline, so
+    /// running out of time is not exceptional.
     CompletionStage<FlushReport> drainAndStop(Duration deadline) {
         stopAccepting();
+        if (storage.isDurable()) {
+            finish(takeWaiting());
+        }
         // Return the stage the cleanup completes, not the flush itself, so a caller told of the timeout
         // already finds the abandoned batches counted.
-        return flush(deadline).whenComplete((ignored, failure) -> {
+        return flush(deadline).handle((report, failure) -> {
+            // Before the workers are interrupted, so that an attempt the interruption ends is not recorded.
+            storageClosed = true;
+            var kept = storage.close();
             if (failure != null) {
                 workers.forEach(Thread::interrupt);
+            }
+            if (storage.isDurable()) {
+                if (kept > 0) {
+                    observed(() -> observer.kept(kept));
+                }
+                return report != null ? report : losses.take();
+            }
+            if (failure != null) {
                 abandonWaiting(
                         0,
                         new IllegalStateException("delivery queue was not drained before its shutdown deadline: "
                                 + failure.getMessage()),
                         "abandoned at shutdown: the delivery queue did not drain before its deadline");
+                throw new CompletionException(failure);
             }
+            return report;
         });
     }
 

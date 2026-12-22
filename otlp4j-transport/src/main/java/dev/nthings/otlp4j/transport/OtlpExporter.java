@@ -177,7 +177,8 @@ public final class OtlpExporter implements AutoCloseable {
         var provenance = new Provenance(id, ComponentKind.EXPORTER, signal);
         var events = new QueueEvents(id, signal, telemetry);
         var queued = new QueuedExporter<>(
-                facet(signal), queue, config.redelivery(), OtlpPayloadSizer.exact(), provenance, events);
+                facet(signal), queue, config.redelivery(), OtlpPayloadSizer.exact(),
+                OtlpPayloadCodec.of(signal), provenance, events);
         return new EncodingExporter<>(
                 queued, id, signal, config.forwardedHeaders(), config.maxRequestBytes(), queue.batch() != null, events);
     }
@@ -195,7 +196,8 @@ public final class OtlpExporter implements AutoCloseable {
         var maxBytes = Math.min(batch.maxBytes(), config.maxRequestBytes());
         var partition = Stream.concat(batch.metadataKeys().stream(), config.forwardedHeaders().stream()).toList();
         return new DeliveryQueuePolicy(queue.capacityBytes(), queue.numConsumers(), queue.overflow(),
-                new BatchPolicy(Math.min(batch.minBytes(), maxBytes), maxBytes, batch.flushTimeout(), partition));
+                new BatchPolicy(Math.min(batch.minBytes(), maxBytes), maxBytes, batch.flushTimeout(), partition),
+                queue.persistence());
     }
 
     private CompletionStage<Void> releaseFacet(Duration timeout) {

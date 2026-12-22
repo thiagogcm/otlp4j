@@ -111,11 +111,11 @@ class QueuedExporterTest {
 
     private static QueuedExporter<TracesData> queued(
             Fake delegate, DeliveryQueuePolicy policy, RedeliveryPolicy redelivery, Recorder observer) {
-        return new QueuedExporter<>(delegate, policy, redelivery, SPANS, PROV, observer);
+        return new QueuedExporter<>(delegate, policy, redelivery, SPANS, null, PROV, observer);
     }
 
     private static DeliveryQueuePolicy policy(int capacity, int consumers) {
-        return new DeliveryQueuePolicy(capacity, consumers, OverflowPolicy.FAIL, null);
+        return new DeliveryQueuePolicy(capacity, consumers, OverflowPolicy.FAIL, null, null);
     }
 
     private static <V> V join(CompletionStage<V> stage) {

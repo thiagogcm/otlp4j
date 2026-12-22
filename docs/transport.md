@@ -109,8 +109,9 @@ A graph exporter acknowledges a payload once it is in the exporter's own queue. 
 
 | Policy | Sets |
 | --- | --- |
-| `DeliveryQueuePolicy` | Capacity in bytes, consumer count, full-queue behavior, and the batch policy |
+| `DeliveryQueuePolicy` | Capacity in bytes, consumer count, full-queue behavior, and the batch and persistence policies |
 | `BatchPolicy` | Request size range in bytes, longest wait, and extra partition headers |
+| `PersistencePolicy` | Directory that keeps the queue on disk, and whether to wait for the storage device |
 | `RedeliveryPolicy` | Backoff and the total time to keep trying |
 
 This exporter holds up to 256 MiB per signal and waits up to one second to build requests of at least 2 MiB:
@@ -129,7 +130,7 @@ var mib = 1024L * 1024;
 var config = OtlpExporterConfig.builder()
         .endpoint("backend.example.com", 4317)
         .queue(new DeliveryQueuePolicy(256 * mib, 10, OverflowPolicy.FAIL,
-                new BatchPolicy(2 * mib, 4 * mib, Duration.ofSeconds(1), List.of())))
+                new BatchPolicy(2 * mib, 4 * mib, Duration.ofSeconds(1), List.of()), null))
         .redelivery(new RedeliveryPolicy(
                 new BackoffPolicy(Duration.ofSeconds(2), 1.5, 0.5, Duration.ofSeconds(20)),
                 Duration.ofMinutes(10)))
@@ -137,6 +138,37 @@ var config = OtlpExporterConfig.builder()
 ```
 
 With `noQueue()` the graph exporter exports synchronously and nothing redelivers: a retryable failure reaches the upstream sender as `503` or `UNAVAILABLE`, and a permanent one as `500` or `INTERNAL`. The queue settings apply to an exporter registered in a gateway or pipeline. An owned `OtlpExporter` from `OtlpExporter.builder()` has no queue: its caller gets the result of the bounded export and decides what to do with it.
+
+### Keep the queue on disk
+
+The queue is in memory unless its policy has a `PersistencePolicy`. On disk it survives a restart and can be larger than the heap. This exporter holds up to 10 GiB per signal and keeps trying until the destination returns:
+
+```java
+import dev.nthings.otlp4j.core.policy.BatchPolicy;
+import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
+import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.PersistencePolicy;
+import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
+import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import java.nio.file.Path;
+import java.time.temporal.ChronoUnit;
+
+var gib = 1024L * 1024 * 1024;
+var config = OtlpExporterConfig.builder()
+        .endpoint("backend.example.com", 4317)
+        .queue(new DeliveryQueuePolicy(10 * gib, 10, OverflowPolicy.FAIL, BatchPolicy.defaults(),
+                PersistencePolicy.in(Path.of("/var/lib/my-gateway/queues"))))
+        .redelivery(new RedeliveryPolicy(
+                RedeliveryPolicy.defaults().backoff(), ChronoUnit.FOREVER.getDuration()))
+        .build();
+```
+
+| `fsync` | An acknowledged submission survives | Cost |
+| --- | --- | --- |
+| `false`, set by `PersistencePolicy.in(directory)` | A crash or kill of the process | A write to the operating system's cache |
+| `true` | Also a crash or power loss of the machine | A wait for the storage device, which concurrent senders share |
+
+Leave `fsync` off unless losing the last moments before a machine failure is unacceptable. Read [Persistence](delivery.md#persistence) before you enable the disk: it covers restarts, duplicates, disk space, and what the files contain.
 
 ## Receiver admission and size limits
 
@@ -225,7 +257,7 @@ Successful OTLP responses with partial rejection are terminal and are not retrie
 | Wire retry (`RetryPolicy`, `TimeoutPolicy`) | One `export` call: up to five attempts within the total timeout | When attempts or the total timeout run out, and `export` completes with the last outcome |
 | Queue redelivery (`RedeliveryPolicy`) | One queued request: repeats the whole `export` call | When a wait would pass the five-minute budget, on a permanent rejection, or at shutdown |
 
-One redelivery attempt is one `export` call, so a request reaches the wire up to five times per redelivery attempt by default. The redelivery wait is the larger of its jittered backoff and the retry-after hint the failed export carried. A permanent rejection and a partial success are never redelivered. Neither layer is persistent: queued telemetry is lost when the process stops. An owned `OtlpExporter` has the wire retry alone, and final failure ends that export operation.
+One redelivery attempt is one `export` call, so a request reaches the wire up to five times per redelivery attempt by default. The redelivery wait is the larger of its jittered backoff and the retry-after hint the failed export carried. A permanent rejection and a partial success are never redelivered. Neither layer remembers its attempts across a restart, and only a [queue on disk](#keep-the-queue-on-disk) keeps its telemetry. An owned `OtlpExporter` has the wire retry alone, and final failure ends that export operation.
 
 ### Export outcomes
 
@@ -264,9 +296,11 @@ Environment loading is opt-in through `OtlpExporterConfig.Builder.fromEnvironmen
 
 Per-signal variables and receiver environment configuration are not implemented. Use separate exporter registrations for different signal endpoints.
 
-## Exact payload sizing
+## Queue your own exporter
 
 `OtlpPayloadSizer.exact()` returns a `PayloadSizer` that weighs any payload at the exact serialized size of its OTLP export request. Pass it to a [`QueuedExporter`](public-api.md#core-contracts) around your own exporter to bound that queue in OTLP bytes. A payload received over OTLP or already encoded is weighed at no cost. Any other payload is encoded to weigh it.
+
+`OtlpPayloadCodec.of(signal)` returns the `PayloadCodec` that such a queue needs to keep its payloads on disk. It stores each payload as its OTLP export request, including fields this version does not model.
 
 ## Owned transports
 

@@ -18,7 +18,7 @@ class OtlpComponentConfigTest {
     @DisplayName("queue, noQueue and redelivery survive toBuilder")
     @Test
     void queueKnobsRoundTrip() {
-        var queue = new DeliveryQueuePolicy(1024, 2, OverflowPolicy.DROP_OLDEST, null);
+        var queue = new DeliveryQueuePolicy(1024, 2, OverflowPolicy.DROP_OLDEST, null, null);
         var redelivery = new RedeliveryPolicy(
                 new BackoffPolicy(Duration.ofMillis(10), 2.0, 0.0, Duration.ofMillis(40)), Duration.ofSeconds(1));
         var tuned = OtlpExporterConfig.builder().queue(queue).redelivery(redelivery).build();

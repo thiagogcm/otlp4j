@@ -12,7 +12,8 @@ import java.time.Duration;
 /// the entry's first attempt, rather than after sleeping through the end of the budget.
 ///
 /// @param backoff    the schedule between redelivery attempts
-/// @param maxElapsed the total time an entry may spend being redelivered, from its first attempt
+/// @param maxElapsed the total time an entry may spend being redelivered, from its first attempt;
+///                   `ChronoUnit.FOREVER.getDuration()` never gives up
 public record RedeliveryPolicy(BackoffPolicy backoff, Duration maxElapsed) {
 
     private static final RedeliveryPolicy DEFAULT = new RedeliveryPolicy(

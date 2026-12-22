@@ -63,7 +63,7 @@ class BatchedExporterWireTest {
                 .endpoint("127.0.0.1", destination.port())
                 .maxRequestBytes(REQUEST_LIMIT)
                 .queue(new DeliveryQueuePolicy(16 * 1024 * 1024, 1, OverflowPolicy.FAIL,
-                        new BatchPolicy(REQUEST_LIMIT, 1024 * 1024, NEVER, List.of())))
+                        new BatchPolicy(REQUEST_LIMIT, 1024 * 1024, NEVER, List.of()), null))
                 .build();
         var pipeline = cleanup.client(Pipeline.builder(signal).to(new OtlpExporterFactory(), exporter).build());
         pipeline.start();

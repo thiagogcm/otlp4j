@@ -1,0 +1,51 @@
+package dev.nthings.otlp4j.core.delivery;
+
+import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import java.io.IOException;
+import java.util.List;
+
+/// Where a [DeliveryQueue] keeps the payloads it has admitted and not finished with. The queue decides
+/// what is admitted, in which order it is delivered and when it is finished; the storage only holds it.
+///
+/// Storing takes two steps because the queue admits payloads under its lock: [#prepare] does the work
+/// that needs no lock, and [Prepared#store] what is left.
+interface QueueStorage<T> {
+
+    /// A payload an earlier run admitted and did not finish, and the metadata it was stored with.
+    record Recovered<T>(StoredPayload<T> payload, ClientMetadata metadata) {}
+
+    /// The parts of one submission, ready to be stored.
+    @FunctionalInterface
+    interface Prepared<T> {
+
+        /// Stores every part, or none.
+        ///
+        /// @return the stored parts, in order
+        /// @throws IOException when they cannot be stored
+        List<? extends StoredPayload<T>> store() throws IOException;
+    }
+
+    /// Whether what is stored outlives this process, so that the queue may leave payloads for the next
+    /// start instead of losing them.
+    boolean isDurable();
+
+    /// Opens the storage. Nothing can be stored before.
+    ///
+    /// @return what an earlier run left, oldest first
+    List<Recovered<T>> open() throws IOException;
+
+    /// Prepares the parts of one submission. Throws when a part cannot be stored at all.
+    Prepared<T> prepare(List<WeighedPayload<T>> parts, ClientMetadata metadata);
+
+    /// Returns once everything stored before the call is as durable as the storage promises.
+    void commit() throws IOException;
+
+    /// Discards payloads the queue has finished with. It cannot fail: a payload that could not be
+    /// discarded is recovered, and delivered again, by the next run.
+    void remove(List<? extends StoredPayload<T>> finished);
+
+    /// Closes the storage. Later calls to [#remove] have no effect.
+    ///
+    /// @return the items it still holds for the next run
+    long close();
+}

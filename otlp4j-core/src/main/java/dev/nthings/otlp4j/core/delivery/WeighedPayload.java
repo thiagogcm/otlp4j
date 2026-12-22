@@ -3,11 +3,11 @@ package dev.nthings.otlp4j.core.delivery;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
 
-/// A payload with the weight the queue charges for it, so nothing is weighed twice.
+/// A payload in memory with the weight the queue charges for it, so nothing is weighed twice.
 ///
 /// @param payload the payload
 /// @param bytes   its weight, zero only when it holds no items
-record WeighedPayload<T>(Payload<T> payload, long bytes) {
+record WeighedPayload<T>(Payload<T> payload, long bytes) implements StoredPayload<T> {
 
     static <T> WeighedPayload<T> of(Payload<T> payload, PayloadSizer sizer) {
         var bytes = sizer.sizeOf(payload);
@@ -19,7 +19,13 @@ record WeighedPayload<T>(Payload<T> payload, long bytes) {
         return new WeighedPayload<>(payload, bytes);
     }
 
-    long items() {
+    @Override
+    public long items() {
         return payload.itemCount();
+    }
+
+    @Override
+    public Payload<T> load() {
+        return payload;
     }
 }

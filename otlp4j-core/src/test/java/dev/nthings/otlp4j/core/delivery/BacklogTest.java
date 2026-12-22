@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 class BacklogTest {
 
     private final Backlog<TracesData> backlog = new Backlog<>(new DeliveryQueuePolicy(
-            60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), List.of())));
+            60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), List.of()), null));
 
     private static WeighedPayload<TracesData> weighing(long bytes) {
         return new WeighedPayload<>(traces(1), bytes);
@@ -31,7 +31,7 @@ class BacklogTest {
     }
 
     private static List<Long> weights(Batch<TracesData> batch) {
-        return batch.parts().stream().map(WeighedPayload::bytes).toList();
+        return batch.parts().stream().map(StoredPayload::bytes).toList();
     }
 
     @Test
@@ -86,7 +86,7 @@ class BacklogTest {
 
         var evicted = backlog.makeRoomFor(20);
 
-        assertThat(evicted).extracting(WeighedPayload::bytes).containsExactly(8L, 9L);
+        assertThat(evicted).extracting(StoredPayload::bytes).containsExactly(8L, 9L);
         assertThat(backlog.hasRoomFor(20)).isTrue();
         // Only 50 bytes can ever be freed while the first batch is being delivered.
         assertThat(backlog.makeRoomFor(51)).isEmpty();

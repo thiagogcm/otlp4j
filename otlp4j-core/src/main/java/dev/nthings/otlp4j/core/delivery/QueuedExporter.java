@@ -10,6 +10,7 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.signal.PayloadCodec;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import java.time.Clock;
@@ -33,6 +34,11 @@ import org.jspecify.annotations.Nullable;
 /// after the acknowledgement is reported to the [QueueObserver] and is part of the flush report and of
 /// the failure [#shutdown] ends with.
 ///
+/// With a [dev.nthings.otlp4j.core.policy.PersistencePolicy] the queue keeps its payloads on disk. It
+/// then acknowledges a payload once it is written, starts by delivering what an earlier run left, and on
+/// shutdown leaves what is not delivered to the next start instead of losing it. Flush first to deliver
+/// everything before stopping.
+///
 /// The wrapped exporter's lifecycle is driven from here: it is started before the queue's workers, and
 /// shut down after the queue has drained, within whatever remains of the shutdown budget even when the
 /// drain failed or ran out of time. The exporter declares no capability the graph reads beyond being an
@@ -52,17 +58,20 @@ public final class QueuedExporter<T> implements Exporter<T> {
     /// Wraps `delegate` in a queue of its own.
     ///
     /// @param delegate   the exporter that delivers each request the queue makes
-    /// @param policy     the queue capacity, consumer count, overflow behaviour and batching
+    /// @param policy     the queue capacity, consumer count, overflow behaviour, batching and persistence
     /// @param redelivery how a retryable failure is redelivered, or null to attempt each request once
     /// @param sizer      weighs payloads against the capacity and the batch sizes; it runs on the caller
     ///                   for an arriving payload and on a worker for a merged one
-    /// @param provenance the component identity stamped on results the queue produces
-    /// @param observer   told of losses, refusals and the queue size
+    /// @param codec      encodes payloads for the disk; required with a persistence policy, unused without
+    /// @param provenance the component identity stamped on results the queue produces, which also names the
+    ///                   queue's directory
+    /// @param observer   told of losses, refusals, restarts and the queue size
     public QueuedExporter(
             Exporter<T> delegate,
             DeliveryQueuePolicy policy,
             @Nullable RedeliveryPolicy redelivery,
             PayloadSizer sizer,
+            @Nullable PayloadCodec<T> codec,
             Provenance provenance,
             QueueObserver observer) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
@@ -70,7 +79,18 @@ public final class QueuedExporter<T> implements Exporter<T> {
         this.observer = Objects.requireNonNull(observer, "observer");
         this.queue = new DeliveryQueue<>(
                 Objects.requireNonNull(policy, "policy"), redelivery,
-                Objects.requireNonNull(sizer, "sizer"), delegate, provenance, observer);
+                Objects.requireNonNull(sizer, "sizer"), storage(policy, codec, provenance),
+                delegate, provenance, observer);
+    }
+
+    private static <T> QueueStorage<T> storage(
+            DeliveryQueuePolicy policy, @Nullable PayloadCodec<T> codec, Provenance provenance) {
+        var persistence = policy.persistence();
+        if (persistence == null) {
+            return new MemoryStorage<>();
+        }
+        return DiskStorage.of(persistence, policy.capacityBytes(), provenance,
+                Objects.requireNonNull(codec, "a persistent queue needs a codec"));
     }
 
     /// Offers the payload to the queue and acknowledges it on admission. Ownership transfers at the
@@ -114,10 +134,10 @@ public final class QueuedExporter<T> implements Exporter<T> {
                         .thenApply(queueReport::plus));
     }
 
-    /// Drains the queue, then shuts the wrapped exporter down with what remains of the budget, even
-    /// when the drain failed or ran out of time, so the destination is always released. The result
-    /// fails when the drain did, when anything acknowledged was lost, or when the wrapped exporter's
-    /// shutdown failed.
+    /// Drains the queue, or leaves what it holds on disk when it is persistent, then shuts the wrapped
+    /// exporter down with what remains of the budget, even when the drain failed or ran out of time, so
+    /// the destination is always released. The result fails when the drain did, when anything
+    /// acknowledged was lost, or when the wrapped exporter's shutdown failed.
     @Override
     public CompletionStage<Void> shutdown(ShutdownContext context) {
         Objects.requireNonNull(context, "context");

@@ -11,7 +11,7 @@ Use the OpenTelemetry Java SDK to produce application telemetry. Use otlp4j when
 | Typical input | Instrumentation APIs | Domain batches, SDK adapter callbacks, or OTLP | OTLP and other protocols available in the chosen distribution |
 | Assembly | Providers, SDK processors, and exporters | Java pipeline or gateway builders | Collector configuration and available components |
 | Resource boundary | Application | Host JVM | Collector process |
-| Durable buffering | SDK queues use process memory | Queues use process memory | Persistent sending queues can be configured with storage support |
+| Durable buffering | SDK queues use process memory | Exporter queues can be [kept on local disk](delivery.md#persistence) | Persistent sending queues can be configured with storage extensions |
 
 The external capabilities in this table are described in the official [Java SDK](https://opentelemetry.io/docs/languages/java/sdk/), [Collector](https://opentelemetry.io/docs/collector/), and [Collector resiliency](https://opentelemetry.io/docs/collector/resiliency/) guides. Collector features depend on its distribution and configuration.
 
