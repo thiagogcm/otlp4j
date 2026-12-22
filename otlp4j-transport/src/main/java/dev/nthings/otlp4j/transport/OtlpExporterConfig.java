@@ -391,7 +391,8 @@ public record OtlpExporterConfig(
         }
 
         /// Sets a per-export header supplier (e.g. a rotating bearer token). Evaluated on every export
-        /// and overlaid on the static headers, winning per key. Does not clear the static
+        /// and overlaid on the static headers, winning per key. Concurrent exports call it concurrently,
+        /// so it must be thread-safe. Does not clear the static
         /// [#addHeader]/[#headers(Map)] entries. Supplied headers are validated on every resolve; an
         /// invalid header fails that export exceptionally and is not retried.
         ///

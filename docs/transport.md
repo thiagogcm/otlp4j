@@ -48,7 +48,7 @@ var config = OtlpExporterConfig.builder()
 
 An endpoint URL's scheme selects plaintext or TLS. A URL sets the port: its own, else `80` for `http` and `443` for `https`, as the OTLP exporter specification requires. The builder's seed port (4317 or 4318) applies when no URL is set. For HTTP, the exporter appends the signal path to the prefix: this example sends traces to `/otlp/v1/traces`. The bundled receiver serves the paths in the table; a prefix is useful when a proxy exposes it under another path.
 
-`addHeader(key, value)` configures static headers. `headers(supplier)` supplies headers per export, for example to obtain a current credential. Supplier values override matching static keys and are validated on resolution. An invalid supplied header makes the export a permanent rejection that is not retried. Outgoing headers do not provide a receiver-side authentication policy.
+`addHeader(key, value)` configures static headers. `headers(supplier)` supplies headers per export, for example to obtain a current credential. Concurrent exports call the supplier concurrently, so it must be thread-safe. Supplier values override matching static keys and are validated on resolution. An invalid supplied header makes the export a permanent rejection that is not retried. Outgoing headers do not provide a receiver-side authentication policy.
 
 ### Exporter defaults
 

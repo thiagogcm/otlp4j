@@ -110,7 +110,8 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     private final boolean compress;
     private @Nullable ClientFactory clientFactory;
     private final Map<SignalDescriptor<?>, Export> exports = new HashMap<>();
-    private final Set<CompletableFuture<DeliveryResult>> inFlight = ConcurrentHashMap.newKeySet();
+    // One barrier per accepted export, from admission until its result settles.
+    private final Set<CompletableFuture<Void>> inFlight = ConcurrentHashMap.newKeySet();
     private volatile boolean started;
     private boolean closing;
     private @Nullable CompletionStage<Void> shutdownStage;
@@ -227,6 +228,8 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// @param budget     the time the export may take, at most the configured total timeout
     /// @return a stage completing with the export outcome
     public <T> CompletionStage<DeliveryResult> export(Payload<T> payload, Provenance provenance, Duration budget) {
+        var settled = new CompletableFuture<Void>();
+        Export export;
         synchronized (this) {
             if (closing) {
                 return CompletableFuture.completedFuture(
@@ -236,23 +239,34 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
                 return CompletableFuture.failedFuture(
                         new IllegalStateException("exporter has not been started"));
             }
-            var export = exports.get(payload.signal());
             // Admission and registration are one critical section. Shutdown takes the same lock
             // before it snapshots in-flight work, so a request cannot slip between its snapshot and
             // registration and outlive the returned shutdown stage.
-            try {
-                var delivery = export.result(payload, provenance, budget).toCompletableFuture();
-                inFlight.add(delivery);
-                delivery.whenComplete((result, error) -> inFlight.remove(delivery));
-                return delivery;
-            } catch (RuntimeException e) {
-                // Everything that can throw here runs before a byte is sent: marshalling, the size
-                // cap, and header resolution. The same request would fail the same way again, so
-                // this is permanent, and it is not the endpoint's doing.
-                return CompletableFuture.completedFuture(
-                        DeliveryResult.permanentFrom("failed to prepare the OTLP request", e, provenance));
-            }
+            inFlight.add(settled);
+            export = exports.get(payload.signal());
         }
+        // Encoding, compression and header resolution run outside the lock, so concurrent exports
+        // prepare their requests in parallel.
+        CompletionStage<DeliveryResult> delivery;
+        try {
+            delivery = export.result(payload, provenance, budget);
+        } catch (RuntimeException e) {
+            // Everything that can throw here runs before a byte is sent: marshalling, the size
+            // cap, and header resolution. The same request would fail the same way again, so
+            // this is permanent, and it is not the endpoint's doing.
+            delivery = CompletableFuture.completedFuture(
+                    DeliveryResult.permanentFrom("failed to prepare the OTLP request", e, provenance));
+        } catch (Error fatal) {
+            settle(settled);
+            throw fatal;
+        }
+        delivery.whenComplete((result, error) -> settle(settled));
+        return delivery;
+    }
+
+    private void settle(CompletableFuture<Void> export) {
+        inFlight.remove(export);
+        export.complete(null);
     }
 
     /// Binds a [SignalCodec] to a gRPC unary RPC: reads the payload's proto request view, invokes the
@@ -664,7 +678,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         if (timeout.isNegative()) {
             throw new IllegalArgumentException("timeout must be non-negative");
         }
-        final List<CompletableFuture<DeliveryResult>> snapshot;
+        final List<CompletableFuture<Void>> snapshot;
         synchronized (this) {
             snapshot = List.copyOf(inFlight);
         }
@@ -675,7 +689,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         // DeliveryResult is already the authoritative outcome for this unbuffered client. Flush only
         // establishes a completion barrier and must not turn a direct rejected/partial result into a
         // second loss report.
-        return all.handle((ignored, failure) -> FlushReport.empty())
+        return all.thenApply(ignored -> FlushReport.empty())
                 .orTimeout(timeoutNanos(timeout), TimeUnit.NANOSECONDS);
     }
 
@@ -733,7 +747,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// factory close alone may release the connection while a caller-owned export stage is still
     /// pending, which makes shutdown report success before the last delivery has settled.
     private @Nullable Throwable awaitInFlight(Duration budget) {
-        final List<CompletableFuture<DeliveryResult>> snapshot;
+        final List<CompletableFuture<Void>> snapshot;
         synchronized (this) {
             snapshot = List.copyOf(inFlight);
         }
@@ -746,10 +760,9 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         } catch (TimeoutException e) {
             log.warn("{} in-flight exports did not settle within the shutdown deadline", snapshot.size());
             return e;
-        } catch (ExecutionException ignored) {
-            // A failed export is drained just like a successful one; its result is observed by the
-            // caller and the client can still release all transport resources.
-            return null;
+        } catch (ExecutionException e) {
+            // Not reached: a failed export settles its barrier just like a successful one.
+            return e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return e;
