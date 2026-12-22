@@ -1,14 +1,16 @@
 package dev.nthings.otlp4j.components.internal;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryPoolMXBean;
+import java.lang.management.MemoryType;
 import java.util.function.LongSupplier;
 
 /// The shared limiter core behind the built-in memory limiter processor: a small state machine over a
 /// used-memory gauge and two byte thresholds. It is module-internal so a future extension form can wrap
 /// the same logic without the state machine becoming a public contract.
 ///
-/// The gauge is a [LongSupplier] of the currently used bytes, defaulting to the JVM heap reading
-/// (`Runtime.totalMemory() - Runtime.freeMemory()`) but injectable, so a test drives deterministic
-/// thresholds without provoking real heap pressure. [#refresh] samples the gauge once and recomputes
+/// The gauge is a [LongSupplier] of the bytes in use, defaulting to [#heapGauge] but injectable, so a
+/// test drives deterministic thresholds without provoking real heap pressure. [#refresh] samples the gauge once and recomputes
 /// the state; the owning component schedules it every check interval, and [#state] is read on the hot
 /// consume path without sampling. The mapping is a plain threshold with automatic recovery: at or above
 /// the hard threshold the state is [State#HARD], at or above the soft threshold but below the hard one
@@ -55,14 +57,26 @@ public final class MemoryLimiter {
         this.hardLimitBytes = hardLimitBytes;
     }
 
-    /// The JVM heap gauge used by default: currently used heap in bytes.
+    /// The JVM heap gauge used by default: the bytes that survived the last collection of each heap
+    /// pool. Used heap also counts garbage the JVM has had no reason to collect, so a healthy
+    /// application with a large heap would read as one under pressure, and stay so while idle. The
+    /// reading changes only when the JVM collects, except that it never exceeds the heap in use.
     ///
-    /// @return a supplier of `Runtime.totalMemory() - Runtime.freeMemory()`
+    /// @return a supplier of the heap bytes known to be retained
     public static LongSupplier heapGauge() {
-        return () -> {
-            var runtime = Runtime.getRuntime();
-            return runtime.totalMemory() - runtime.freeMemory();
-        };
+        var heap = ManagementFactory.getMemoryMXBean();
+        var pools = ManagementFactory.getMemoryPoolMXBeans().stream()
+                .filter(pool -> pool.getType() == MemoryType.HEAP)
+                .toList();
+        return () -> Math.min(
+                heap.getHeapMemoryUsage().getUsed(),
+                pools.stream().mapToLong(MemoryLimiter::retained).sum());
+    }
+
+    private static long retained(MemoryPoolMXBean pool) {
+        var afterCollection = pool.getCollectionUsage();
+        // Null for a pool the JVM does not collect; everything in such a pool is retained.
+        return (afterCollection != null ? afterCollection : pool.getUsage()).getUsed();
     }
 
     /// Samples the gauge once and recomputes the state, returning the new state.

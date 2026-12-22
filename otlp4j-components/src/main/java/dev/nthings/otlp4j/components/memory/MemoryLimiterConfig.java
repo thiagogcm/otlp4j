@@ -8,6 +8,11 @@ import java.time.Duration;
 /// hard threshold is `limitBytes`, so the spike limit is the band between admitting-with-collection and
 /// refusing, exactly the Collector's soft-equals-limit-minus-spike and hard-equals-limit model.
 ///
+/// The thresholds are compared with the heap that survived the last garbage collection, which the JVM
+/// refreshes only when it collects. Set them as a share of the maximum heap: the JVM may fill a large
+/// heap well past a small limit before it collects, so such a limit is noticed late and stays exceeded
+/// until a later collection.
+///
 /// @param checkInterval   how often the used-memory gauge is sampled, strictly positive
 /// @param limitBytes      the hard limit in bytes, at or above which ingress is refused, strictly positive
 /// @param spikeLimitBytes the spike band in bytes below the hard limit, non-negative and smaller than the limit
@@ -15,8 +20,6 @@ import java.time.Duration;
 public record MemoryLimiterConfig(
         Duration checkInterval, long limitBytes, long spikeLimitBytes, Duration retryAfter)
         implements ComponentConfig {
-
-    private static final long MIB = 1024L * 1024L;
 
     /// Validates the check interval, the limit, the spike band, and the retry-after hint against the
     /// same rules the Collector's `Validate` applies.
@@ -55,11 +58,13 @@ public record MemoryLimiterConfig(
         return limitBytes;
     }
 
-    /// The default memory limiter configuration: a one second check interval, a 512 MiB hard limit, a
-    /// 128 MiB spike band (a 384 MiB soft threshold), and a one second retry-after hint.
+    /// The default memory limiter configuration: a one second check interval, a hard limit of 80% of
+    /// the JVM's maximum heap, a spike band of a quarter of that limit (a soft threshold of 60% of the
+    /// heap), and a one second retry-after hint.
     ///
     /// @return the default configuration
     public static MemoryLimiterConfig defaults() {
-        return new MemoryLimiterConfig(Duration.ofSeconds(1), 512 * MIB, 128 * MIB, Duration.ofSeconds(1));
+        var limitBytes = Runtime.getRuntime().maxMemory() / 5 * 4;
+        return new MemoryLimiterConfig(Duration.ofSeconds(1), limitBytes, limitBytes / 4, Duration.ofSeconds(1));
     }
 }

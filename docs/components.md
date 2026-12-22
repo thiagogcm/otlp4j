@@ -93,15 +93,20 @@ A profile does not split: dividing one would repeat its id and change the `rejec
 
 ## Memory limiting
 
-The memory limiter samples JVM used heap. Below the hard threshold it forwards payloads; at the hard threshold it refuses ingress retryably with a retry-after hint. It resumes admission when a later sample falls below that threshold. The soft state provides an internal collection hook, but the built-in factory leaves it as a no-op and does not call `System.gc()`.
+The memory limiter samples the heap that survived the last garbage collection, so garbage waiting to be collected does not count as pressure. Below the hard threshold it forwards payloads; at the hard threshold it refuses ingress retryably with a retry-after hint. It resumes admission when a later sample falls below that threshold. The soft state provides an internal collection hook, but the built-in factory leaves it as a no-op and does not call `System.gc()`.
 
-| Setting                                         | Default  |
-| ----------------------------------------------- | -------- |
-| Check interval                                  | 1 second |
-| Hard threshold (`limitBytes`)                   | 512 MiB  |
-| Spike band (`spikeLimitBytes`)                  | 128 MiB  |
-| Soft threshold (`limitBytes - spikeLimitBytes`) | 384 MiB  |
-| Refusal retry-after hint                        | 1 second |
+| Setting                                         | Default                 |
+| ----------------------------------------------- | ----------------------- |
+| Check interval                                  | 1 second                |
+| Hard threshold (`limitBytes`)                   | 80% of the maximum heap |
+| Spike band (`spikeLimitBytes`)                  | A quarter of the limit  |
+| Soft threshold (`limitBytes - spikeLimitBytes`) | 60% of the maximum heap |
+| Refusal retry-after hint                        | 1 second                |
+
+The sample changes only when the JVM collects, which has two consequences:
+
+- **Set the limit as a share of the heap.** The JVM may let a large heap fill well past a small fixed limit before it collects, so such a limit is noticed late and can stay exceeded long after the memory was released.
+- **Refusal ends at a collection.** A busy application collects on its own. For one that goes idle under G1, set the JVM option `-XX:G1PeriodicGCInterval` to bound the wait.
 
 Choose thresholds for the host application's heap, not just telemetry payload size. Put the limiter before buffering when you want it to refuse incoming work before the batch processor accepts ownership. A sampled limiter is not a reservation system or a hard upper bound on process memory.
 
