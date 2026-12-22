@@ -35,6 +35,7 @@ class TraceMapperRoundTripTest {
                 .traceState("vendor=abc")
                 .flags(1L)
                 .name("full")
+                .type("http.server.request")
                 .kind(Span.Kind.SERVER)
                 .startEpochNanos(1_000L)
                 .endEpochNanos(2_000L)

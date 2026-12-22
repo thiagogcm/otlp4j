@@ -85,6 +85,7 @@ Some OTLP fields are not exposed by those SDK exporter interfaces:
 
 | OTLP field                                  | Emitted model value |
 | ------------------------------------------- | ------------------- |
+| Span type                                   | Empty               |
 | Metric point flags                          | Zero                |
 | Exponential-histogram zero threshold        | Zero                |
 | Resource and scope dropped-attribute counts | Zero                |

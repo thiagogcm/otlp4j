@@ -8,6 +8,10 @@ import java.util.Objects;
 ///
 /// Trace and span identifiers are lowercase-hex strings. Prefer [#builder()] over the positional
 /// constructor.
+///
+/// `type` names the semantic convention definition the span follows, such as `http.client.request`. It
+/// is low-cardinality, unlike `name`, and empty when the instrumentation does not set it. OTLP marks the
+/// field as in development, so it may still change.
 public record Span(
         String traceId,
         String spanId,
@@ -15,6 +19,7 @@ public record Span(
         String traceState,
         long flags,
         String name,
+        String type,
         Kind kind,
         long startEpochNanos,
         long endEpochNanos,
@@ -34,6 +39,7 @@ public record Span(
         flags = Ids.flags(flags);
         Objects.requireNonNull(traceState, "traceState");
         Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(type, "type");
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(attributes, "attributes");
         Objects.requireNonNull(status, "status");
@@ -54,6 +60,7 @@ public record Span(
                 .traceState(traceState)
                 .flags(flags)
                 .name(name)
+                .type(type)
                 .kind(kind)
                 .startEpochNanos(startEpochNanos)
                 .endEpochNanos(endEpochNanos)
@@ -165,6 +172,7 @@ public record Span(
         private String traceState = "";
         private long flags;
         private String name = "";
+        private String type = "";
         private Kind kind = Kind.UNSPECIFIED;
         private long startEpochNanos;
         private long endEpochNanos;
@@ -205,6 +213,11 @@ public record Span(
 
         public Builder name(String name) {
             this.name = name;
+            return this;
+        }
+
+        public Builder type(String type) {
+            this.type = type;
             return this;
         }
 
@@ -280,6 +293,7 @@ public record Span(
                     traceState,
                     flags,
                     name,
+                    type,
                     kind,
                     startEpochNanos,
                     endEpochNanos,
