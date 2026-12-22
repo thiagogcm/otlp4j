@@ -291,6 +291,7 @@ final class ModelGen {
                 .traceState("test=sample")
                 .flags(uint32(rng))
                 .name(asciiString(rng, 16))
+                .type(asciiString(rng, 16))
                 .kind(SPAN_KINDS[rng.nextInt(SPAN_KINDS.length)])
                 .startEpochNanos(start)
                 .endEpochNanos(end)

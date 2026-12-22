@@ -106,6 +106,7 @@ final class TraceMapper {
                 span.getTraceState(),
                 Integer.toUnsignedLong(span.getFlags()),
                 span.getName(),
+                span.getType(),
                 Span.Kind.fromNumber(span.getKindValue()),
                 span.getStartTimeUnixNano(),
                 span.getEndTimeUnixNano(),
@@ -178,6 +179,7 @@ final class TraceMapper {
                         .setTraceState(span.traceState())
                         .setFlags((int) span.flags())
                         .setName(span.name())
+                        .setType(span.type())
                         .setKind(SpanKind.forNumber(
                                 span.kind().number()))
                         .setStartTimeUnixNano(span.startEpochNanos())

@@ -138,6 +138,7 @@ final class SdkDataMapper {
                 traceState(context),
                 spanFlags(context, parent),
                 sdkSpan.getName(),
+                "", // SpanData exposes no span type.
                 spanKind(sdkSpan.getKind()),
                 sdkSpan.getStartEpochNanos(),
                 sdkSpan.getEndEpochNanos(),

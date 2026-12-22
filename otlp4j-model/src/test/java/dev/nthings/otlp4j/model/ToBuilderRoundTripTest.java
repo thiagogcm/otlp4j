@@ -32,6 +32,7 @@ class ToBuilderRoundTripTest {
                 .traceState("a=b")
                 .flags(1L)
                 .name("op")
+                .type("http.server.request")
                 .kind(Span.Kind.SERVER)
                 .startEpochNanos(10L)
                 .endEpochNanos(20L)
