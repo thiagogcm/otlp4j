@@ -10,9 +10,8 @@ import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Pins F11.4: a real registry always builds a counting instance (even uncapped), registers the
-/// in-flight gauges and a rejected counter, and is closeable/idempotent; only noop-and-uncapped
-/// returns the shared no-op singleton.
+/// A control bound to a real registry reports its in-flight load and rejections, even uncapped, and
+/// unregisters its gauges once on close.
 @DisplayName("AdmissionControl self-observability")
 class AdmissionControlMetricsTest {
 
@@ -48,8 +47,6 @@ class AdmissionControlMetricsTest {
     void uncappedWithRegistryStillObserves() {
         var registry = new RecordingGatewayMetrics();
         var admission = AdmissionControl.of(OtlpReceiverConfig.builder().build(), registry, RECEIVER);
-
-        // Not the shared singleton: a per-instance counting control that observes but never rejects.
 
         var permit = admission.tryAcquire(() -> 123);
         assertThat(permit).isNotNull();

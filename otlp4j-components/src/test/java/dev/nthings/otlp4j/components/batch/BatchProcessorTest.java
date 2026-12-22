@@ -601,41 +601,6 @@ class BatchProcessorTest {
     }
 
     @Test
-    void contextCaptureFailureDoesNotReserveAdmissionCapacity() {
-        var next = new RecordingConsumer<TracesData>();
-        var processor = start(config(1, 0, 0, NO_TIMER, List.of(), 1, 1,
-                BatchProcessorConfig.DEFAULT_MAX_PENDING_BYTES, 1), next);
-        var broken = new ConsumeContext() {
-            @Override
-            public ClientMetadata metadata() {
-                throw new IllegalStateException("metadata unavailable");
-            }
-
-            @Override
-            public Deadline deadline() {
-                return Deadline.never();
-            }
-
-            @Override
-            public boolean isCancelled() {
-                return false;
-            }
-
-            @Override
-            public void onCancel(Runnable callback) {
-                // no-op
-            }
-        };
-
-        var refused = processor.consume(broken, traces(1)).toCompletableFuture().join();
-        assertThat(refused).isInstanceOf(DeliveryResult.Rejected.class);
-        assertAccepted(processor.consume(CTX, traces(1)));
-        processor.flush(new FlushContext(Duration.ofSeconds(2))).toCompletableFuture().join();
-        assertThat(next.totalItems()).isEqualTo(1);
-        processor.shutdown(SHUTDOWN).toCompletableFuture().join();
-    }
-
-    @Test
     void detachesAcceptedContextBeforeDownstreamDelivery() {
         var next = new RecordingConsumer<TracesData>();
         var processor = start(sizeTriggered(1), next);
@@ -688,12 +653,12 @@ class BatchProcessorTest {
     }
 
     @Test
-    void unsetAndEmptyMetadataAreDistinctPartitions() {
+    void submissionsWithoutThePartitionHeaderGetTheirOwnPartition() {
         var next = new RecordingConsumer<TracesData>();
         var processor = start(config(2, 0, 0, NO_TIMER, List.of("tenant")), next);
 
         assertAccepted(processor.consume(new TestConsumeContext(), traces(1)));
-        assertAccepted(processor.consume(TestConsumeContext.withHeader("tenant"), traces(1)));
+        assertAccepted(processor.consume(TestConsumeContext.withHeader("tenant", "acme"), traces(1)));
         var report = processor.flush(new FlushContext(Duration.ofSeconds(2))).toCompletableFuture().join();
 
         assertThat(report.isSuccess()).isTrue();

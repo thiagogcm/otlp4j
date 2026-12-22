@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
@@ -66,14 +65,5 @@ class DomainRequestPayloadTest {
                 .getResourceSpans(0).getScopeSpans(0).getSpans(0).getName()).isEqualTo("b");
         assertThat(PayloadWire.request(SignalCodec.TRACES, payload)
                 .getResourceSpans(0).getScopeSpans(0).getSpans(0).getName()).isEqualTo("a");
-    }
-
-    @Test
-    @DisplayName("null batch and null codec are rejected")
-    void rejectsNulls() {
-        assertThatThrownBy(() -> new DomainRequestPayload<>(SignalCodec.TRACES, null))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new DomainRequestPayload<>(null, Fixtures.traceData()))
-                .isInstanceOf(NullPointerException.class);
     }
 }

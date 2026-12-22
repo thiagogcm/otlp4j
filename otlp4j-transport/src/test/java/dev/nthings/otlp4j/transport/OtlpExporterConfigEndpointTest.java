@@ -46,12 +46,4 @@ class OtlpExporterConfigEndpointTest {
         assertThat(cfg.port()).isEqualTo(443);
         assertThat(cfg.path()).isEqualTo("/otlp");
     }
-
-    @DisplayName("without a URL the seed port is unchanged")
-    @Test
-    void seedPortWithoutUrl() {
-        assertThat(OtlpExporterConfig.builder().build().port()).isEqualTo(4317);
-        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build().port()).isEqualTo(4318);
-        assertThat(OtlpExporterConfig.builder().endpoint("example", 7).build().port()).isEqualTo(7);
-    }
 }

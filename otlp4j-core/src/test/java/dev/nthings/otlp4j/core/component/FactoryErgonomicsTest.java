@@ -89,13 +89,6 @@ class FactoryErgonomicsTest {
         assertThat(exporter.shutdown(new ShutdownContext(Duration.ZERO)).toCompletableFuture()).isCompleted();
     }
 
-    @Test
-    @DisplayName("ExporterFactory.of rejects a null terminal")
-    void exporterRejectsNull() {
-        assertThatThrownBy(() -> ExporterFactory.of("capture", null))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
     private static ComponentContext base() {
         return new ComponentContext(dev.nthings.otlp4j.core.telemetry.GatewayMetrics.noop(), Clock.systemUTC());
     }

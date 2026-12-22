@@ -345,12 +345,6 @@ class OtlpEnvTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    @DisplayName("an empty environment leaves every built-in default intact")
-    @Test
-    void emptyEnvIsDefaults() {
-        assertThat(fromEnv(Map.of())).isEqualTo(OtlpExporterConfig.builder().build());
-    }
-
     @DisplayName("explicit setters after fromEnvironment() override the environment")
     @Test
     void builderWinsAfterEnv() {

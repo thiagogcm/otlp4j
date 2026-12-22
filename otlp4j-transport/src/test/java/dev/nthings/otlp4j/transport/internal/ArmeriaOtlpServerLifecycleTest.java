@@ -56,14 +56,6 @@ class ArmeriaOtlpServerLifecycleTest {
         return OtlpReceiverConfig.builder().port(0).build();
     }
 
-    @DisplayName("an empty protocol set is rejected")
-    @Test
-    void emptyProtocolsRejected() {
-        assertThatThrownBy(() -> server(ephemeral(), NO_OP, Set.of()))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("at least one protocol");
-    }
-
     @DisplayName("shutdown before start is a safe no-op")
     @Test
     void shutdownBeforeStartIsANoOp() {

@@ -150,28 +150,4 @@ class OtlpRuntimeLifecycleTest {
         assertThat(receiver.isStarted()).isFalse();
         receiver.shutdown(Duration.ofSeconds(1)).toCompletableFuture().join();
     }
-
-    @Test
-    @DisplayName("runtime lifecycle methods reject negative deadlines")
-    void negativeDeadlinesRejected() {
-        var exporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
-                        .build())
-                .build();
-        assertThatThrownBy(() -> exporter.flush(Duration.ofSeconds(-1)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> exporter.shutdown(Duration.ofSeconds(-1)))
-                .isInstanceOf(IllegalArgumentException.class);
-        var receiver = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder()
-                        .protocols(OtlpProtocol.HTTP_PROTOBUF)
-                        .build())
-                .build();
-        assertThatThrownBy(() -> receiver.shutdown(Duration.ofSeconds(-1)))
-                .isInstanceOf(IllegalArgumentException.class);
-        receiver.shutdown(Duration.ZERO).toCompletableFuture().join();
-        assertThatThrownBy(receiver::start).isInstanceOf(IllegalStateException.class);
-        exporter.close();
-    }
 }

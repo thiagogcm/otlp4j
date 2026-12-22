@@ -1,9 +1,7 @@
 package dev.nthings.otlp4j.core.consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.security.Principal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,7 +9,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -25,7 +22,7 @@ import org.junit.jupiter.api.Test;
 class ConsumerTypesTest {
 
     @Test
-    @DisplayName("client metadata defensively copies its headers and offers an empty instance")
+    @DisplayName("client metadata defensively copies its headers")
     void clientMetadata() {
         var headers = new HashMap<String, List<String>>();
         var tenantValues = new ArrayList<>(List.of("acme"));
@@ -36,18 +33,6 @@ class ConsumerTypesTest {
 
         tenantValues.add("mutated");
         assertThat(metadata.headers().get("x-tenant")).containsExactly("acme");
-
-        Principal principal = () -> "svc";
-        var authed = new ClientMetadata(Optional.of(principal), Map.of());
-        assertThat(authed.principal()).containsSame(principal);
-
-        assertThat(ClientMetadata.empty().principal()).isEmpty();
-        assertThat(ClientMetadata.empty().headers()).isEmpty();
-
-        assertThatThrownBy(() -> new ClientMetadata(null, Map.of()))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ClientMetadata(Optional.empty(), null))
-                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -131,7 +116,5 @@ class ConsumerTypesTest {
         var later = Clock.fixed(now.plusSeconds(31), ZoneOffset.UTC);
         assertThat(deadline.isExpired(later)).isTrue();
         assertThat(deadline.remaining(later)).isNegative();
-
-        assertThatThrownBy(() -> new Deadline(null)).isInstanceOf(IllegalArgumentException.class);
     }
 }

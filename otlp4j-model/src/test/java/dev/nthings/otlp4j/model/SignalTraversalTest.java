@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,7 +12,7 @@ import org.junit.jupiter.api.Test;
 /// signal batch: `forEachSpan`/`spanCount` and their metric, log, and profile
 /// counterparts. Each helper must visit (or count) the same items in the same
 /// order as the flattened accessor, across a multi-resource/multi-scope batch
-/// including empty scopes, and reject a null action.
+/// including empty scopes.
 @DisplayName("Signal traversal and count helpers")
 class SignalTraversalTest {
 
@@ -56,23 +55,6 @@ class SignalTraversalTest {
             assertThat(data.spanCount()).isEqualTo(5);
         }
 
-        @DisplayName("an empty batch counts zero and never invokes the action")
-        @Test
-        void emptyBatchCountsZeroAndNeverInvokesTheAction() {
-            var empty = new TracesData(List.of());
-
-            assertThat(empty.spanCount()).isZero();
-            empty.forEachSpan(span -> {
-                throw new AssertionError("should not be called");
-            });
-        }
-
-        @DisplayName("forEachSpan rejects a null action")
-        @Test
-        void forEachSpanRejectsANullAction() {
-            assertThatNullPointerException().isThrownBy(() -> data.forEachSpan(null));
-        }
-
         private static Span span(String name) {
             return Span.builder().name(name).build();
         }
@@ -107,20 +89,6 @@ class SignalTraversalTest {
             assertThat(visited).extracting(Metric::name).containsExactly("a", "b", "c");
         }
 
-        @DisplayName("forEachMetric never invokes the action on an empty batch")
-        @Test
-        void forEachMetricNeverInvokesTheActionOnAnEmptyBatch() {
-            new MetricsData(List.of()).forEachMetric(metric -> {
-                throw new AssertionError("should not be called");
-            });
-        }
-
-        @DisplayName("forEachMetric rejects a null action")
-        @Test
-        void forEachMetricRejectsANullAction() {
-            assertThatNullPointerException().isThrownBy(() -> data.forEachMetric(null));
-        }
-
         @DisplayName("dataPointCount walks every Metric.Data kind")
         @Test
         void dataPointCountWalksEveryDataKind() {
@@ -140,7 +108,6 @@ class SignalTraversalTest {
                     Metric.builder().name("su").data(new Metric.Summary(List.of(summary, summary, summary, summary, summary))).build(),
                     Metric.builder().name("nodata").build()));
             assertThat(rich.dataPointCount()).isEqualTo(15L);
-            assertThat(new MetricsData(List.of()).dataPointCount()).isZero();
         }
 
         private static Metric metric(String name) {
@@ -181,23 +148,6 @@ class SignalTraversalTest {
         @Test
         void logRecordCountEqualsFlattenedRecordCount() {
             assertThat(data.logRecordCount()).isEqualTo(4);
-        }
-
-        @DisplayName("an empty batch counts zero and never invokes the action")
-        @Test
-        void emptyBatchCountsZeroAndNeverInvokesTheAction() {
-            var empty = new LogsData(List.of());
-
-            assertThat(empty.logRecordCount()).isZero();
-            empty.forEachLogRecord(record -> {
-                throw new AssertionError("should not be called");
-            });
-        }
-
-        @DisplayName("forEachLogRecord rejects a null action")
-        @Test
-        void forEachLogRecordRejectsANullAction() {
-            assertThatNullPointerException().isThrownBy(() -> data.forEachLogRecord(null));
         }
 
         private static LogRecord record(String eventName) {
@@ -244,23 +194,6 @@ class SignalTraversalTest {
         @Test
         void profileCountEqualsFlattenedProfileCount() {
             assertThat(data.profileCount()).isEqualTo(3);
-        }
-
-        @DisplayName("an empty batch counts zero and never invokes the action")
-        @Test
-        void emptyBatchCountsZeroAndNeverInvokesTheAction() {
-            var empty = new ProfilesData(List.of());
-
-            assertThat(empty.profileCount()).isZero();
-            empty.forEachProfile(profile -> {
-                throw new AssertionError("should not be called");
-            });
-        }
-
-        @DisplayName("forEachProfile rejects a null action")
-        @Test
-        void forEachProfileRejectsANullAction() {
-            assertThatNullPointerException().isThrownBy(() -> data.forEachProfile(null));
         }
 
         private static Profile profile(String digit) {

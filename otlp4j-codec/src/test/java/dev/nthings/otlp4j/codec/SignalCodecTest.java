@@ -20,8 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /// Aggregation coverage for [SignalCodec]: each codec binds the right [SignalDescriptor]; `toProto` →
-/// `parseRequest` → `toDomain` is an identity on a fixture; `deliveryResponse`/`deliveryResult`
-/// round-trip accepted and partial [DeliveryResult]s; and `values()` lists all four in wire order.
+/// `parseRequest` → `toDomain` is an identity on a fixture; and `deliveryResponse`/`deliveryResult`
+/// round-trip accepted and partial [DeliveryResult]s.
 @DisplayName("SignalCodec")
 class SignalCodecTest {
 

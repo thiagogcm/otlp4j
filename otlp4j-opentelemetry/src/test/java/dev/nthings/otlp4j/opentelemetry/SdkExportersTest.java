@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.opentelemetry;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.core.component.ComponentId;
@@ -401,7 +400,7 @@ final class SdkExportersTest {
     }
 
     @Test
-    void emptyAndPostShutdownExportsAreRejectedAndFactoriesValidateArguments() {
+    void emptyExportsSucceedUntilShutdown() {
         var tracesInput = new RecordingInput<>(SignalDescriptor.TRACES);
         var spans = SdkExporters.spans(tracesInput);
         assertThat(spans.export(List.of()).isSuccess()).isTrue();
@@ -414,18 +413,6 @@ final class SdkExportersTest {
         assertThat(metrics.export(List.of()).isSuccess()).isTrue();
         var logs = SdkExporters.logs(new RecordingInput<>(SignalDescriptor.LOGS));
         assertThat(logs.export(List.of()).isSuccess()).isTrue();
-
-        assertThatThrownBy(() -> SdkExporters.spans(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> SdkExporters.metrics(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> SdkExporters.logs(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> SdkExporters.metrics(
-                new RecordingInput<>(SignalDescriptor.METRICS), null))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new SdkSpanExporter(tracesInput, Duration.ZERO))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new SdkSpanExporter(tracesInput, Duration.ofMillis(-1)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> spans.export(null)).isInstanceOf(NullPointerException.class);
     }
 
     @Test

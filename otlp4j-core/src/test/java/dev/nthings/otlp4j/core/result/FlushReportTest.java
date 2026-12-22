@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.core.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,17 +29,5 @@ class FlushReportTest {
         assertThat(first.plus(second))
                 .isEqualTo(new FlushReport(5, 7, 9, firstFailure));
         assertThat(FlushReport.empty().plus(second)).isEqualTo(second);
-        assertThatThrownBy(() -> first.plus(null)).isInstanceOf(NullPointerException.class);
-    }
-
-    @Test
-    @DisplayName("flush counters reject negative values")
-    void rejectsNegativeCounters() {
-        assertThatThrownBy(() -> new FlushReport(-1, 0, 0, null))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new FlushReport(0, -1, 0, null))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new FlushReport(0, 0, -1, null))
-                .isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -43,7 +43,13 @@ A receiver's graceful stop takes one to two seconds whatever the test did: a one
 
 Coverage reports support inspection without imposing a percentage gate. The aggregate report is written to `otlp4j-coverage/target/site/jacoco-aggregate/index.html`.
 
-Choose tests that can expose a real defect: lost or duplicated telemetry, incorrect filtering, backpressure, retry decisions, cancellation, and incomplete draining. Use distinguishable inputs and independent expected outcomes. Keep malformed inputs in focused failure cases, and make ordinary fixtures coherent. Avoid tests that freeze API shape, enum inventories, defaults, dependency layout, or build internals.
+Choose tests that can expose a real defect: lost or duplicated telemetry, incorrect filtering, backpressure, retry decisions, cancellation, and incomplete draining. Use distinguishable inputs and independent expected outcomes. Keep malformed inputs in focused failure cases, and make ordinary fixtures coherent.
+
+Do not write or keep tests of these kinds:
+
+- **Build or architecture invariants:** API shape, enum inventories, defaults, dependency layout, or build internals.
+- **Unrealistic scenarios:** states that no real caller or component can produce, such as a payload that contradicts its own metadata.
+- **Trivial behavior:** null checks, range checks on a single value, accessors, and factories that only copy fields.
 
 ## Generate protocol sources
 
