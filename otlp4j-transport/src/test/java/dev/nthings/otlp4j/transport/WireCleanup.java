@@ -16,11 +16,11 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 /// Releases what the wire tests of one class start. Register it as a static extension field.
 ///
 /// A client or exporter is closed after the test that created it. Receivers and graph runtimes are
-/// stopped together when the class finishes. One graceful receiver stop takes about three seconds
-/// whatever the test did: this project's one-second quiet period plus the two seconds Netty's accept
-/// loop takes to shut down inside Armeria. Stopping after every test therefore costs three seconds per
-/// test, while stopping together costs them once per class. Each test still gets its own receiver on
-/// its own ephemeral port, and a test that asserts on a shutdown still performs it itself.
+/// stopped together when the class finishes. One graceful receiver stop takes at least the server's
+/// one-second quiet period whatever the test did, and up to a second more to drain an open HTTP/2
+/// connection. Stopping after every test therefore costs that per test, while stopping together costs
+/// it once per class. Each test still gets its own receiver on its own ephemeral port, and a test that
+/// asserts on a shutdown still performs it itself.
 final class WireCleanup implements AfterEachCallback, AfterAllCallback {
 
     private static final Duration STOP_BUDGET = Duration.ofSeconds(30);

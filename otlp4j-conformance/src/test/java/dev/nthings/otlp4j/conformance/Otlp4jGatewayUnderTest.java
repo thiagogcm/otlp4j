@@ -205,9 +205,9 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
     }
 
     /// Marks this gateway finished. It keeps running on its own port until [#stopClosed()] stops it
-    /// with the others: a graceful stop takes about three seconds whatever the case did (a one-second
-    /// quiet period plus the two seconds Netty's accept loop takes to shut down inside Armeria), so
-    /// stopping after every case costs three seconds per case and stopping together costs them once.
+    /// with the others: a graceful stop takes one to two seconds whatever the case did (the server's
+    /// one-second quiet period, plus up to a second to drain an open HTTP/2 connection), so stopping
+    /// after every case costs that per case and stopping together costs it once.
     @Override
     public void close() {
         // A case that failed before releasing its held request must not stall the later drain.

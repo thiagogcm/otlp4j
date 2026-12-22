@@ -1,5 +1,7 @@
 package dev.nthings.otlp4j.transport.internal;
 
+import com.linecorp.armeria.common.util.EventLoopGroups;
+import com.linecorp.armeria.common.util.ThreadFactories;
 import com.linecorp.armeria.server.HttpService;
 import com.linecorp.armeria.server.Server;
 import com.linecorp.armeria.server.grpc.GrpcService;
@@ -11,6 +13,7 @@ import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.Tls;
 import dev.nthings.otlp4j.transport.internal.AdmissionControl;
+import io.netty.channel.EventLoopGroup;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
@@ -51,6 +54,9 @@ public final class ArmeriaOtlpServer {
     /// [#DRAIN_WINDOW]. A zero quiet period disables the tracker and aborts in-flight requests at once,
     /// which would drop telemetry on every rolling restart, so the quiet period is kept non-zero.
     private static final Duration QUIET_PERIOD = Duration.ofSeconds(1);
+
+    /// The longest the accept loop may take to end once told to; it has no work left by then.
+    private static final Duration ACCEPT_LOOP_STOP_LIMIT = Duration.ofSeconds(15);
 
     private record HttpRoute(SignalCodec<?, ?, ?> codec, String path, UnaryOperator<HttpService> guard) {}
 
@@ -113,6 +119,7 @@ public final class ArmeriaOtlpServer {
         // before Armeria aggregates it into heap, rather than after.
         sb.maxRequestLength(0);
         sb.gracefulShutdownTimeout(QUIET_PERIOD, DRAIN_WINDOW);
+        sb.bossGroupFactory(ArmeriaOtlpServer::acceptLoop);
 
         var admissionControl = AdmissionControl.of(config, telemetry, id);
         this.admission = admissionControl;
@@ -169,6 +176,17 @@ public final class ArmeriaOtlpServer {
         }
         this.server = built;
         log.info("OTLP Armeria server ({}) listening on port {}", config.protocols(), built.activeLocalPort());
+    }
+
+    /// The event loop that accepts connections. Armeria ends it last, after the port is closed and every
+    /// connection is gone, so it needs no quiet period of its own: Netty's default would only add two
+    /// idle seconds to every stop.
+    private static EventLoopGroup acceptLoop(String threadName) {
+        return EventLoopGroups.builder()
+                .numThreads(1)
+                .threadFactory(ThreadFactories.newEventLoopThreadFactory(threadName, false))
+                .gracefulShutdown(Duration.ZERO, ACCEPT_LOOP_STOP_LIMIT)
+                .build();
     }
 
     private static void closeAfterFailedStart(AdmissionControl admissionControl, @Nullable Server built) {

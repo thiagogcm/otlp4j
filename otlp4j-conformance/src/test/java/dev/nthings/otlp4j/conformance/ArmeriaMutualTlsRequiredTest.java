@@ -50,7 +50,7 @@ final class ArmeriaMutualTlsRequiredTest {
 
     private static final List<OtlpReceiver> receivers = new CopyOnWriteArrayList<>();
 
-    /// Stops the receivers of every case together: one graceful stop takes about three seconds, so
+    /// Stops the receivers of every case together: one graceful stop takes a second or two, so
     /// stopping after each case would cost that per case.
     @AfterAll
     static void teardown() {
