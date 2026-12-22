@@ -29,6 +29,8 @@ module dev.nthings.otlp4j.transport {
     requires com.linecorp.armeria.grpc.protocol;
     // Netty SslContextBuilder / ClientAuth for the TLS mapping.
     requires io.netty.handler;
+    // Netty EventLoopGroup for the server's accept loop.
+    requires io.netty.transport;
     requires io.netty.common;
     requires org.slf4j;
 

@@ -79,6 +79,11 @@
             <groupId>io.netty</groupId>
             <artifactId>netty-handler</artifactId>
         </dependency>
+        <!-- Netty EventLoopGroup for the server's accept loop. -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport</artifactId>
+        </dependency>
         <!-- Logging facade only; no backend bound here. -->
         <dependency>
             <groupId>org.slf4j</groupId>
