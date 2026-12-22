@@ -30,7 +30,10 @@ import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
@@ -40,6 +43,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class BatchProcessorTest {
 
@@ -649,6 +654,29 @@ class BatchProcessorTest {
 
         await().atMost(2, TimeUnit.SECONDS).until(() -> next.received().size() == 1);
         assertThat(next.received().get(0).itemCount()).isEqualTo(2);
+        processor.shutdown(SHUTDOWN).toCompletableFuture().join();
+    }
+
+    /// Header filters behind the processor route by what the batch carries, so a header only one of the
+    /// merged clients sent must not speak for the others.
+    @ParameterizedTest
+    @CsvSource({"'', ''", "region, eu"})
+    void aBatchCarriesOnlyTheHeadersItsSubmissionsShare(String key, String value) {
+        var shared = key.isEmpty() ? Map.<String, List<String>>of() : Map.of(key, List.of(value));
+        var next = new RecordingConsumer<TracesData>();
+        var processor = start(config(2, 0, 0, NO_TIMER, List.copyOf(shared.keySet())), next);
+
+        for (var tenant : List.of("a", "b")) {
+            var headers = new HashMap<>(shared);
+            headers.put("tenant", List.of(tenant));
+            assertAccepted(processor.consume(
+                    new TestConsumeContext(new ClientMetadata(Optional.of(() -> tenant), headers)), traces(1)));
+        }
+
+        await().atMost(2, TimeUnit.SECONDS).until(() -> next.received().size() == 1);
+        assertThat(next.received().getFirst().itemCount()).isEqualTo(2);
+        assertThat(next.contexts()).singleElement().satisfies(context ->
+                assertThat(context.metadata()).isEqualTo(new ClientMetadata(Optional.empty(), shared)));
         processor.shutdown(SHUTDOWN).toCompletableFuture().join();
     }
 

@@ -24,11 +24,11 @@ import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executors;
@@ -44,7 +44,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /// A generic OTLP batch processor. Incoming submissions are first admitted into one global bounded
-/// accounting domain, then accumulated by the configured metadata key. The limits include every
+/// accounting domain, then accumulated by the configured metadata keys. A batch is delivered with the
+/// headers of those keys only, since they are what its submissions share. The limits include every
 /// submission still buffered, queued, or in flight; no hidden waiter queue exists. The configured
 /// sizer weighs each submission: a weighed submission is charged in bytes, and one the sizer weighs as
 /// zero is charged by its item count. A flush captures
@@ -86,7 +87,7 @@ public final class BatchProcessor<M> implements Processor<M> {
     private final GatewayMetrics.LongCounter lostItems;
 
     private final Object lock = new Object();
-    private final Map<MetadataBatchKey, Batch> buffers = new HashMap<>();
+    private final Map<ClientMetadata, Batch> buffers = new HashMap<>();
     private final AtomicReference<CompletableFuture<Void>> shutdownResult = new AtomicReference<>();
     private final LossLedger losses = new LossLedger();
     private final AtomicLong pendingSubmissions = new AtomicLong();
@@ -163,9 +164,7 @@ public final class BatchProcessor<M> implements Processor<M> {
                 return completed(DeliveryResult.permanentFrom("batch cap", failure, provenance));
             }
         }
-        var metadata = context.metadata();
-        var key = computeKey(metadata);
-        var detachedContext = ConsumeContext.of(metadata, Deadline.never());
+        var partition = partitionOf(context.metadata());
         // A submission the sizer could not weigh is charged by its items instead of its bytes.
         var unweighedItems = bytes == 0 ? items : 0;
         Batch snapshot;
@@ -173,28 +172,21 @@ public final class BatchProcessor<M> implements Processor<M> {
             if (closed) {
                 return completed(DeliveryResult.shuttingDown("batch processor is shutting down", provenance));
             }
-            if (!admit(key, bytes, unweighedItems)) {
+            if (!admit(partition, bytes, unweighedItems)) {
                 return completed(DeliveryResult.admissionRefused(
                         "batch processor admission limit reached", null, provenance));
             }
-            var batch = buffers.get(key);
-            if (batch == null) {
-                batch = new Batch();
-                buffers.put(key, batch);
-            }
+            var batch = buffers.computeIfAbsent(partition, Batch::new);
             var wasEmpty = batch.parts.isEmpty();
             batch.parts.add(in);
             batch.items += items;
             batch.bytes += bytes;
             batch.unweighedItems += unweighedItems;
             batch.submissions++;
-            // Accepted work must not retain a transport request's cancellation/deadline state. Keep
-            // immutable client metadata for routing while giving downstream delivery its own lifetime.
-            batch.lastContext = detachedContext;
             if (wasEmpty) {
-                scheduleTimeout(batch, key);
+                scheduleTimeout(batch);
             }
-            snapshot = shouldFlush(batch) ? removeLocked(key) : null;
+            snapshot = shouldFlush(batch) ? removeLocked(partition) : null;
             if (snapshot != null) {
                 // The flush is performed while holding the same admission lock. Therefore a concurrent
                 // flush cannot establish a barrier between removing this snapshot and queue admission.
@@ -204,7 +196,7 @@ public final class BatchProcessor<M> implements Processor<M> {
         return completed(DeliveryResult.accepted(provenance));
     }
 
-    private boolean admit(MetadataBatchKey key, long bytes, long unweighedItems) {
+    private boolean admit(ClientMetadata partition, long bytes, long unweighedItems) {
         if (pendingSubmissions.get() >= maxPendingSubmissions) {
             return false;
         }
@@ -218,7 +210,7 @@ public final class BatchProcessor<M> implements Processor<M> {
         if (unweighedItems > 0 && pendingItems > 0 && unweighedItems > maxPendingItems - pendingItems) {
             return false;
         }
-        if (!buffers.containsKey(key) && buffers.size() >= maxPartitions) {
+        if (!buffers.containsKey(partition) && buffers.size() >= maxPartitions) {
             return false;
         }
         pendingSubmissions.incrementAndGet();
@@ -233,42 +225,43 @@ public final class BatchProcessor<M> implements Processor<M> {
         pendingUnweighedItems.addAndGet(-unweighedItems);
     }
 
-    private MetadataBatchKey computeKey(ClientMetadata metadata) {
+    /// The metadata every submission of a batch shares, which is both the key a batch is buffered under
+    /// and the metadata it is delivered with: the configured headers and nothing else. The other headers
+    /// and the principal describe one submission, and attributing them to the whole batch would route
+    /// one client's telemetry as another's. A header the client did not send stays absent, which
+    /// differs from one it sent without values.
+    private ClientMetadata partitionOf(ClientMetadata metadata) {
         if (metadataKeys.isEmpty()) {
-            return MetadataBatchKey.GLOBAL;
+            return ClientMetadata.empty();
         }
-        var headers = metadata.headers();
-        var values = new ArrayList<@Nullable List<String>>(metadataKeys.size());
-        for (var key : metadataKeys) {
-            var value = headers.get(key);
-            values.add(value == null ? null : List.copyOf(value));
-        }
-        return new MetadataBatchKey(values);
+        var shared = new HashMap<String, List<String>>(metadata.headers());
+        shared.keySet().retainAll(metadataKeys);
+        return new ClientMetadata(Optional.empty(), shared);
     }
 
     private boolean shouldFlush(Batch batch) {
         return batch.items >= sendBatchSize || sendBatchMaxBytes > 0 && batch.bytes >= sendBatchMaxBytes;
     }
 
-    private void scheduleTimeout(Batch batch, MetadataBatchKey key) {
+    private void scheduleTimeout(Batch batch) {
         var exec = scheduler;
         if (timeoutNanos <= 0 || exec == null) {
             return;
         }
-        batch.timer = exec.schedule(() -> onTimeout(key), timeoutNanos, TimeUnit.NANOSECONDS);
+        batch.timer = exec.schedule(() -> onTimeout(batch.metadata), timeoutNanos, TimeUnit.NANOSECONDS);
     }
 
-    private void onTimeout(MetadataBatchKey key) {
+    private void onTimeout(ClientMetadata partition) {
         synchronized (lock) {
-            var snapshot = removeLocked(key);
+            var snapshot = removeLocked(partition);
             if (snapshot != null && !snapshot.parts.isEmpty()) {
                 enqueue(snapshot);
             }
         }
     }
 
-    private @Nullable Batch removeLocked(MetadataBatchKey key) {
-        var batch = buffers.remove(key);
+    private @Nullable Batch removeLocked(ClientMetadata partition) {
+        var batch = buffers.remove(partition);
         if (batch != null && batch.timer != null) {
             batch.timer.cancel(false);
         }
@@ -276,7 +269,9 @@ public final class BatchProcessor<M> implements Processor<M> {
     }
 
     private void enqueue(Batch batch) {
-        var context = Objects.requireNonNull(batch.lastContext, "buffered context");
+        // Accepted work must not retain a transport request's cancellation and deadline, so downstream
+        // delivery gets a lifetime of its own.
+        var context = ConsumeContext.of(batch.metadata, Deadline.never());
         List<Payload<M>> units;
         try {
             units = unitsOf(batch);
@@ -371,8 +366,8 @@ public final class BatchProcessor<M> implements Processor<M> {
     }
 
     private void enqueueAllLocked() {
-        for (var key : new ArrayList<>(buffers.keySet())) {
-            var snapshot = removeLocked(key);
+        for (var partition : new ArrayList<>(buffers.keySet())) {
+            var snapshot = removeLocked(partition);
             if (snapshot != null && !snapshot.parts.isEmpty()) {
                 enqueue(snapshot);
             }
@@ -451,33 +446,16 @@ public final class BatchProcessor<M> implements Processor<M> {
     }
 
     private final class Batch {
+        private final ClientMetadata metadata;
         private final List<M> parts = new ArrayList<>();
         private long items;
         private long bytes;
         private long unweighedItems;
         private long submissions;
-        private @Nullable ConsumeContext lastContext;
         private @Nullable ScheduledFuture<?> timer;
-    }
 
-    private static final class MetadataBatchKey {
-        private static final MetadataBatchKey GLOBAL = new MetadataBatchKey(List.of());
-        private final List<@Nullable List<String>> values;
-
-        private MetadataBatchKey(List<@Nullable List<String>> values) {
-            // List.copyOf rejects null elements, but null distinguishes an unset metadata key from
-            // an explicitly empty header list and is part of the partition key.
-            this.values = Collections.unmodifiableList(new ArrayList<>(values));
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof MetadataBatchKey key && values.equals(key.values);
-        }
-
-        @Override
-        public int hashCode() {
-            return values.hashCode();
+        private Batch(ClientMetadata metadata) {
+            this.metadata = metadata;
         }
     }
 
