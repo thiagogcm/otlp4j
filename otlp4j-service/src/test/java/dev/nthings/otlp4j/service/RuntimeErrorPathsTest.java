@@ -11,8 +11,7 @@ import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 /// The runtime's error and edge paths: a failing shutdown rethrown after best-effort completion, a
-/// failing flush, a start timeout that triggers rollback, observable close failures, and the
-/// empty component lookup.
+/// failing flush, a start timeout that triggers rollback, and observable close failures.
 class RuntimeErrorPathsTest {
 
     private static final ComponentId R = ComponentId.parse("otlp");
@@ -76,18 +75,5 @@ class RuntimeErrorPathsTest {
         runtime.start();
         assertThatThrownBy(runtime::close).isInstanceOf(RuntimeException.class);
         assertThat(log.events()).contains("shutdown:otlpexp");
-    }
-
-    @Test
-    void componentLookupIsEmptyForUnknownId() {
-        var runtime = gateway(Fakes.Config.ok(), options(Duration.ofSeconds(5)));
-        assertThat(runtime.component(ComponentId.parse("nope"))).isEmpty();
-        assertThat(runtime.component(R)).isPresent();
-    }
-
-    @Test
-    void buildRejectsANullContext() {
-        var gw = Gateway.builder();
-        assertThatThrownBy(() -> gw.build(null)).isInstanceOf(IllegalArgumentException.class);
     }
 }

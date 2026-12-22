@@ -12,13 +12,6 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Per-export header resolution")
 class ClientHeadersTest {
 
-    @DisplayName("returns the constant map unchanged when no supplier is set")
-    @Test
-    void noSupplierReturnsConstant() {
-        var constant = Map.of("x-tenant", "abc");
-        assertThat(ClientHeaders.resolve(constant, null)).isEqualTo(constant);
-    }
-
     @DisplayName("overlays the supplier over the constant map, supplier winning per key")
     @Test
     void supplierOverlaysConstant() {

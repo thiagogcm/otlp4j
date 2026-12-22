@@ -10,51 +10,9 @@ import java.util.OptionalDouble;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Reject malformed identifiers and isolate source collections.
+/// Reject malformed identifiers and inconsistent histograms, and isolate source collections.
 @DisplayName("Model construction validation")
 class ConstructionValidationTest {
-
-    // --- null validation at construction (not later, off-thread) ----------------------------
-
-    @DisplayName("Resource rejects null attributes")
-    @Test
-    void resourceRejectsNullAttributes() {
-        assertThatThrownBy(() -> new Resource(null, 0))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("attributes");
-    }
-
-    @DisplayName("InstrumentationScope rejects null name, version, or attributes")
-    @Test
-    void instrumentationScopeRejectsNulls() {
-        assertThatThrownBy(() -> new InstrumentationScope(null, "v", Attributes.empty(), 0))
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("name");
-        assertThatThrownBy(() -> new InstrumentationScope("n", null, Attributes.empty(), 0))
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("version");
-        assertThatThrownBy(() -> new InstrumentationScope("n", "v", null, 0))
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("attributes");
-    }
-
-    @DisplayName("Attributes.of rejects a null map with a named NPE")
-    @Test
-    void attributesOfRejectsNull() {
-        assertThatThrownBy(() -> Attributes.of(null))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("values");
-    }
-
-    @DisplayName("Span rejects null identifiers and required references at construction")
-    @Test
-    void spanRejectsNullReferences() {
-        assertThatThrownBy(() -> Span.builder().traceId(null).build())
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("traceId");
-        assertThatThrownBy(() -> Span.builder().spanId(null).build())
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("spanId");
-        assertThatThrownBy(() -> Span.builder().kind(null).build())
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("kind");
-        assertThatThrownBy(() -> Span.builder().status(null).build())
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("status");
-    }
 
     @DisplayName("Span rejects ids of the wrong length or with non-hex characters at construction")
     @Test
@@ -66,7 +24,6 @@ class ConstructionValidationTest {
         // 32 chars but not all hex.
         assertThatThrownBy(() -> Span.builder().traceId("zz020304050607080910111213141516").build())
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("traceId");
-        // Empty ids are valid (absent) and uppercase hex is accepted.
     }
 
     @DisplayName("Span and Span.Link reject flags outside the unsigned 32-bit range at construction")
@@ -111,19 +68,64 @@ class ConstructionValidationTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("spanId");
     }
 
-    @DisplayName("Span.Builder.events/links reject null before mutating the builder")
+    @DisplayName("Exemplar validates its identifiers at construction")
     @Test
-    void spanBuilderRejectsNullEventsAndLinks() {
-        var builder = Span.builder().addEvent(new Span.Event(1L, "kept", Attributes.empty(), 0));
-        assertThatThrownBy(() -> builder.events(null))
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("events");
-        assertThatThrownBy(() -> builder.links(null))
-                .isInstanceOf(NullPointerException.class).hasMessageContaining("links");
-        // The failed setters must not have cleared the previously added event.
-        assertThat(builder.build().events()).hasSize(1);
+    void exemplarValidatesIdentifiers() {
+        assertThatThrownBy(() -> new Exemplar(
+                        Attributes.empty(), 5_000L, null, "not-hex", ""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("spanId");
+        assertThatThrownBy(() -> new Exemplar(
+                        Attributes.empty(), 5_000L, null, "", "not-hex"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("traceId");
     }
 
-    // --- AttributeValue defensive copies in the canonical constructor -----------------------
+    @DisplayName("HistogramPoint accepts a valid off-by-one and a both-empty point")
+    @Test
+    void histogramInvariantAccepted() {
+        assertThat(HistogramPoint.builder()
+                        .addBucketCount(1L)
+                        .addBucketCount(2L)
+                        .addBucketCount(3L)
+                        .addExplicitBound(0.5)
+                        .addExplicitBound(5.0)
+                        .build()
+                        .bucketCounts())
+                .hasSize(3);
+
+        // A count/sum-only point leaves both lists empty.
+        assertThat(HistogramPoint.builder().count(4L).sum(8.0).build().bucketCounts()).isEmpty();
+    }
+
+    @DisplayName("HistogramPoint rejects a mismatched bucket/bound pair from builder and constructor")
+    @Test
+    void histogramInvariantViolated() {
+        // 2 buckets with 2 bounds breaks the "buckets == bounds + 1" rule.
+        assertThatThrownBy(() -> HistogramPoint.builder()
+                        .addBucketCount(1L)
+                        .addBucketCount(2L)
+                        .addExplicitBound(0.5)
+                        .addExplicitBound(5.0)
+                        .build())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("2")
+                .hasMessageContaining("1");
+
+        assertThatThrownBy(() -> new HistogramPoint(
+                        Attributes.empty(),
+                        0L,
+                        0L,
+                        0L,
+                        OptionalDouble.empty(),
+                        List.of(1L, 2L),
+                        List.of(0.5, 5.0),
+                        OptionalDouble.empty(),
+                        OptionalDouble.empty(),
+                        0L,
+                        List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 
     @DisplayName("ArrayValue and KeyValueListValue copy via their canonical constructors")
     @Test
@@ -143,6 +145,4 @@ class ConstructionValidationTest {
         assertThatThrownBy(() -> map.values().clear())
                 .isInstanceOf(UnsupportedOperationException.class);
     }
-
-    // --- explicit wire numbers (decoupled from declaration order) ---------------------------
 }

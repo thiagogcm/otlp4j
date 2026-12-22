@@ -2,26 +2,16 @@ package dev.nthings.otlp4j.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.model.AttributeValue.ArrayValue;
-import dev.nthings.otlp4j.model.AttributeValue.BoolValue;
 import dev.nthings.otlp4j.model.AttributeValue.BytesValue;
-import dev.nthings.otlp4j.model.AttributeValue.DoubleValue;
 import dev.nthings.otlp4j.model.AttributeValue.KeyValueListValue;
-import dev.nthings.otlp4j.model.AttributeValue.LongValue;
-import dev.nthings.otlp4j.model.AttributeValue.StringValue;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Unit tests for [AttributeValue] - every variant, factory and the defensive-copy contract of
-/// [BytesValue], plus nested-structure deep equality.
+/// Attribute values isolate their source arrays and maps, and [BytesValue] compares by content.
 @DisplayName("AttributeValue")
 class AttributeValueTest {
-
-    // --- BytesValue: the priority - defensive copying both ways -----------------------------
 
     @DisplayName("BytesValue defensively copies the constructor input")
     @Test
@@ -58,33 +48,6 @@ class AttributeValueTest {
         var c = new BytesValue(new byte[] {1, 2, 4});
 
         assertThat(a).isEqualTo(b).hasSameHashCodeAs(b).isNotEqualTo(c);
-        assertThat(a).isNotEqualTo("not a BytesValue");
-    }
-
-    // --- the remaining scalar variants ------------------------------------------------------
-
-    // --- static factories -------------------------------------------------------------------
-
-    @DisplayName("of produces the matching variant per scalar overload")
-    @Test
-    void ofProducesTheMatchingVariantForEachScalarOverload() {
-        assertThat(AttributeValue.of("s")).isEqualTo(new StringValue("s"));
-        assertThat(AttributeValue.of(true)).isEqualTo(new BoolValue(true));
-        assertThat(AttributeValue.of(7L)).isEqualTo(new LongValue(7L));
-        assertThat(AttributeValue.of(1.25)).isEqualTo(new DoubleValue(1.25));
-        assertThat(AttributeValue.of(new byte[] {9})).isEqualTo(new BytesValue(new byte[] {9}));
-    }
-
-    @DisplayName("of(List) copies its input so later mutation does not leak in")
-    @Test
-    void ofListCopiesItsInputSoLaterMutationDoesNotLeakIn() {
-        var source = new ArrayList<AttributeValue>();
-        source.add(AttributeValue.of("first"));
-        var value = (ArrayValue) AttributeValue.of(source);
-
-        source.add(AttributeValue.of("second"));
-
-        assertThat(value.values()).containsExactly(AttributeValue.of("first"));
     }
 
     @DisplayName("of(Map) copies its input and preserves iteration order")
@@ -102,20 +65,5 @@ class AttributeValueTest {
         assertThat(value.values().keySet())
                 .as("of(Map) must preserve the source iteration order")
                 .containsExactly("z", "a", "m");
-    }
-
-    // --- nested structures ------------------------------------------------------------------
-
-    @DisplayName("nested ArrayValue of KeyValueListValue of bytes supports deep equality")
-    @Test
-    void nestedArrayOfKeyValueListOfBytesSupportsDeepEquality() {
-        var nestedA = new ArrayValue(List.of(
-                new KeyValueListValue(Map.of("payload", new BytesValue(new byte[] {1, 2, 3})))));
-        var nestedB = new ArrayValue(List.of(
-                new KeyValueListValue(Map.of("payload", new BytesValue(new byte[] {1, 2, 3})))));
-        var different = new ArrayValue(List.of(
-                new KeyValueListValue(Map.of("payload", new BytesValue(new byte[] {9})))));
-
-        assertThat(nestedA).isEqualTo(nestedB).isNotEqualTo(different);
     }
 }

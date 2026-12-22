@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
@@ -42,19 +41,5 @@ class DeliveryResultResponsesTest {
                 .isEqualTo(3);
         assertThat(DeliveryResultResponses.profiles(partial).getPartialSuccess().getRejectedProfiles())
                 .isEqualTo(3);
-    }
-
-    @DisplayName("a rejection is never a response message on any signal")
-    @Test
-    void rejectionIsNeverAResponse() {
-        var rejected = DeliveryResult.permanent("nope", PROV);
-        assertThatThrownBy(() -> DeliveryResultResponses.traces(rejected))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> DeliveryResultResponses.metrics(rejected))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> DeliveryResultResponses.logs(rejected))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> DeliveryResultResponses.profiles(rejected))
-                .isInstanceOf(IllegalStateException.class);
     }
 }

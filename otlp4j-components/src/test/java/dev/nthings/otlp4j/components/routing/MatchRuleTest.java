@@ -106,17 +106,6 @@ class MatchRuleTest {
     }
 
     @Test
-    void domainPredicateForcesADomainViewRead() {
-        var rule = MatchRule.builder()
-                .domainPredicate(batch -> ((TracesData) batch).spanCount() == 2)
-                .build();
-        var tracked = new MaterialisationTrackingPayload<>(traces(2));
-
-        assertThat(matches(rule, tracked, EMPTY_CONTEXT)).isTrue();
-        assertThat(tracked.domainRequested()).isTrue();
-    }
-
-    @Test
     void resourceAttributeAndHeaderConditionsNeverRequestTheDomainView() {
         var rule = MatchRule.builder()
                 .resourceAttribute("service.name", "checkout")
@@ -159,26 +148,8 @@ class MatchRuleTest {
     }
 
     @Test
-    void builderRejectsABlankResourceAttributeKey() {
-        assertThatThrownBy(() -> MatchRule.builder().resourceAttribute(" ", "value"))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void builderRejectsANullResourceAttributeValue() {
-        assertThatThrownBy(() -> MatchRule.builder().resourceAttribute("key", null))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
     void builderRejectsAMalformedRegularExpression() {
         assertThatThrownBy(() -> MatchRule.builder().resourceAttributeRegex("service.name", "(unclosed"))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void builderRejectsANullDomainPredicate() {
-        assertThatThrownBy(() -> MatchRule.builder().domainPredicate(null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.components.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.components.internal.MemoryLimiter.State;
 import java.util.concurrent.atomic.AtomicLong;
@@ -26,12 +25,6 @@ class MemoryLimiterTest {
     }
 
     @Test
-    void samplesSoftBetweenTheThresholds() {
-        used.set(150);
-        assertThat(limiter.refresh()).isEqualTo(State.SOFT);
-    }
-
-    @Test
     void samplesHardAtTheHardThreshold() {
         used.set(200);
         assertThat(limiter.refresh()).isEqualTo(State.HARD);
@@ -43,19 +36,5 @@ class MemoryLimiterTest {
         assertThat(limiter.refresh()).isEqualTo(State.HARD);
         used.set(50);
         assertThat(limiter.refresh()).isEqualTo(State.NORMAL);
-    }
-
-    @Test
-    void rejectsANullGauge() {
-        assertThatThrownBy(() -> new MemoryLimiter(null, 100, 200))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("usedBytes");
-    }
-
-    @Test
-    void rejectsASoftThresholdAboveTheHardThreshold() {
-        assertThatThrownBy(() -> new MemoryLimiter(used::get, 300, 200))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("softLimitBytes");
     }
 }

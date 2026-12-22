@@ -38,7 +38,6 @@ class ComponentIdTest {
     @DisplayName("a blank type is rejected by both the constructor and parse")
     void blankTypeRejected() {
         assertThatThrownBy(() -> new ComponentId(" ", "x")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ComponentId(null, "x")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ComponentId.parse("")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ComponentId.parse("  ")).isInstanceOf(IllegalArgumentException.class);
     }

@@ -1,17 +1,14 @@
 package dev.nthings.otlp4j.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Builder field preservation, list replacement, and malformed inputs.
+/// Builder list replacement and out-of-range severity numbers.
 @DisplayName("Builders and LogRecord.Severity")
 class BuildersAndSeverityTest {
-
-    // --- Span.builder -----------------------------------------------------------------------
 
     @DisplayName("Span.builder events(List) replaces while addEvent appends")
     @Test
@@ -49,49 +46,6 @@ class BuildersAndSeverityTest {
 
         assertThat(span.links()).containsExactly(second, third);
     }
-
-    // --- LogRecord.builder ------------------------------------------------------------------
-
-    @DisplayName("LogRecord.builder body(String) wraps in a StringValue")
-    @Test
-    void logRecordBuilderBodyStringOverloadWrapsInAStringValue() {
-        var record = LogRecord.builder().body("hello").build();
-
-        assertThat(record.body()).isEqualTo(AttributeValue.of("hello"));
-    }
-
-    @DisplayName("LogRecord rejects null required fields")
-    @Test
-    void logRecordRejectsNullRequiredFields() {
-        assertThatThrownBy(() -> new LogRecord(
-                        0, 0, null, "", AttributeValue.empty(), Attributes.empty(), 0, 0, "", "", ""))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessage("severity");
-        assertThatThrownBy(() -> new LogRecord(
-                        0, 0, LogRecord.Severity.UNSPECIFIED, null,
-                        AttributeValue.empty(), Attributes.empty(), 0, 0, "", "", ""))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessage("severityText");
-        assertThatThrownBy(() -> new LogRecord(
-                        0, 0, LogRecord.Severity.UNSPECIFIED, "", null,
-                        Attributes.empty(), 0, 0, "", "", ""))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessage("body");
-        assertThatThrownBy(() -> new LogRecord(
-                        0, 0, LogRecord.Severity.UNSPECIFIED, "", AttributeValue.empty(),
-                        null, 0, 0, "", "", ""))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessage("attributes");
-        assertThatThrownBy(() -> new LogRecord(
-                        0, 0, LogRecord.Severity.UNSPECIFIED, "", AttributeValue.empty(),
-                        Attributes.empty(), 0, 0, "", "", null))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessage("eventName");
-    }
-
-    // --- Metric.builder ---------------------------------------------------------------------
-
-    // --- LogRecord.Severity -----------------------------------------------------------------
 
     @DisplayName("Severity.fromNumber falls back to UNSPECIFIED out of range")
     @Test

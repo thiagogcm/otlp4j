@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.core.signal;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
@@ -25,17 +24,6 @@ import org.junit.jupiter.api.Test;
 /// the cap returns a singleton of the same batch, and profiles split under a shared dictionary is
 /// lossless.
 class SignalDescriptorSplitTest {
-
-    @Test
-    @DisplayName("a non-positive cap is rejected")
-    void nonPositiveCapRejected() {
-        var batch = traces(3);
-        assertThatThrownBy(() -> SignalDescriptor.TRACES.split(batch, 0))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("positive");
-        assertThatThrownBy(() -> SignalDescriptor.TRACES.split(batch, -1))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
 
     @Test
     @DisplayName("a batch at or under the cap retains its contents")

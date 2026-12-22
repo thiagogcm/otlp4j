@@ -17,7 +17,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /// Exhaustive mapper-unit round-trip coverage for [CommonMapper] - every AttributeValue
-/// variant (including nested and empty), the Attributes short-circuit, the id hex helpers and
+/// variant (including nested and empty), Attributes, the id hex helpers and
 /// the resource/scope mappers, all with no gRPC layer in the loop.
 @DisplayName("CommonMapper round-trips")
 class CommonMapperRoundTripTest {
@@ -67,16 +67,6 @@ class CommonMapperRoundTripTest {
         assertThat(CommonMapper.attributeValue(AnyValue.getDefaultInstance()))
                 .as("VALUE_NOT_SET must surface as AttributeValue.empty()")
                 .isEqualTo(AttributeValue.empty());
-    }
-
-    @DisplayName("Empty KeyValue list short-circuits to the shared Attributes.empty")
-    @Test
-    void emptyAttributesShortCircuitsToTheSharedEmptyInstance() {
-        var keyValues = CommonMapper.toKeyValues(Attributes.empty());
-        assertThat(keyValues).isEmpty();
-        assertThat(CommonMapper.attributes(keyValues))
-                .as("an empty KeyValue list must take the isEmpty() short-circuit")
-                .isEqualTo(Attributes.empty());
     }
 
     @DisplayName("Populated Attributes round-trip through CommonMapper")

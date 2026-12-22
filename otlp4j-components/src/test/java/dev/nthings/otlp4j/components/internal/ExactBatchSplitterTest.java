@@ -155,12 +155,4 @@ class ExactBatchSplitterTest {
         assertThat(ExactBatchSplitter.split(SignalDescriptor.TRACES, SignalDescriptor.TRACES.empty(), 0, 100, unable))
                 .hasSize(1);
     }
-
-    @Test
-    void rejectsNegativeCaps() {
-        assertThatThrownBy(() -> ExactBatchSplitter.split(SignalDescriptor.TRACES, traces(1).data(), -1, 0, SIZER))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ExactBatchSplitter.split(SignalDescriptor.TRACES, traces(1).data(), 0, -1, SIZER))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
 }

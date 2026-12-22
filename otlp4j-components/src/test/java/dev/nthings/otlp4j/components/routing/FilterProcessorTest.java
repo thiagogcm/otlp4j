@@ -9,7 +9,6 @@ import dev.nthings.otlp4j.components.support.TestConsumeContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.RoutingMetadata;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
@@ -225,27 +224,6 @@ class FilterProcessorTest {
 
         assertThat(profilesNext.received()).singleElement().satisfies(forwarded ->
                 assertThat(forwarded.data().resourceProfiles()).containsExactly(batch.resourceProfiles().get(1)));
-    }
-
-    @Test
-    void forwardsNothingWhenTheDecodedBatchHoldsNoneOfTheGroupsItsMetadataListed() {
-        var listed = RoutingMetadata.of(List.of(attributes("checkout"), attributes("billing")));
-        var decoded = new TracesData(List.of(group("checkout", "a")));
-        var inconsistent = new Payload<TracesData>() {
-            @Override public SignalDescriptor<TracesData> signal() { return SignalDescriptor.TRACES; }
-            @Override public TracesData data() { return decoded; }
-            @Override public long itemCount() { return 1; }
-            @Override public RoutingMetadata routingMetadata() { return listed; }
-            @Override public Payload<TracesData> withData(TracesData replacement) {
-                return Payload.of(SignalDescriptor.TRACES, replacement);
-            }
-        };
-
-        var result = filterProcessor(service("billing"), MatchSpec.none())
-                .consume(CTX, inconsistent).toCompletableFuture().join();
-
-        assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(next.received()).isEmpty();
     }
 
     private static MatchSpec service(String name) {

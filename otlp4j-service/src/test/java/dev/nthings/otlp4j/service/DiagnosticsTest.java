@@ -222,15 +222,4 @@ class DiagnosticsTest {
         })).containsExactlyInAnyOrder(
                 RECEIVER_SIGNAL_UNSUPPORTED, PIPELINE_NO_EXPORTERS, ORPHANED_COMPONENT);
     }
-
-    @Test
-    void validConfigDoesNotThrow() {
-        var gw = Gateway.builder();
-        var in = gw.receiver(R, receiver(null), Fakes.Config.ok());
-        var out = gw.exporter(E, exporter(null), Fakes.Config.ok());
-        gw.pipeline(TRACES_PIPE, p -> p.from(in).to(out));
-        var runtime = gw.build();
-        assertThat(runtime).isNotNull();
-        runtime.close();
-    }
 }

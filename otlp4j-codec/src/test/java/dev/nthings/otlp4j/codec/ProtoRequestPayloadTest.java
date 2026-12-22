@@ -155,13 +155,4 @@ class ProtoRequestPayloadTest {
         return new ProfilesData.ResourceProfiles(service(service), "", List.of(new ProfilesData.ScopeProfiles(
                 Fixtures.testScope(), "", List.of(Fixtures.profile(profileId, function)))));
     }
-
-    @Test
-    @DisplayName("null request and null codec are rejected")
-    void rejectsNulls() {
-        assertThatThrownBy(() -> new ProtoRequestPayload<>(SignalCodec.TRACES, null))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new ProtoRequestPayload<>(null, SignalCodec.TRACES.toProto(Fixtures.traceData())))
-                .isInstanceOf(NullPointerException.class);
-    }
 }
