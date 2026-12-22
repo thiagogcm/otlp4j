@@ -115,6 +115,7 @@ class ArmeriaRetryRulesTest {
         @Test
         void retryableStatusRetries() {
             assertThat(ArmeriaRetryRules.decideHttp(503, false).kind()).isEqualTo(Kind.RETRY_DEFAULT);
+            assertThat(ArmeriaRetryRules.decideHttp(408, false).kind()).isEqualTo(Kind.RETRY_DEFAULT);
             assertThat(ArmeriaRetryRules.decideHttp(429, false).kind()).isEqualTo(Kind.RETRY_DEFAULT);
             assertThat(ArmeriaRetryRules.decideHttp(504, false).kind()).isEqualTo(Kind.RETRY_DEFAULT);
         }

@@ -236,7 +236,7 @@ class ExporterFailureClassificationTest {
     // --- HTTP exporter -------------------------------------------------------------------------
 
     @ParameterizedTest
-    @ValueSource(ints = {429, 502, 503, 504})
+    @ValueSource(ints = {408, 429, 502, 503, 504})
     @DisplayName("an HTTP status the OTLP spec says to retry is a retryable downstream rejection")
     void httpRetryableStatus(int status) throws Exception {
         var server = http(status);
@@ -249,7 +249,7 @@ class ExporterFailureClassificationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {400, 401, 403, 404, 408, 413, 500, 501, 301})
+    @ValueSource(ints = {400, 401, 403, 404, 413, 500, 501, 301})
     @DisplayName("any other non-2xx HTTP status is a permanent downstream rejection")
     void httpPermanentStatus(int status) throws Exception {
         var server = http(status);

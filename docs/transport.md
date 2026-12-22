@@ -167,7 +167,7 @@ This authenticates certificates at the transport layer. Application authorizatio
 
 | Protocol | Retry decisions |
 | --- | --- |
-| HTTP | Retry `429`, `502`, `503`, and `504`, plus transport failures; `408` is not retried |
+| HTTP | Retry `408`, `429`, `502`, `503`, and `504`, plus transport failures |
 | gRPC | Retry `CANCELLED`, `DEADLINE_EXCEEDED`, `ABORTED`, `OUT_OF_RANGE`, `UNAVAILABLE`, and `DATA_LOSS`, plus transport failures |
 | gRPC resource exhaustion | Retry `RESOURCE_EXHAUSTED` only with a valid positive `RetryInfo` delay |
 
@@ -186,7 +186,7 @@ One redelivery attempt is one `export` call, so a payload reaches the wire up to
 
 | Wire outcome | Result |
 | --- | --- |
-| HTTP `429`, `502`, `503`, `504`, a retryable gRPC status, or a transport failure (refused, reset, closed connection, TLS failure) | Retryable, downstream, with the server's wait hint when hints are respected |
+| HTTP `408`, `429`, `502`, `503`, `504`, a retryable gRPC status, or a transport failure (refused, reset, closed connection, TLS failure) | Retryable, downstream, with the server's wait hint when hints are respected |
 | Any other non-2xx HTTP status or gRPC status, `RESOURCE_EXHAUSTED` without `RetryInfo`, or a negative gRPC pushback | Permanent, downstream |
 | Total deadline expires | Retryable, reason `TIMEOUT`, downstream |
 | Request cannot be prepared (over `maxRequestBytes`, invalid supplied header, unmarshallable payload) | Permanent, not downstream |

@@ -81,9 +81,9 @@ final class ArmeriaRetryRules {
     /// when the response carries a valid positive `RetryInfo` delay.
     private static final Set<Integer> RETRYABLE_GRPC = Set.of(1, 4, 8, 10, 11, 14, 15);
 
-    /// HTTP statuses the client retries: 429, 502, 503, and 504. Request timeout (408) is permanent
-    /// because it does not establish that retrying the request is safe.
-    private static final Set<Integer> RETRYABLE_HTTP = Set.of(429, 502, 503, 504);
+    /// HTTP statuses the client retries, the ones the OTLP/HTTP specification lists as retryable:
+    /// 408, 429, 502, 503, and 504.
+    private static final Set<Integer> RETRYABLE_HTTP = Set.of(408, 429, 502, 503, 504);
 
     private static final Metadata.Key<String> PUSHBACK_KEY =
             Metadata.Key.of(PUSHBACK_MS, Metadata.ASCII_STRING_MARSHALLER);
