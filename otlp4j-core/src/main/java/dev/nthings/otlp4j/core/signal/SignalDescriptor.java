@@ -111,8 +111,8 @@ public final class SignalDescriptor<T> {
     /// across the returned sub-batches equal the input's item count.
     ///
     /// A batch already at or under the cap is returned as a singleton list of that same batch, with no
-    /// copy. This is the generic mechanism a batch processor uses to honour a send-batch maximum size
-    /// without a per-signal switch.
+    /// copy. This is the generic mechanism a delivery queue uses to cut a payload down to its request
+    /// size without a per-signal switch.
     ///
     /// @param batch    the batch to partition
     /// @param maxItems the maximum item count per sub-batch, which must be positive

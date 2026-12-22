@@ -65,26 +65,37 @@ An endpoint URL's scheme selects plaintext or TLS. A URL sets the port: its own,
 | Maximum attempts, including the initial request | 5 |
 | Backoff initial delay, multiplier, jitter, cap | 1 second, `1.5`, `0.5`, 5 seconds |
 | Respect positive server retry hints | `true` |
-| Graph exporter queue | 1,000 entries per signal, 10 consumers, `FAIL` when full |
-| Graph exporter redelivery | 5 seconds initial delay, `1.5` multiplier, `0.5` jitter, 30 seconds cap, 5 minutes in total |
+| Graph exporter queue, batching, and redelivery | See [Exporter queues](delivery.md#exporter-queues) |
 
 The shared exporter record requires positive byte caps no larger than `Integer.MAX_VALUE`. To change size caps on an owned builder, create a configuration record and pass it through `.config(config)`.
 
 ### Queue and redelivery
 
-A graph exporter acknowledges a payload once it is in the exporter's own queue, and its workers then export it. An exporter id has one queue per signal, and all of its signals share one wire client. A queue redelivers a payload the destination failed retryably, which carries data through an outage longer than the wire retry. `DeliveryQueuePolicy` sets the capacity, consumer count, and full-queue behavior; `RedeliveryPolicy` sets the backoff and the total time to keep trying. See [Exporter queues and redelivery](delivery.md#exporter-queues-and-redelivery) for the semantics.
+A graph exporter acknowledges a payload once it is in the exporter's own queue. Its workers merge waiting payloads into requests and export them. An exporter id has one queue per signal, and all of its signals share one wire client. A queue redelivers a request the destination failed retryably, which carries data through an outage longer than the wire retry. See [Exporter queues](delivery.md#exporter-queues) for the semantics.
+
+| Policy | Sets |
+| --- | --- |
+| `DeliveryQueuePolicy` | Capacity in bytes, consumer count, full-queue behavior, and the batch policy |
+| `BatchPolicy` | Request size range in bytes, longest wait, and partition headers |
+| `RedeliveryPolicy` | Backoff and the total time to keep trying |
+
+This exporter holds up to 256 MiB per signal and waits up to one second to build requests of at least 2 MiB:
 
 ```java
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
+import dev.nthings.otlp4j.core.policy.BatchPolicy;
 import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import java.time.Duration;
+import java.util.List;
 
+var mib = 1024L * 1024;
 var config = OtlpExporterConfig.builder()
         .endpoint("backend.example.com", 4317)
-        .queue(new DeliveryQueuePolicy(5_000, 10, OverflowPolicy.FAIL))
+        .queue(new DeliveryQueuePolicy(256 * mib, 10, OverflowPolicy.FAIL,
+                new BatchPolicy(2 * mib, 4 * mib, Duration.ofSeconds(1), List.of())))
         .redelivery(new RedeliveryPolicy(
                 new BackoffPolicy(Duration.ofSeconds(2), 1.5, 0.5, Duration.ofSeconds(20)),
                 Duration.ofMinutes(10)))
@@ -178,9 +189,9 @@ Successful OTLP responses with partial rejection are terminal and are not retrie
 | Layer | Governs | Gives up |
 | --- | --- | --- |
 | Wire retry (`RetryPolicy`, `TimeoutPolicy`) | One `export` call: up to five attempts within the total timeout | When attempts or the total timeout run out, and `export` completes with the last outcome |
-| Queue redelivery (`RedeliveryPolicy`) | One queued payload: repeats the whole `export` call | When a wait would pass the five-minute budget, on a permanent rejection, or at shutdown |
+| Queue redelivery (`RedeliveryPolicy`) | One queued request: repeats the whole `export` call | When a wait would pass the five-minute budget, on a permanent rejection, or at shutdown |
 
-One redelivery attempt is one `export` call, so a payload reaches the wire up to five times per redelivery attempt by default. The redelivery wait is the larger of its jittered backoff and the retry-after hint the failed export carried. A permanent rejection and a partial success are never redelivered. Neither layer is persistent: a queued payload is lost when the process stops. An owned `OtlpExporter` has the wire retry alone, and final failure ends that export operation.
+One redelivery attempt is one `export` call, so a request reaches the wire up to five times per redelivery attempt by default. The redelivery wait is the larger of its jittered backoff and the retry-after hint the failed export carried. A permanent rejection and a partial success are never redelivered. Neither layer is persistent: queued telemetry is lost when the process stops. An owned `OtlpExporter` has the wire retry alone, and final failure ends that export operation.
 
 ### Export outcomes
 
@@ -221,7 +232,7 @@ Per-signal variables and receiver environment configuration are not implemented.
 
 ## Exact payload sizing
 
-`OtlpPayloadSizer.exact()` returns a `PayloadSizer` that weighs any payload at the exact serialized size of its OTLP export request. Pass it to a component that limits work in bytes when its payloads have no wire form of their own. The batch processor guide explains [when it is needed and what it costs](components.md#how-submissions-are-weighed).
+`OtlpPayloadSizer.exact()` returns a `PayloadSizer` that weighs any payload at the exact serialized size of its OTLP export request. Pass it to a [`QueuedExporter`](public-api.md#core-contracts) around your own exporter to bound that queue in OTLP bytes. A payload received over OTLP or already encoded is weighed at no cost. Any other payload is encoded to weigh it.
 
 ## Owned transports
 

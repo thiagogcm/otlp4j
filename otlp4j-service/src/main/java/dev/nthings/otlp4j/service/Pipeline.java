@@ -19,8 +19,8 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /// An owned, typed in-process pipeline backed by the gateway runtime.
-/// Buffering is explicit: [Builder#via] adds processors such as the bounded batch processor.
-/// Acceptance at a buffer transfers ownership; [#flush] reports subsequent delivery losses.
+/// Buffering belongs to the exporter: one with a queue acknowledges a batch once it is queued, which
+/// transfers ownership, and [#flush] reports subsequent delivery losses.
 /// @param <T> the domain batch type
 public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
     private final GatewayRuntime runtime;

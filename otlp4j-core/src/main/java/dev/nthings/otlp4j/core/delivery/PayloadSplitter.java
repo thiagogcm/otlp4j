@@ -1,0 +1,57 @@
+package dev.nthings.otlp4j.core.delivery;
+
+import dev.nthings.otlp4j.core.signal.PayloadSizer;
+import java.util.ArrayList;
+import java.util.List;
+
+/// Splits a payload into parts that weigh at most `maxBytes` each.
+///
+/// The signal's own lossless splitter cuts by item count, so a part's weight is only known once it is
+/// weighed, which can mean encoding it. A cut therefore aims at the item count the payload's weight
+/// suggests would fit, which saves the encodes that repeated halving would spend on the same items, and
+/// recurses into any part that is still too heavy. It never aims above half, because a part can weigh
+/// more than its share when items share overhead such as a profiles dictionary.
+///
+/// The cap yields where honouring it is impossible or absurd. One item above the cap stays whole. So
+/// does a payload whose parts would weigh over [#MAX_SPLIT_COST] times the payload: every part repeats
+/// its resource, scope and shared overhead, and when those nearly fill the cap each part holds few items
+/// and the parts together dwarf the payload.
+///
+/// @param maxBytes the weight to stay within
+/// @param sizer    weighs each part
+record PayloadSplitter(long maxBytes, PayloadSizer sizer) {
+
+    /// How many times its own weight a payload may cost to split. An ordinary split weighs about twice
+    /// the payload; items sharing overhead that takes up most of the cap can approach this.
+    private static final int MAX_SPLIT_COST = 64;
+
+    <T> List<WeighedPayload<T>> split(WeighedPayload<T> whole) {
+        if (whole.bytes() <= maxBytes || whole.items() <= 1) {
+            return List.of(whole);
+        }
+        var parts = new ArrayList<WeighedPayload<T>>();
+        var budget = whole.bytes() > Long.MAX_VALUE / MAX_SPLIT_COST ? Long.MAX_VALUE : whole.bytes() * MAX_SPLIT_COST;
+        return split(whole, budget, parts) < 0 ? List.of(whole) : List.copyOf(parts);
+    }
+
+    /// Adds the parts of `candidate` to `parts` and returns the weight left to spend, negative once the
+    /// split has cost too much.
+    private <T> long split(WeighedPayload<T> candidate, long budget, List<WeighedPayload<T>> parts) {
+        var items = candidate.items();
+        if (candidate.bytes() <= maxBytes || items <= 1) {
+            parts.add(candidate);
+            return budget;
+        }
+        var payload = candidate.payload();
+        var fitting = (long) ((double) items * maxBytes / candidate.bytes());
+        var remaining = budget;
+        for (var data : payload.signal().split(payload.data(), Math.clamp(fitting, 1, items / 2))) {
+            var part = WeighedPayload.of(payload.withData(data), sizer);
+            remaining = remaining < part.bytes() ? -1 : split(part, remaining - part.bytes(), parts);
+            if (remaining < 0) {
+                return remaining;
+            }
+        }
+        return remaining;
+    }
+}

@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.signal;
 
-import java.util.OptionalLong;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * One immutable, typed unit of telemetry flowing through a pipeline.
@@ -57,27 +58,30 @@ public interface Payload<T> {
     RoutingMetadata routingMetadata();
 
     /**
-     * Returns the exact size in bytes of this payload's OTLP encoding, when the payload has a wire
-     * form. A payload received over OTLP answers from its request at no cost. A payload that replaced
-     * one answers by encoding its batch once and keeping the result, so the call can be expensive. A
-     * payload built from a domain batch alone has no wire form and returns empty.
-     *
-     * @return the encoded size, or empty when this payload has no wire form
-     */
-    default OptionalLong encodedSize() {
-        return OptionalLong.empty();
-    }
-
-    /**
      * Returns an immutable payload carrying {@code replacement} for this payload's signal.
      *
      * <p>The replacement's item count and routing metadata are derived afresh. Implementations may
-     * return themselves when the replacement is the same object. A payload that reports an
-     * {@linkplain #encodedSize() encoded size} returns a replacement that reports one too.
+     * return themselves when the replacement is the same object.
      *
      * @param replacement the replacement domain batch
      * @return a payload carrying the replacement
      */
     Payload<T> withData(T replacement);
 
+    /**
+     * Returns one payload carrying this payload's resource groups followed by those of {@code others},
+     * in order. Implementations backed by a wire request may merge without materialising
+     * {@link #data()}.
+     *
+     * @param others the payloads to append, of the same signal
+     * @return the merged payload
+     */
+    default Payload<T> mergedWith(List<? extends Payload<T>> others) {
+        var batches = new ArrayList<T>(others.size() + 1);
+        batches.add(data());
+        for (var other : others) {
+            batches.add(other.data());
+        }
+        return withData(signal().merge(batches));
+    }
 }

@@ -6,9 +6,12 @@ import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.signal.PayloadSizer;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
@@ -34,9 +37,28 @@ final class DeliverySupport {
             new Provenance(ComponentId.parse("queue"), ComponentKind.EXPORTER, SignalDescriptor.TRACES);
     static final ConsumeContext CTX = ConsumeContext.of(
             ClientMetadata.empty(), Deadline.after(Duration.ofSeconds(30), Clock.systemUTC()));
+    static final ClientMetadata ANYONE = ClientMetadata.empty();
     static final Duration FIVE_SECONDS = Duration.ofSeconds(5);
 
+    /// Weighs a payload at one byte per span, so a test reads capacities and batch sizes in spans.
+    static final PayloadSizer SPANS = Payload::itemCount;
+
     private DeliverySupport() {}
+
+    /// A queue without batching or redelivery.
+    static DeliveryQueue<TracesData> queue(
+            DeliveryQueuePolicy policy, SignalConsumer<TracesData> next, QueueObserver observer) {
+        return new DeliveryQueue<>(policy, null, SPANS, next, PROV, observer);
+    }
+
+    /// The report of a flush that must drain within five seconds.
+    static FlushReport flushed(DeliveryQueue<?> queue) {
+        return queue.flush(FIVE_SECONDS).toCompletableFuture().join();
+    }
+
+    static FlushReport stopped(DeliveryQueue<?> queue) {
+        return queue.drainAndStop(FIVE_SECONDS).toCompletableFuture().join();
+    }
 
     static Payload<TracesData> traces(int spanCount) {
         var spans = new ArrayList<Span>();

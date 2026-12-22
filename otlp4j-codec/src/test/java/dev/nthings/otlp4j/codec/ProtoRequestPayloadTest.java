@@ -3,6 +3,8 @@ package dev.nthings.otlp4j.codec;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
@@ -18,8 +20,6 @@ import io.opentelemetry.proto.profiles.v1development.Sample;
 import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,7 +39,7 @@ class ProtoRequestPayloadTest {
     }
 
     @Test
-    @DisplayName("signal, count, size, and request answer from the carried proto")
+    @DisplayName("signal, count, size, and bytes answer from the carried proto")
     void answersFromProto() {
         var batch = Fixtures.traceData(
                 Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.CLIENT));
@@ -49,40 +49,27 @@ class ProtoRequestPayloadTest {
         assertThat(payload.signal()).isEqualTo(SignalDescriptor.TRACES);
         assertThat(payload.itemCount()).isEqualTo(2L);
         assertThat(PayloadWire.size(payload)).isEqualTo(request.getSerializedSize());
-        assertThat(payload.encodedSize()).hasValue(request.getSerializedSize());
-        assertThat(PayloadWire.request(SignalCodec.TRACES, payload).toByteArray()).isEqualTo(request.toByteArray());
-    }
-
-    @Test
-    @DisplayName("wire writing preserves the carried request")
-    void writesProtoBytes() throws IOException {
-        var payload = tracePayload();
-        var out = new ByteArrayOutputStream();
-        PayloadWire.write(SignalCodec.TRACES, payload, out);
-        assertThat(out.toByteArray()).isEqualTo(PayloadWire.request(SignalCodec.TRACES, payload).toByteArray());
+        assertThat(PayloadWire.bytes(payload)).isEqualTo(request.toByteString());
         assertThat(payload.dataMaterialized()).isFalse();
     }
 
     @Test
     @DisplayName("data decodes lazily and withData creates a domain-backed replacement")
-    void decodesLazily() {
+    void decodesLazily() throws InvalidProtocolBufferException {
         var payload = tracePayload();
         assertThat(payload.dataMaterialized()).isFalse();
         assertThat(payload.data().spans()).extracting(Span::name).containsExactly("a", "b");
         assertThat(payload.dataMaterialized()).isTrue();
         var replacement = Fixtures.traceData(Fixtures.span("c", Span.Kind.CLIENT));
         Payload<TracesData> replaced = payload.withData(replacement);
-        assertThat(PayloadWire.request(SignalCodec.TRACES, replaced)
+        assertThat(sent(SignalCodec.TRACES, replaced)
                 .getResourceSpans(0).getScopeSpans(0).getSpans(0).getName()).isEqualTo("c");
-        // A replacement of a payload that has a wire form keeps one, sized from its own encoding.
-        assertThat(replaced.encodedSize())
-                .hasValue(SignalCodec.TRACES.toProto(replacement).getSerializedSize());
         assertThat(payload.data().spans()).extracting(Span::name).containsExactly("a", "b");
     }
 
     @Test
     @DisplayName("dropping a resource group re-encodes only the kept group and keeping all keeps the request")
-    void droppingAResourceGroupReencodesOnlyTheKeptGroup() {
+    void droppingAResourceGroupReencodesOnlyTheKeptGroup() throws InvalidProtocolBufferException {
         var batch = new TracesData(List.of(resourceSpans("checkout", "a"), resourceSpans("billing", "b")));
         var request = SignalCodec.TRACES.toProto(batch);
         var payload = new ProtoRequestPayload<>(SignalCodec.TRACES, request);
@@ -90,7 +77,7 @@ class ProtoRequestPayloadTest {
         var kept = payload.withData(
                 SignalDescriptor.TRACES.filterResources(payload.data(), ProtoRequestPayloadTest::isBilling));
 
-        var encoded = PayloadWire.request(SignalCodec.TRACES, kept);
+        var encoded = sent(SignalCodec.TRACES, kept);
         assertThat(encoded.getResourceSpansCount()).isEqualTo(1);
         assertThat(encoded.getResourceSpans(0).toByteArray()).isEqualTo(request.getResourceSpans(1).toByteArray());
         assertThat(kept.itemCount()).isEqualTo(1L);
@@ -99,12 +86,11 @@ class ProtoRequestPayloadTest {
 
         var all = payload.withData(SignalDescriptor.TRACES.filterResources(payload.data(), resource -> true));
         assertThat(all).isSameAs(payload);
-        assertThat(PayloadWire.request(SignalCodec.TRACES, all)).isSameAs(request);
     }
 
     @Test
     @DisplayName("dropping a profiles resource group keeps the kept profile and sheds what only the dropped one used")
-    void droppingAProfilesResourceGroupPrunesTheDictionary() {
+    void droppingAProfilesResourceGroupPrunesTheDictionary() throws InvalidProtocolBufferException {
         var batch = new ProfilesData(List.of(
                 resourceProfiles("checkout", "0102030405060708090a0b0c0d0e0f10", "reserveStock"),
                 resourceProfiles("billing", "1112131415161718191a1b1c1d1e1f20", "chargeCard")));
@@ -114,7 +100,7 @@ class ProtoRequestPayloadTest {
         var kept = payload.withData(
                 SignalDescriptor.PROFILES.filterResources(payload.data(), ProtoRequestPayloadTest::isBilling));
 
-        var encoded = PayloadWire.request(SignalCodec.PROFILES, kept);
+        var encoded = sent(SignalCodec.PROFILES, kept);
         assertThat(encoded.getDictionary().getStringTableList()).contains("chargeCard").doesNotContain("reserveStock");
         assertThat(SignalCodec.PROFILES.toDomain(encoded).resourceProfiles())
                 .containsExactly(batch.resourceProfiles().get(1));
@@ -131,11 +117,16 @@ class ProtoRequestPayloadTest {
         var payload = new ProtoRequestPayload<>(SignalCodec.PROFILES, request);
 
         assertThat(payload.itemCount()).isEqualTo(1);
-        assertThat(PayloadWire.request(SignalCodec.PROFILES, payload)).isSameAs(request);
+        assertThat(PayloadWire.bytes(payload)).isEqualTo(request.toByteString());
         assertThatThrownBy(payload::data)
                 .isInstanceOf(UndecodablePayloadException.class)
                 .hasMessageContaining("profiles")
                 .hasCauseInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static <T, REQ extends MessageLite> REQ sent(SignalCodec<T, REQ, ?> codec, Payload<T> payload)
+            throws InvalidProtocolBufferException {
+        return codec.parseRequest(PayloadWire.bytes(payload).toByteArray());
     }
 
     private static boolean isBilling(Resource resource) {

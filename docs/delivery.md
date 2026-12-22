@@ -15,23 +15,23 @@ Consumers return `CompletionStage<DeliveryResult>`. Results include `Provenance`
 
 `Rejected` also carries a reason, message, optional cause, optional retry-after hint, and a downstream marker. Intentional filtering returns `Accepted` even though no data is forwarded.
 
-`submit` completes at the first boundary that takes ownership. A batch processor or an [exporter queue](#exporter-queues-and-redelivery) takes ownership on admission, and flush reports the later delivery result. The bundled OTLP exporter queues by default. On a path with neither, `submit` completes with the direct downstream outcome. A successful admission is not a promise that every backend has stored the data.
+`submit` completes at the first boundary that takes ownership. An [exporter queue](#exporter-queues) takes ownership on admission, and flush reports the later delivery result. The bundled OTLP exporter queues by default. On a path without a queue, `submit` completes with the direct downstream outcome. A successful admission is not a promise that every backend has stored the data.
 
 ```mermaid
 sequenceDiagram
     participant App as Application
     participant Input as Application input
-    participant Buffer as Batch processor
-    participant Export as Exporter
+    participant Queue as Exporter queue
+    participant Destination
     App->>Input: submit(batch)
-    Input->>Buffer: consume(payload)
-    Buffer-->>Input: Accepted ownership
+    Input->>Queue: consume(payload)
+    Queue-->>Input: Accepted ownership
     Input-->>App: Accepted
-    Buffer->>Export: Deliver buffered batch
-    Export-->>Buffer: Downstream result
+    Queue->>Destination: Export merged request
+    Destination-->>Queue: Downstream result
     App->>Input: flush(timeout)
-    Input->>Buffer: Drain accepted work
-    Buffer-->>Input: FlushReport
+    Input->>Queue: Drain accepted work
+    Queue-->>Input: FlushReport
     Input-->>App: FlushReport
 ```
 
@@ -50,7 +50,7 @@ A fatal `Error` stays exceptional. An unclassified failure is retryable, as in t
 
 `ConsumeContext` carries client headers, a deadline, and cancellation. Receivers capture request-scoped context so processors can route and enforce admission rules.
 
-Before accepting a submission, the batch processor and an exporter queue check cancellation and the incoming deadline. After acceptance they detach delivery from the original request's cancellation and deadline. An exporter queue keeps the request's client metadata; a batch merges requests and keeps only the headers it is [partitioned by](components.md#batching). Downstream export then uses its own configured budget. Cancelling the original request does not reclaim work whose ownership has transferred.
+Before accepting a submission, an exporter queue checks cancellation and the incoming deadline. After acceptance it detaches delivery from the original request's cancellation and deadline, and export uses its own configured budget. Cancelling the original request does not reclaim work whose ownership has transferred. A batching queue delivers a request with only the client headers it is [partitioned by](#batching); without batching it keeps the submission's client metadata.
 
 ## Flush reports
 
@@ -72,24 +72,55 @@ For a quiescent drain, stop the producer, wait for its submission calls, and the
 
 If a caller's flush deadline expires, the runtime retains the outstanding component result. A later flush can collect the late outcome. Shutdown can surface losses that have not already been reported by a completed flush.
 
-## Batch delivery
+## Exporter queues
 
-The batch processor acknowledges a submission once it is buffered. Its pending-work [admission limits](components.md#batching-defaults) are the only bound on accepted work, and they refuse directly to the caller, so a flush is never refused after its submissions were acknowledged.
-
-The processor attempts every batch once and does not retry, like the OpenTelemetry Collector's batch processor: a retry here would resend data to the healthy peers of a fan-out. A failed batch does not affect the batches behind it. It is lost, logged at WARN, counted in `otlp4j.batch.lost.items`, and recorded in the flush report.
-
-Retries belong to the [exporter queue](#exporter-queues-and-redelivery) behind the processor. A batch handed to a queue is redelivered through a destination outage, within the redelivery budget, and a destination that never answers does not stall a healthy one. A full exporter queue counts as a downstream failure: behind a batch processor nobody is left to retry the refusal, so the batch is a counted loss, as in the Collector. Size the exporter queue for the outages it must ride out.
-
-## Exporter queues and redelivery
-
-Every OTLP exporter in a graph has one queue per signal, following the OTLP specification's per-destination queuing, acknowledgement, and retry. A destination that is down or slow holds back only its own queues, and all queues reference one immutable payload. A payload is acknowledged once queued, and workers export it.
+Every OTLP exporter in a graph has one queue per signal, following the OTLP specification's per-destination queuing, acknowledgement, and retry. A payload is acknowledged once queued. Workers merge what waits in the queue into larger requests and export them. A destination that is down or slow holds back only its own queues.
 
 | Policy | Default |
 | --- | --- |
-| `DeliveryQueuePolicy` | 1,000 entries, 10 consumers, `FAIL` |
+| `DeliveryQueuePolicy` | 64 MiB capacity, 10 consumers, `FAIL` when full, batching on |
+| `BatchPolicy` | Ready at 1 MiB or after 200 milliseconds, at most 4 MiB, no partitioning |
 | `RedeliveryPolicy` | 5 seconds initial delay, `1.5` multiplier, `0.5` jitter, 30 seconds cap, 5 minutes in total |
 
-These are the Collector's defaults. Set them on the [exporter config](transport.md#queue-and-redelivery), where `noQueue()` makes the exporter synchronous.
+Set them on the [exporter config](transport.md#queue-and-redelivery), where `noQueue()` makes the exporter synchronous.
+
+### Capacity
+
+The capacity is in bytes of encoded OTLP requests. The OTLP exporter encodes each payload before it enters the queue and keeps only those bytes, so the capacity is close to the memory the queue holds. It covers a payload from its acknowledgement until its delivery is settled, which includes requests being exported and requests waiting for redelivery.
+
+Size it for the outage it must absorb: the encoded bytes per second you export, multiplied by the seconds to cover. A payload larger than the whole capacity is refused permanently.
+
+Each queue has its own capacity, so an exporter that carries four signals can hold four times the configured value. An encoded payload that several exporters queue is stored once, but counts toward each of their capacities.
+
+### Batching
+
+A batch becomes ready at `minBytes` or once its first payload has waited `flushTimeout`. While every consumer is busy it keeps growing, up to `maxBytes`, so requests get larger when the destination is slower than the senders.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Filling: first payload
+    Filling --> Ready: minBytes, flushTimeout, or flush
+    Ready --> Exporting: a consumer is free
+    Exporting --> [*]: settled
+    note right of Ready: Accepts payloads up to maxBytes
+```
+
+| Goal | Setting |
+| --- | --- |
+| Export at once, and merge only under load | `minBytes` of `1` |
+| Fewer, larger requests from many small senders | Higher `minBytes` and `flushTimeout` |
+| Stay under the destination's request limit | `maxBytes` at or below that limit |
+| One request per submission | `null` batch policy |
+
+With the defaults, a gateway with little traffic exports a payload up to 200 milliseconds after acknowledging it. A flush or shutdown exports a batch that is still filling at once.
+
+**Size limits.** A submission above `maxBytes` is split into several requests, admitted together or not at all. The exporter's `maxRequestBytes` applies when it is lower than `maxBytes`. A single span, data point, log record, or profile cannot be split. An item above `maxRequestBytes` that arrives alone is refused permanently, so its sender is told. One that arrives beside smaller items is lost at export and reported, and the others are delivered. Without batching nothing is split, so a submission above `maxRequestBytes` is refused permanently.
+
+**Splitting cost.** Each part repeats its resource, scope, and shared profile dictionary entries. When those nearly fill `maxBytes`, the parts would dwarf the submission. A split that would weigh more than 64 times the submission is not made, and the submission is exported whole.
+
+**Shared outcome.** A merged request succeeds, fails, and is redelivered as one. A destination that rejects it permanently because of one submission rejects the others in it too.
+
+**Partitions.** `metadataKeys` lists the client headers that keep submissions apart. Only submissions with equal values for those headers share a request. An absent header, an empty value list, and different values are distinct partitions. This compares request metadata, not resource attributes. The partition headers reach a custom exporter through `ConsumeContext`. The OTLP exporter does not forward client headers, so there they only keep requests separate.
 
 ### Redelivery
 
@@ -100,7 +131,7 @@ These are the Collector's defaults. Set them on the [exporter config](transport.
 | `Rejected` with `PERMANENT` | Lost at once |
 | `Rejected` with `RETRYABLE` | Wait for the larger of the jittered backoff and the retry-after hint, then try again |
 
-The queue gives up an entry as soon as the next wait would pass the budget, so a hint longer than the remaining budget gives up immediately. A redelivering entry occupies its worker, which keeps concurrency within the consumer count. A flush waits for a redelivering entry, up to the flush deadline.
+The queue gives up a request as soon as the next wait would pass the budget, so a hint longer than the remaining budget gives up immediately. A redelivering request occupies its worker, which keeps concurrency within the consumer count. A flush waits for a redelivering request, up to the flush deadline.
 
 ### Overflow
 
@@ -109,22 +140,24 @@ A refusal belongs to the caller it is returned to, so it is not a loss.
 | Overflow policy | A full queue | Accounting |
 | --- | --- | --- |
 | `FAIL` | Returns a retryable refusal with a retry-after hint; the sender sees `503` or `UNAVAILABLE` | Counted in `otlp4j.exporter.queue.refused.items`; not in the flush report |
-| `DROP_NEWEST` | Discards the arriving entry and acknowledges it | A loss |
-| `DROP_OLDEST` | Evicts the oldest waiting entry and acknowledges the arriving one | A loss |
+| `DROP_NEWEST` | Discards the arriving payload and acknowledges it | A loss |
+| `DROP_OLDEST` | Evicts the oldest waiting payloads until the arriving one fits, and acknowledges it. Discards the arriving payload when requests being exported leave no room for it | A loss |
 
 A queue that has stopped accepting returns a retryable shutdown refusal and records nothing.
 
 ### Losses
 
-An entry given up, evicted, discarded, or abandoned is lost after it was acknowledged. The exporter logs the loss at WARN with the component id, item count, and reason, adds the items to `otlp4j.exporter.queue.lost.items` before the flush returns, and includes them in the flush report.
+Telemetry given up, evicted, discarded, or abandoned is lost after it was acknowledged. A failed request does not affect the requests behind it. The exporter logs the loss at WARN with the component id, item count, and reason, adds the items to `otlp4j.exporter.queue.lost.items`, and includes them in the flush report. For a failed request it does so before the flush returns.
 
 ### Memory and durability
 
-The queues are in memory. Process termination loses retained work; acceptance is not durable. An exporter queue is bounded in entries, not bytes, and a receiver's admission limits cover a payload only until it is acknowledged. Put a [memory limiter](components.md#memory-limiting) in front of a queue that can hold many large requests.
+The queues are in memory. Process termination loses retained work; acceptance is not durable.
+
+The sum of the queue capacities bounds the telemetry held for delivery. Add the working memory of the requests being received, encoded, merged, and compressed, and keep the total well below the maximum heap. A receiver's admission limits cover a payload only until it is acknowledged. A [memory limiter](components.md#memory-limiting) protects the heap when other work in the process competes for it.
 
 ### Shutdown
 
-Shutdown ends redelivery: a running wait ends and its entry gets one last attempt, and each queued entry gets one attempt. The exporter then shuts down its wire client with the remaining budget, even when the drain ran out of time. An entry that does not make it is a loss, and shutdown completes exceptionally to report it. A destination that never answers cannot hold shutdown past its deadline.
+Shutdown ends redelivery: a running wait ends and its request gets one last attempt, and each queued request gets one attempt. The exporter then shuts down its wire client with the remaining budget, even when the drain ran out of time. A request that does not make it is a loss, and shutdown completes exceptionally to report it. A destination that never answers cannot hold shutdown past its deadline.
 
 ## Fan-out results
 
@@ -139,7 +172,7 @@ Fan-out invokes all peers and waits for their stages. Peers share an immutable p
 
 The maximum partial count avoids summing repeated reports about the same payload, but does not identify the union of rejected items across destinations. The merged result cannot express an atomic multi-destination commit.
 
-One peer may accept while another refuses. Retrying the whole path can duplicate data at successful peers, and neither fan-out nor the built-in span-count connector provides deduplication. [Exporter queues](#exporter-queues-and-redelivery) contain this: each peer acknowledges and redelivers on its own, so an unavailable destination causes no sender retry. A full queue under `FAIL` does cause one, because its refusal reaches the sender through the merged result.
+One peer may accept while another refuses. Retrying the whole path can duplicate data at successful peers, and neither fan-out nor the built-in span-count connector provides deduplication. [Exporter queues](#exporter-queues) contain this: each peer acknowledges and redelivers on its own, so an unavailable destination causes no sender retry. A full queue under `FAIL` does cause one, because its refusal reaches the sender through the merged result.
 
 ## Receiver responses
 

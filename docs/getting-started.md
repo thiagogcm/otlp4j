@@ -96,7 +96,7 @@ The output is `Received 1 span(s)`. The pipeline has no buffer, so the submissio
 
 ## Continue with your use case
 
-- [Typed pipelines](pipelines.md) shows OTLP export, transformations, and explicit buffering.
+- [Typed pipelines](pipelines.md) shows OTLP export, transformations, and buffered delivery.
 - [Gateway graphs](gateways.md) shows network input and multiple signal paths.
 - [SDK integration](sdk-integration.md) connects existing instrumentation.
 - [Sample scenarios](../otlp4j-samples/README.md) exercises two real OTLP hops without an external collector.

@@ -19,7 +19,7 @@ The external capabilities in this table are described in the official [Java SDK]
 
 An otlp4j pipeline can call Java code that enriches resource attributes, masks sensitive fields, or selects telemetry using application-specific rules. This is useful when processing should be configured, tested, and deployed with the host application.
 
-Embedding shares the application's heap and lifecycle. An overloaded processor or unavailable destination consumes the same application's processing budget. Configure [buffering limits](components.md) and [transport budgets](transport.md) for that boundary.
+Embedding shares the application's heap and lifecycle. An overloaded processor or unavailable destination consumes the same application's processing budget. Configure [queue limits](delivery.md#exporter-queues), a [memory limiter](components.md#memory-limiting), and [transport budgets](transport.md) for that boundary.
 
 ## Choose a separate Collector when isolation matters
 

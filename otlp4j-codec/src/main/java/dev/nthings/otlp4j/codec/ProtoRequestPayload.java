@@ -6,7 +6,6 @@ import dev.nthings.otlp4j.core.signal.RoutingMetadata;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
 import java.util.Objects;
-import java.util.OptionalLong;
 
 /// A pass-through payload carrying a decoded OTLP request. Its domain representation is decoded lazily
 /// only when a component explicitly calls [#data()], preserving receive-to-export forwarding without a
@@ -17,6 +16,7 @@ final class ProtoRequestPayload<T, REQ extends MessageLite, RESP extends Message
     private final REQ request;
     private final RoutingMetadata routingMetadata;
     private volatile T data;
+    private volatile EncodedRequestPayload<T, REQ, RESP> encoded;
 
     ProtoRequestPayload(SignalCodec<T, REQ, RESP> codec, REQ request) {
         this.codec = Objects.requireNonNull(codec, "codec");
@@ -64,11 +64,6 @@ final class ProtoRequestPayload<T, REQ extends MessageLite, RESP extends Message
     }
 
     @Override
-    public OptionalLong encodedSize() {
-        return OptionalLong.of(request.getSerializedSize());
-    }
-
-    @Override
     public Payload<T> withData(T replacement) {
         Objects.requireNonNull(replacement, "replacement");
         return replacement == data ? this : new DomainRequestPayload<>(codec, replacement);
@@ -76,6 +71,21 @@ final class ProtoRequestPayload<T, REQ extends MessageLite, RESP extends Message
 
     REQ request() {
         return request;
+    }
+
+    /// The request as bytes, serialized once for all the exporters of a fan-out.
+    EncodedRequestPayload<T, REQ, RESP> encoded() {
+        var value = encoded;
+        if (value == null) {
+            synchronized (this) {
+                value = encoded;
+                if (value == null) {
+                    value = new EncodedRequestPayload<>(codec, request);
+                    encoded = value;
+                }
+            }
+        }
+        return value;
     }
 
     boolean dataMaterialized() {

@@ -13,7 +13,7 @@ Each `SignalDescriptor<T>` identifies a batch type and owns counting, empty-batc
 | `LOGS`     | `LogsData`     | Log record                         |
 | `PROFILES` | `ProfilesData` | Profile, not profile sample        |
 
-These item definitions also apply to batch triggers and rejection counts. A metric containing many points counts as many items.
+These item definitions also apply to rejection and loss counts. A metric containing many points counts as many items.
 
 ## Grouping and shared metadata
 
@@ -83,7 +83,7 @@ Use these operations inside a pipeline's `map` stage; see [Transform immutable b
 
 Components exchange `Payload<T>`, which associates data with its descriptor, item count, and `RoutingMetadata`. Application code can create a domain-backed payload with `Payload.of(signal, batch)`.
 
-`data()` exposes the domain batch. On a received OTLP payload, the implementation can construct this view lazily. Item counts and resource routing checks do not require a full domain conversion. `withData(replacement)` returns a payload for the replacement and updates its derived metadata. `encodedSize()` reports the exact OTLP size of a payload that has a wire form, such as one received over OTLP, and is empty for a payload built from a domain batch alone.
+`data()` exposes the domain batch. On a received OTLP payload, the implementation can construct this view lazily. Item counts and resource routing checks do not require a full domain conversion. `withData(replacement)` returns a payload for the replacement and updates its derived metadata. `mergedWith(others)` returns one payload carrying the resource groups of several, in order.
 
 Routing metadata lists the attributes of each resource group through `resources()`, in wire order, without decoding the batch's items. A mixed-resource batch has one entry per group, and the built-in [filter](components.md#filtering-and-routing) decides each group separately.
 
@@ -156,4 +156,4 @@ A `Sample` records its observations in `values`, `timestamps`, or both. When bot
 | Payload forwarded without a change | Keeps its received request, including dictionary order |
 | Batch encoded from the domain | Equivalent profiles in a new dictionary, without duplicate or unreferenced entries, which OTLP states is unobservable. Resource and scope attribute keys and strings are written as dictionary references, as the Collector writes them |
 
-Because each encoded batch gets its own dictionary, `SignalDescriptor.PROFILES.split(...)` output carries only what each part references, and a [byte cap](components.md#batch-profiles) measures that. An item is a whole profile, which [batching](components.md#batch-profiles) cannot divide.
+Because each encoded batch gets its own dictionary, `SignalDescriptor.PROFILES.split(...)` output carries only what each part references, and a [request size limit](delivery.md#batching) measures that. An item is a whole profile, which batching cannot divide.

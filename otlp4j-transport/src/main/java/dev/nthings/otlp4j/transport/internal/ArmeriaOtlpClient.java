@@ -280,7 +280,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
             Channel channel, SignalCodec<T, REQ, RESP> codec, MethodDescriptor<REQ, RESP> rpc) {
         var method = EncodedGrpc.method(rpc);
         return (payload, provenance, budget) -> {
-            var body = encode(payload);
+            var body = encoder.encode(PayloadWire.bytes(payload));
             var target = withSuppliedHeaders(channel);
             return withRetryAccounting(provenance, budget, cancel -> {
                 var response = toCompletableFuture(
@@ -297,7 +297,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     private <T, REQ extends MessageLite, RESP extends MessageLite> Export httpExport(
             WebClient webClient, SignalCodec<T, REQ, RESP> codec, String path) {
         return (payload, provenance, budget) -> {
-            var body = encode(payload);
+            var body = encoder.encode(PayloadWire.bytes(payload));
             return withRetryAccounting(provenance, budget, cancel -> {
                 var response = webClient.execute(request(path, body));
                 // Abort the public response stream as well as the captured request context. Armeria
@@ -596,16 +596,6 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         }
         ClientHeaders.resolve(config.headers(), config.headerSupplier()).forEach(builder::header);
         return builder.build();
-    }
-
-    private byte[] encode(Payload<?> payload) {
-        return encoder.encode(request(SignalCodec.forDescriptor(payload.signal()), payload));
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static <REQ extends MessageLite> REQ request(
-            SignalCodec<?, REQ, ?> codec, Payload<?> payload) {
-        return (REQ) PayloadWire.request((SignalCodec) codec, (Payload) payload);
     }
 
     private static String rejectionMessage(String path, AggregatedHttpResponse response) {

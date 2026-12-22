@@ -4,7 +4,7 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.components.support.BatchSupport;
+import dev.nthings.otlp4j.components.support.TestPayloads;
 import dev.nthings.otlp4j.components.support.GraphReceiverFactory;
 import dev.nthings.otlp4j.components.support.TestConsumeContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
@@ -50,7 +50,7 @@ class SpanCountConnectorFactoryTest {
         var runtime = gw.build();
         runtime.start();
 
-        var result = recv.deliver(TRACES, new TestConsumeContext(), BatchSupport.traces(3));
+        var result = recv.deliver(TRACES, new TestConsumeContext(), TestPayloads.traces(3));
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(received).hasSize(1);

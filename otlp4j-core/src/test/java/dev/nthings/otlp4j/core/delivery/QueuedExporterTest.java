@@ -3,12 +3,12 @@ package dev.nthings.otlp4j.core.delivery;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.CTX;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.FIVE_SECONDS;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.PROV;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.SPANS;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.ShutdownContext;
@@ -102,7 +102,7 @@ class QueuedExporterTest {
         }
 
         @Override
-        public GatewayMetrics.Registration depth(LongSupplier size) {
+        public GatewayMetrics.Registration size(LongSupplier size) {
             this.size = size;
             registered.set(true);
             return () -> closed.set(true);
@@ -111,11 +111,11 @@ class QueuedExporterTest {
 
     private static QueuedExporter<TracesData> queued(
             Fake delegate, DeliveryQueuePolicy policy, RedeliveryPolicy redelivery, Recorder observer) {
-        return new QueuedExporter<>(delegate, policy, redelivery, PROV, observer);
+        return new QueuedExporter<>(delegate, policy, redelivery, SPANS, PROV, observer);
     }
 
-    private static DeliveryQueuePolicy policy(int size, int consumers) {
-        return new DeliveryQueuePolicy(size, consumers, OverflowPolicy.FAIL);
+    private static DeliveryQueuePolicy policy(int capacity, int consumers) {
+        return new DeliveryQueuePolicy(capacity, consumers, OverflowPolicy.FAIL, null);
     }
 
     private static <V> V join(CompletionStage<V> stage) {
@@ -160,7 +160,7 @@ class QueuedExporterTest {
     }
 
     @Test
-    void startsTheDelegateBeforeTheQueueDeliversAndRegistersTheDepth() {
+    void startsTheDelegateBeforeTheQueueDeliversAndRegistersItsSize() {
         var delegate = new Fake();
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
@@ -182,7 +182,7 @@ class QueuedExporterTest {
         var release = new CompletableFuture<DeliveryResult>();
         delegate.answer = attempt -> release;
         var observer = new Recorder();
-        var q = queued(delegate, policy(1, 1), null, observer);
+        var q = queued(delegate, policy(5, 1), null, observer);
         join(q.start());
 
         q.consume(CTX, traces(1));
@@ -235,7 +235,7 @@ class QueuedExporterTest {
     }
 
     @Test
-    void shutdownDrainsThenReleasesTheDelegateAndClosesTheDepthRegistration() {
+    void shutdownDrainsThenReleasesTheDelegateAndClosesTheSizeRegistration() {
         var delegate = new Fake();
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);

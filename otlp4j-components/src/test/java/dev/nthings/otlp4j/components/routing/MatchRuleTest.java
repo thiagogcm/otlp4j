@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.components.routing;
 
-import static dev.nthings.otlp4j.components.support.BatchSupport.traces;
+import static dev.nthings.otlp4j.components.support.TestPayloads.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 

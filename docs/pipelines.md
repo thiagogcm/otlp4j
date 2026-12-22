@@ -17,7 +17,7 @@ The builder applies processors in registration order and sends the resulting pay
 | `to(factory)` or `to(factory, config)` | Add a terminal exporter; repeat for fan-out |
 | `service(options)` | Set the graph's lifecycle budgets |
 
-At least one terminal exporter is required; `build()` throws `IllegalStateException` until one is added. The input, `filter`, and `map` stages hold no queue, so buffering comes from the stages and exporters you choose. The bundled OTLP exporter queues each signal and acknowledges on enqueue, so `submit` reports admission to that queue; with `noQueue()` on its config, `submit` reports the destination's answer. See [Delivery](delivery.md#exporter-queues-and-redelivery).
+At least one terminal exporter is required; `build()` throws `IllegalStateException` until one is added. The input, `filter`, and `map` stages hold no queue, so buffering comes from the stages and exporters you choose. The bundled OTLP exporter queues each signal and acknowledges on enqueue, so `submit` reports admission to that queue; with `noQueue()` on its config, `submit` reports the destination's answer. See [Delivery](delivery.md#exporter-queues).
 
 This example exports an existing trace `batch` to an OTLP/gRPC destination on localhost. The destination must be running and accept traces.
 
@@ -60,34 +60,23 @@ builder.map(data -> data.mapResources(resource -> resource.withAttribute(
 
 Transforms run synchronously on the invoking processing path. Use a component with explicit scheduling or buffering for work that needs a separate execution boundary.
 
-## Add buffering deliberately
+## Check buffered delivery
 
-Add `otlp4j-components` and place a batch processor before the exporter:
+The OTLP exporter merges submissions in its [queue](delivery.md#batching) and exports them after `submit` has returned. Read both outcomes: the submission result reports admission to the queue, and the flush report exposes later losses.
 
 ```java
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
-
-import dev.nthings.otlp4j.components.batch.BatchProcessorFactory;
-import dev.nthings.otlp4j.service.Pipeline;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.OtlpExporterFactory;
 import java.time.Duration;
 
-try (var traces = Pipeline.builder(TRACES)
-        .via(new BatchProcessorFactory())
-        .to(new OtlpExporterFactory(), OtlpExporterConfig.defaults())
-        .build()) {
-    traces.start();
-    var admission = traces.submit(batch).toCompletableFuture().join();
-    System.out.println(admission);
-    var report = traces.flush(Duration.ofSeconds(5)).toCompletableFuture().join();
-    if (!report.isSuccess()) {
-        throw new IllegalStateException("Buffered delivery loss: " + report);
-    }
+// traces is the running pipeline of the first example.
+var admission = traces.submit(batch).toCompletableFuture().join();
+System.out.println(admission);
+var report = traces.flush(Duration.ofSeconds(5)).toCompletableFuture().join();
+if (!report.isSuccess()) {
+    throw new IllegalStateException("Buffered delivery loss: " + report);
 }
 ```
 
-Inspect both values. The submission reports admission to the buffer; the flush report exposes subsequent delivery losses. Configure the batch processor's [triggers, caps, and overflow behavior](components.md#batching) for your workload. Batches submitted in process are limited by submission and item counts unless you configure a sizer; see [how submissions are weighed](components.md#how-submissions-are-weighed).
+Set request sizes, waiting time, and capacity on the [exporter config](transport.md#queue-and-redelivery).
 
 ## Own the runtime
 

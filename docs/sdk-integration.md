@@ -15,7 +15,7 @@ The bridge targets the SDK version pinned by the build, currently `1.69.1`. The 
 
 The profiles adapter is experimental. Its interface comes from `io.opentelemetry:opentelemetry-sdk-profiles`, an alpha artifact outside the SDK's stable BOM. The bridge treats it as optional, so add the `-alpha` release matching the SDK to use this adapter. The other adapters do not need it.
 
-The SDK has no profiles provider, so call the exporter directly from your profiler integration. Each `ProfileData` resolves against its own dictionary, so one export can mix profiles from different dictionaries. Profiles built this way have no wire form: [batch them with the exact sizer](components.md#batch-profiles).
+The SDK has no profiles provider, so call the exporter directly from your profiler integration. Each `ProfileData` resolves against its own dictionary, so one export can mix profiles from different dictionaries.
 
 ## Connect a trace provider
 
@@ -44,7 +44,7 @@ try (var traces = Pipeline.builder(TRACES)
 }
 ```
 
-`SimpleSpanProcessor` keeps the example small. Select SDK processing and export scheduling according to your application requirements. The bridge itself adds no buffer; add [explicit otlp4j batching](pipelines.md#add-buffering-deliberately) when needed.
+`SimpleSpanProcessor` keeps the example small. Select SDK processing and export scheduling according to your application requirements. The bridge itself adds no buffer; an OTLP exporter behind it [batches in its queue](delivery.md#batching).
 
 ## Configure metric temporality
 
@@ -73,7 +73,7 @@ The adapter borrows its `TelemetryInput`. It neither starts nor closes that inpu
 | `flush()` | Flush the input with a ten-second budget; fail if the report is unsuccessful |
 | `shutdown()` | Stop accepting adapter exports, wait for outstanding submissions, and flush within one ten-second budget |
 
-Shutdown is idempotent and preserves its result. It fails if pending submissions do not settle within the budget. A custom input must complete its submission stages and implement meaningful flush behavior. A batch processor or exporter queue acknowledges on admission, so SDK export reports success at that point and input flush reports later losses. The [OTLP exporter queues by default](delivery.md#exporter-queues-and-redelivery).
+Shutdown is idempotent and preserves its result. It fails if pending submissions do not settle within the budget. A custom input must complete its submission stages and implement meaningful flush behavior. An exporter queue acknowledges on admission, so SDK export reports success at that point and input flush reports later losses. The [OTLP exporter queues by default](delivery.md#exporter-queues).
 
 The direct adapter callback maps partial success to SDK success to avoid replaying accepted items. See [Delivery and lifecycle](delivery.md) for the detailed domain outcomes.
 
