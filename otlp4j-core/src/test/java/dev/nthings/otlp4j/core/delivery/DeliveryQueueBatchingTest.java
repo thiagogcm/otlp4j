@@ -123,7 +123,7 @@ class DeliveryQueueBatchingTest {
     @Test
     void onlyPayloadsWithEqualPartitionHeadersShareARequest() {
         var delivered = new CopyOnWriteArrayList<Map.Entry<ClientMetadata, Long>>();
-        var q = started(100, batches(50, 50, NEVER, "x-tenant"), SPANS, (context, payload) -> {
+        var q = started(100, batches(50, 50, NEVER, "X-Tenant"), SPANS, (context, payload) -> {
             delivered.add(Map.entry(context.metadata(), payload.itemCount()));
             return DeliveryResult.acceptedStage(PROV);
         });

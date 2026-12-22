@@ -56,7 +56,7 @@ Conditions apply at two levels:
 | Condition | Tested against | Outcome within one payload |
 | --- | --- | --- |
 | `resourceAttribute`, `resourceAttributeRegex` | Each resource group's string value for the key | Can differ between resource groups |
-| `header`, `headerRegex` | The request's client headers; one matching value is enough | Same for every resource group |
+| `header`, `headerRegex` | The request's client headers, by case-insensitive name; one matching value is enough | Same for every resource group |
 | `domainPredicate` | The whole domain batch | Same for every resource group |
 
 A payload whose groups are all kept is forwarded as received, and a payload whose groups are all discarded is not forwarded. Neither case requests the domain batch unless a rule uses `domainPredicate(...)`. A payload with both kept and discarded groups is decoded and forwarded with only its kept groups, so that reduced batch is encoded again on export. A payload without resource groups cannot satisfy a resource condition; its header and domain conditions still decide it.

@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +34,15 @@ class ConsumerTypesTest {
 
         tenantValues.add("mutated");
         assertThat(metadata.headers().get("x-tenant")).containsExactly("acme");
+    }
+
+    @Test
+    @DisplayName("a client header is found whatever the case it was sent or asked for in")
+    void clientHeaderNamesAreCaseInsensitive() {
+        var metadata = new ClientMetadata(Optional.empty(), Map.of("X-Tenant", List.of("acme")));
+
+        assertThat(metadata.header("x-tenant")).containsExactly("acme");
+        assertThat(metadata.header("X-TENANT")).containsExactly("acme");
     }
 
     @Test
