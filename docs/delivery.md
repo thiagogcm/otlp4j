@@ -50,7 +50,7 @@ A fatal `Error` stays exceptional. An unclassified failure is retryable, as in t
 
 `ConsumeContext` carries client headers, a deadline, and cancellation. Receivers capture request-scoped context so processors can route and enforce admission rules.
 
-Before accepting a submission, an exporter queue checks cancellation and the incoming deadline. After acceptance it detaches delivery from the original request's cancellation and deadline, and export uses its own configured budget. Cancelling the original request does not reclaim work whose ownership has transferred. A batching queue delivers a request with only the client headers it is [partitioned by](#batching); without batching it keeps the submission's client metadata.
+Before accepting a submission, an exporter queue checks cancellation and the incoming deadline. After acceptance it detaches delivery from the original request's cancellation and deadline, and export uses its own configured budget. Cancelling the original request does not reclaim work whose ownership has transferred. A batching queue delivers a request with only the client headers it is [partitioned by](#batching); without batching it keeps the submission's client metadata, which the OTLP exporter reduces to the headers it forwards.
 
 ## Flush reports
 
@@ -120,7 +120,7 @@ With the defaults, a gateway with little traffic exports a payload up to 200 mil
 
 **Shared outcome.** A merged request succeeds, fails, and is redelivered as one. A destination that rejects it permanently because of one submission rejects the others in it too.
 
-**Partitions.** `metadataKeys` lists the client headers that keep submissions apart. Only submissions with equal values for those headers share a request. An absent header, an empty value list, and different values are distinct partitions. This compares request metadata, not resource attributes. The partition headers reach a custom exporter through `ConsumeContext`. The OTLP exporter does not forward client headers, so there they only keep requests separate.
+**Partitions.** `metadataKeys` lists the client headers that keep submissions apart. Only submissions with equal values for those headers share a request. An absent header, an empty value list, and different values are distinct partitions. This compares request metadata, not resource attributes. The partition headers reach a custom exporter through `ConsumeContext`. The OTLP exporter also partitions by the headers it [forwards](transport.md#forward-client-headers), so list a header in `metadataKeys` only to separate requests without telling the destination why.
 
 ### Redelivery
 

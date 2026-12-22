@@ -1,10 +1,12 @@
 package dev.nthings.otlp4j.transport;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /// Validation for OTLP export request headers, applied when an [OtlpExporterConfig] is built (static
-/// headers) and on every resolve of a per-export header supplier.
+/// headers and the names of forwarded ones) and on every export (supplied headers and forwarded values).
 ///
 /// The rules are the intersection both bundled transports accept, so an invalid header fails
 /// fast at configuration time instead of on the export path:
@@ -17,6 +19,11 @@ import java.util.Objects;
 /// Validation failures name the offending header key but never echo its value, which may be a
 /// credential.
 public final class Headers {
+
+    /// Request headers that describe the message or the connection they arrived with.
+    private static final Set<String> MESSAGE_HEADERS = Set.of(
+            "accept-encoding", "connection", "content-encoding", "content-length", "content-type", "expect", "host",
+            "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade");
 
     private Headers() {}
 
@@ -44,6 +51,22 @@ public final class Headers {
         if (name.regionMatches(true, name.length() - 4, "-bin", 0, 4)) {
             throw new IllegalArgumentException(
                     "header name '" + name + "' uses the gRPC-reserved -bin suffix");
+        }
+    }
+
+    /// Validates the name of a client header to forward. A header that describes the received message or
+    /// its connection, such as `content-encoding` or `grpc-timeout`, is not true of the exported request
+    /// and would corrupt it.
+    ///
+    /// @param name the header name
+    /// @throws IllegalArgumentException when the name is invalid or not one a client header can be
+    ///                                  forwarded under
+    static void requireForwardable(String name) {
+        requireValidName(name);
+        var normalized = name.toLowerCase(Locale.ROOT);
+        if (MESSAGE_HEADERS.contains(normalized) || normalized.startsWith("grpc-")) {
+            throw new IllegalArgumentException(
+                    "header '" + name + "' describes the received message and cannot be forwarded");
         }
     }
 

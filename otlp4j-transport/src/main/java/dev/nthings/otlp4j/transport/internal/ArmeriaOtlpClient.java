@@ -20,6 +20,7 @@ import com.linecorp.armeria.common.grpc.protocol.ArmeriaStatusException;
 import com.linecorp.armeria.common.logging.RequestLog;
 import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
@@ -107,6 +108,8 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     private final ExporterMetrics metrics;
     private final OtlpProtocol protocol;
     private final boolean compress;
+    /// Whether the request headers can differ from one export to the next.
+    private final boolean headersVary;
     private final RequestEncoder encoder;
     private @Nullable ClientFactory clientFactory;
     private final Map<SignalDescriptor<?>, Export> exports = new HashMap<>();
@@ -126,6 +129,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         this.metrics = metrics;
         this.protocol = config.protocol();
         this.compress = config.compression() == Compression.GZIP;
+        this.headersVary = config.headerSupplier() != null || !config.forwardedHeaders().isEmpty();
         this.encoder = new RequestEncoder(config.maxRequestBytes(), compress);
         this.clientFactory = null;
     }
@@ -225,10 +229,12 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// preparing the request and a client that is stopping, is a typed result.
     ///
     /// @param payload    the payload to export
+    /// @param client     the metadata of the client that sent it, for the headers the config forwards
     /// @param provenance the provenance to attribute the result to
     /// @param budget     the time the export may take, at most the configured total timeout
     /// @return a stage completing with the export outcome
-    public <T> CompletionStage<DeliveryResult> export(Payload<T> payload, Provenance provenance, Duration budget) {
+    public <T> CompletionStage<DeliveryResult> export(
+            Payload<T> payload, ClientMetadata client, Provenance provenance, Duration budget) {
         var settled = new CompletableFuture<Void>();
         Export export;
         synchronized (this) {
@@ -250,7 +256,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         // prepare their requests in parallel.
         CompletionStage<DeliveryResult> delivery;
         try {
-            delivery = export.result(payload, provenance, budget);
+            delivery = export.result(payload, client, provenance, budget);
         } catch (RuntimeException e) {
             // Everything that can throw here runs before a byte is sent: marshalling, the size
             // cap, and header resolution. The same request would fail the same way again, so
@@ -279,9 +285,9 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     private <T, REQ extends MessageLite, RESP extends MessageLite> Export grpcExport(
             Channel channel, SignalCodec<T, REQ, RESP> codec, MethodDescriptor<REQ, RESP> rpc) {
         var method = EncodedGrpc.method(rpc);
-        return (payload, provenance, budget) -> {
+        return (payload, client, provenance, budget) -> {
             var body = encoder.encode(PayloadWire.bytes(payload));
-            var target = withSuppliedHeaders(channel);
+            var target = withExportHeaders(channel, client);
             return withRetryAccounting(provenance, budget, cancel -> {
                 var response = toCompletableFuture(
                         ClientCalls.futureUnaryCall(target.newCall(method, CallOptions.DEFAULT), body));
@@ -296,10 +302,10 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// by the installed decorator), and maps the final response to a [DeliveryResult].
     private <T, REQ extends MessageLite, RESP extends MessageLite> Export httpExport(
             WebClient webClient, SignalCodec<T, REQ, RESP> codec, String path) {
-        return (payload, provenance, budget) -> {
+        return (payload, client, provenance, budget) -> {
             var body = encoder.encode(PayloadWire.bytes(payload));
             return withRetryAccounting(provenance, budget, cancel -> {
-                var response = webClient.execute(request(path, body));
+                var response = webClient.execute(request(path, body, client));
                 // Abort the public response stream as well as the captured request context. Armeria
                 // wrappers may delegate one operation but not the other depending on the installed
                 // retry decorator, so retaining both paths keeps cancellation effective for HTTP/1
@@ -571,30 +577,31 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         return root.getClass().getSimpleName() + (root.getMessage() == null ? "" : ": " + root.getMessage());
     }
 
-    /// Attaches the configured headers once, at construction, when no header supplier can change them.
+    /// Attaches the configured headers once, at construction, when they are the same for every export.
     private Channel withStaticHeaders(Channel channel) {
-        return config.headerSupplier() == null ? withHeaders(channel) : channel;
+        return headersVary ? channel : withHeaders(channel, ClientMetadata.empty());
     }
 
-    /// Attaches freshly resolved headers to one export when a header supplier is set.
-    private Channel withSuppliedHeaders(Channel channel) {
-        return config.headerSupplier() == null ? channel : withHeaders(channel);
+    /// Attaches freshly resolved headers to one export when they can differ between exports.
+    private Channel withExportHeaders(Channel channel, ClientMetadata client) {
+        return headersVary ? withHeaders(channel, client) : channel;
     }
 
-    private Channel withHeaders(Channel channel) {
-        var headers = ClientHeaders.resolve(config.headers(), config.headerSupplier());
+    private Channel withHeaders(Channel channel, ClientMetadata client) {
+        var headers = ExportHeaders.resolve(config, client);
         return headers.isEmpty()
                 ? channel
                 : ClientInterceptors.intercept(
                         channel, MetadataUtils.newAttachHeadersInterceptor(toMetadata(headers)));
     }
 
-    private HttpRequest request(String path, byte[] body) {
+    private HttpRequest request(String path, byte[] body, ClientMetadata client) {
         var builder = HttpRequest.builder().post(path).content(MediaType.X_PROTOBUF, body);
         if (compress) {
             builder.header(HttpHeaderNames.CONTENT_ENCODING, "gzip");
         }
-        ClientHeaders.resolve(config.headers(), config.headerSupplier()).forEach(builder::header);
+        ExportHeaders.resolve(config, client)
+                .forEach((name, values) -> values.forEach(value -> builder.header(name, value)));
         return builder.build();
     }
 
@@ -614,10 +621,12 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         return "OTLP/HTTP export to " + path + " rejected: HTTP " + code + (text.isEmpty() ? "" : " - " + text);
     }
 
-    private static Metadata toMetadata(Map<String, String> headers) {
+    private static Metadata toMetadata(Map<String, List<String>> headers) {
         var md = new Metadata();
-        headers.forEach((name, value) ->
-                md.put(Metadata.Key.of(name, Metadata.ASCII_STRING_MARSHALLER), value));
+        headers.forEach((name, values) -> {
+            var key = Metadata.Key.of(name, Metadata.ASCII_STRING_MARSHALLER);
+            values.forEach(value -> md.put(key, value));
+        });
         return md;
     }
 
@@ -755,6 +764,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// the response to a [DeliveryResult].
     @FunctionalInterface
     private interface Export {
-        CompletionStage<DeliveryResult> result(Payload<?> payload, Provenance provenance, Duration budget);
+        CompletionStage<DeliveryResult> result(
+                Payload<?> payload, ClientMetadata client, Provenance provenance, Duration budget);
     }
 }
