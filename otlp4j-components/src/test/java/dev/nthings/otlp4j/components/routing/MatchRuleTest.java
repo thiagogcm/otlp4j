@@ -62,7 +62,7 @@ class MatchRuleTest {
 
     @Test
     void headerExactMatch() {
-        var rule = MatchRule.builder().header("x-tenant", "acme").build();
+        var rule = MatchRule.builder().header("X-Tenant", "acme").build();
 
         assertThat(matches(rule, traces(1), TestConsumeContext.withHeader("x-tenant", "acme"))).isTrue();
         assertThat(matches(rule, traces(1), TestConsumeContext.withHeader("x-tenant", "other"))).isFalse();

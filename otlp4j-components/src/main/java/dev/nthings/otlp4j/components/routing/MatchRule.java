@@ -48,13 +48,8 @@ public final class MatchRule {
 
     /// Returns whether every header condition holds for the request.
     boolean matchesHeaders(ConsumeContext context) {
-        if (headers.isEmpty()) {
-            return true;
-        }
-        var headerValues = context.metadata().headers();
         for (var condition : headers) {
-            var values = headerValues.getOrDefault(condition.key(), List.of());
-            if (values.stream().noneMatch(condition::matches)) {
+            if (context.metadata().header(condition.key()).stream().noneMatch(condition::matches)) {
                 return false;
             }
         }
@@ -133,13 +128,14 @@ public final class MatchRule {
             return this;
         }
 
-        /// Requires at least one exact client-header value.
+        /// Requires at least one exact client-header value. The header name is case-insensitive.
         public Builder header(String key, String value) {
             headers.add(Condition.exact(key, value));
             return this;
         }
 
-        /// Requires at least one client-header value matching a full regular expression.
+        /// Requires at least one client-header value matching a full regular expression. The header name is
+        /// case-insensitive.
         public Builder headerRegex(String key, String pattern) {
             headers.add(Condition.regex(key, pattern));
             return this;
