@@ -19,6 +19,8 @@ The processor acknowledges on accept and attempts each batch once; retries belon
 
 `metadataKeys` partitions batches by the selected client-header values from `ConsumeContext`. Unset keys, empty value lists, and different header lists form distinct partitions. This partitions submissions by request metadata; it does not split items by resource attributes.
 
+A batch is delivered with the partition headers only, because they are what its submissions share. The other headers and the client's principal stop at the processor, so with the default empty `metadataKeys` a batch carries no headers. A [header condition](#filtering-and-routing) behind the processor sees only the listed keys: list the header in `metadataKeys`, or place the filter before the processor.
+
 ### How submissions are weighed
 
 Every byte figure comes from the configured `sizer`. A submission the sizer weighs counts toward `maxPendingBytes`. A submission it weighs as zero counts its items toward `maxPendingItems` instead.
@@ -42,7 +44,7 @@ A submission can split into any number of requests. The admission limits below b
 | `batch.timeout` | 1 second | Timed flush for a partial batch |
 | `batch.sendBatchMaxSize` | `0` | No hard item cap |
 | `batch.sendBatchMaxBytes` | `0` | No hard output-byte cap |
-| `batch.metadataKeys` | Empty | One metadata partition |
+| `batch.metadataKeys` | Empty | One metadata partition, delivered without headers |
 | `numConsumers` | 1 | Delivery worker count |
 | `maxPendingSubmissions` | 1024 | Accepted submissions retained across buffering, queueing, and delivery |
 | `maxPendingBytes` | 64 MiB | Weight, as measured by the sizer, of accepted submissions still retained |
@@ -132,7 +134,7 @@ Conditions apply at two levels:
 | Condition | Tested against | Outcome within one payload |
 | --- | --- | --- |
 | `resourceAttribute`, `resourceAttributeRegex` | Each resource group's string value for the key | Can differ between resource groups |
-| `header`, `headerRegex` | The request's client headers; one matching value is enough | Same for every resource group |
+| `header`, `headerRegex` | The request's client headers, or the [partition headers](#batching) behind a batch processor; one matching value is enough | Same for every resource group |
 | `domainPredicate` | The whole domain batch | Same for every resource group |
 
 A payload whose groups are all kept is forwarded as received, and a payload whose groups are all discarded is not forwarded. Neither case requests the domain batch unless a rule uses `domainPredicate(...)`. A payload with both kept and discarded groups is decoded and forwarded with only its kept groups, so that reduced batch is encoded again on export. A payload without resource groups cannot satisfy a resource condition; its header and domain conditions still decide it.

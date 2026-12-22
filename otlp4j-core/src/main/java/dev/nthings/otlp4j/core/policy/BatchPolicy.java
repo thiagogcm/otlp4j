@@ -12,7 +12,7 @@ import java.util.List;
 /// @param sendBatchMaxSize  the hard cap on batch size in items, or `0` for no cap
 /// @param sendBatchMaxBytes the hard cap on batch size in bytes, or `0` for no cap
 /// @param timeout           the maximum time a partial batch waits before flushing
-/// @param metadataKeys      the metadata keys a batch is partitioned by, possibly empty
+/// @param metadataKeys      the metadata keys a batch is partitioned by and delivered with, possibly empty
 public record BatchPolicy(
         int sendBatchSize,
         int sendBatchMaxSize,

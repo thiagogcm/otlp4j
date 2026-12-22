@@ -50,7 +50,7 @@ A fatal `Error` stays exceptional. An unclassified failure is retryable, as in t
 
 `ConsumeContext` carries client headers, a deadline, and cancellation. Receivers capture request-scoped context so processors can route and enforce admission rules.
 
-Before accepting a submission, the batch processor and an exporter queue check cancellation and the incoming deadline. After acceptance they keep immutable client metadata and detach delivery from the original request's cancellation and deadline. Downstream export then uses its own configured budget. Cancelling the original request does not reclaim work whose ownership has transferred.
+Before accepting a submission, the batch processor and an exporter queue check cancellation and the incoming deadline. After acceptance they detach delivery from the original request's cancellation and deadline. An exporter queue keeps the request's client metadata; a batch merges requests and keeps only the headers it is [partitioned by](components.md#batching). Downstream export then uses its own configured budget. Cancelling the original request does not reclaim work whose ownership has transferred.
 
 ## Flush reports
 
