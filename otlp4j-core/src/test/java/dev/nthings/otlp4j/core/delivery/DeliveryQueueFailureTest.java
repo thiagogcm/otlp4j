@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
 class DeliveryQueueFailureTest {
 
     private static DeliveryQueuePolicy policy(int consumers) {
-        return new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL, null);
+        return new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL, null, null);
     }
 
     private static void assertTimesOut(CompletionStage<FlushReport> stage) {

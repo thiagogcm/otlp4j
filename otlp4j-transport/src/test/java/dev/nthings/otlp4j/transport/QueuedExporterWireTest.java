@@ -145,7 +145,7 @@ class QueuedExporterWireTest {
     }
 
     private static DeliveryQueuePolicy unbatched(long capacityBytes, int consumers) {
-        return new DeliveryQueuePolicy(capacityBytes, consumers, OverflowPolicy.FAIL, null);
+        return new DeliveryQueuePolicy(capacityBytes, consumers, OverflowPolicy.FAIL, null, null);
     }
 
     private static long requestBytes(int spans) {

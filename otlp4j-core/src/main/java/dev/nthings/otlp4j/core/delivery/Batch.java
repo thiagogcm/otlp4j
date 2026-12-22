@@ -9,7 +9,7 @@ import java.util.List;
 final class Batch<T> {
 
     /// A payload and its place in the order of arrival.
-    private record Arrival<T>(long sequence, WeighedPayload<T> part) {}
+    private record Arrival<T>(long sequence, StoredPayload<T> part) {}
 
     private final ClientMetadata metadata;
     private final long openedAt;
@@ -35,7 +35,7 @@ final class Batch<T> {
         return openedAt;
     }
 
-    List<WeighedPayload<T>> parts() {
+    List<StoredPayload<T>> parts() {
         return arrivals.stream().map(Arrival::part).toList();
     }
 
@@ -47,12 +47,12 @@ final class Batch<T> {
         return arrivals.isEmpty();
     }
 
-    void add(long sequence, WeighedPayload<T> part) {
+    void add(long sequence, StoredPayload<T> part) {
         arrivals.addLast(new Arrival<>(sequence, part));
         bytes += part.bytes();
     }
 
-    WeighedPayload<T> removeOldest() {
+    StoredPayload<T> removeOldest() {
         var oldest = arrivals.removeFirst().part();
         bytes -= oldest.bytes();
         return oldest;

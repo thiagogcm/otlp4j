@@ -51,7 +51,7 @@ class DeliveryQueueRedeliveryTest {
     private DeliveryQueue<TracesData> started(
             int consumers, RedeliveryPolicy redelivery, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
-                new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL, null), redelivery, SPANS, next, PROV,
+                new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL, null, null), redelivery, SPANS, new MemoryStorage<>(), next, PROV,
                 (items, reason) -> {
                     lostItems.addAndGet(items);
                     reasons.add(reason);
@@ -321,7 +321,7 @@ class DeliveryQueueRedeliveryTest {
     void withoutARedeliveryPolicyARequestGetsOneAttempt() {
         var next = new DeliverySupport.Recording();
         next.always(DeliveryResult.retryable("down", PROV));
-        var q = queue(new DeliveryQueuePolicy(4, 1, OverflowPolicy.FAIL, null), next, QueueObserver.NONE);
+        var q = queue(new DeliveryQueuePolicy(4, 1, OverflowPolicy.FAIL, null, null), next, QueueObserver.NONE);
         q.start();
         started.add(q);
 

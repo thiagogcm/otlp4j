@@ -75,6 +75,7 @@ The OTLP exporter encodes a payload before queueing it and drops the parsed requ
 | --- | --- | --- |
 | Merge payloads into a request | Concatenate the encoded requests, which protobuf defines as merging them. Unknown fields are kept | Decode, merge, and encode with one dictionary |
 | Split a payload above the size limit | Decode, split, and encode each part | The same |
+| Keep a payload on disk, when configured | Write and read the same bytes | The same |
 | Redeliver a request | Send the same bytes | The same |
 
 Profiles follow the same rules outside the queue, with one more step in each conversion: decoding resolves references into the request's shared dictionary, and encoding builds a new dictionary for the batch. See [Profiles](model.md#profiles).
@@ -91,6 +92,6 @@ Some implementation dependencies are automatic modules, including dependencies o
 
 New receiver, processor, exporter, and connector factories implement the core contracts. The gateway builder assembles them without requiring a transport-specific implementation. Configuration belongs to the component and uses `ComponentConfig`; delivery outcomes use core result types.
 
-An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching and redelivery, as the OTLP exporter factory does; see [Delivery](delivery.md#exporter-queues). The owner supplies a sizer that weighs payloads and an observer that receives losses, which keeps core free of protobuf, logging, and metrics dependencies.
+An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Delivery](delivery.md#exporter-queues). The owner supplies a sizer that weighs payloads, a codec that encodes them for the disk, and an observer that receives losses, which keeps core free of protobuf, logging, and metrics dependencies.
 
 `GatewayMetrics` supplies optional counters and gauge registrations without choosing a monitoring backend. It defaults to a no-op implementation. See [Public API](public-api.md#self-observability) for installation and thread-safety requirements.

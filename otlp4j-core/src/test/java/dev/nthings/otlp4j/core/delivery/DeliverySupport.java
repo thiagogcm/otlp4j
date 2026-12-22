@@ -48,7 +48,7 @@ final class DeliverySupport {
     /// A queue without batching or redelivery.
     static DeliveryQueue<TracesData> queue(
             DeliveryQueuePolicy policy, SignalConsumer<TracesData> next, QueueObserver observer) {
-        return new DeliveryQueue<>(policy, null, SPANS, next, PROV, observer);
+        return new DeliveryQueue<>(policy, null, SPANS, new MemoryStorage<>(), next, PROV, observer);
     }
 
     /// The report of a flush that must drain within five seconds.

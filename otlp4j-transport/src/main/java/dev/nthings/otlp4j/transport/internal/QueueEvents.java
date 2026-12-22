@@ -53,6 +53,17 @@ public final class QueueEvents implements QueueObserver {
     }
 
     @Override
+    public void recovered(long items) {
+        LOG.info("exporter {} ({}) found {} items an earlier run left on disk and is delivering them", id, signal, items);
+    }
+
+    @Override
+    public void kept(long items) {
+        LOG.info("exporter {} ({}) stopped with {} items undelivered, which stay on disk for its next start",
+                id, signal, items);
+    }
+
+    @Override
     public GatewayMetrics.Registration size(LongSupplier bytes) {
         return telemetry.gauge("otlp4j.exporter.queue.bytes",
                 "encoded telemetry an exporter queue acknowledged and has not yet delivered or given up",

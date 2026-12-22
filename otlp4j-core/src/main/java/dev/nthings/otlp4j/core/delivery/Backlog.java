@@ -69,8 +69,8 @@ final class Backlog<T> {
     /// make enough room, because of the batches being delivered.
     ///
     /// @return the evicted payloads, empty when there is no room to be made
-    List<WeighedPayload<T>> makeRoomFor(long bytes) {
-        var evicted = new ArrayList<WeighedPayload<T>>();
+    List<StoredPayload<T>> makeRoomFor(long bytes) {
+        var evicted = new ArrayList<StoredPayload<T>>();
         if (bytes > capacityBytes - (heldBytes - waitingBytes)) {
             return evicted;
         }
@@ -95,7 +95,7 @@ final class Backlog<T> {
     ///
     /// @return whether an idle worker has something new to do: a batch became ready, or one started
     ///     filling with no other filling batch for a worker to be timing already
-    boolean add(WeighedPayload<T> part, ClientMetadata metadata, long now) {
+    boolean add(StoredPayload<T> part, ClientMetadata metadata, long now) {
         heldBytes += part.bytes();
         waitingBytes += part.bytes();
         lastSequence++;
@@ -125,7 +125,7 @@ final class Backlog<T> {
         return readied || untimed;
     }
 
-    private Batch<T> newBatch(WeighedPayload<T> first, ClientMetadata metadata, long now) {
+    private Batch<T> newBatch(StoredPayload<T> first, ClientMetadata metadata, long now) {
         var batch = new Batch<T>(metadata, now);
         batch.add(lastSequence, first);
         waiting.put(batch.sequence(), batch);

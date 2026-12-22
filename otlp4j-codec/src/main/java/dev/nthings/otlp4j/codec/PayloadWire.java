@@ -3,6 +3,8 @@ package dev.nthings.otlp4j.codec;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.signal.PayloadCodec;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.util.Objects;
 
 /**
@@ -50,6 +52,14 @@ public final class PayloadWire {
             case EncodedRequestPayload<?, ?, ?> encoded -> encoded.bytes().size();
             default -> requestSize(payload);
         };
+    }
+
+    /**
+     * Returns the codec that turns payloads of {@code signal} into their encoded export requests and back.
+     * It neither parses nor copies a request it decodes, and keeps every field its sender wrote.
+     */
+    public static <T> PayloadCodec<T> codec(SignalDescriptor<T> signal) {
+        return new RequestBytesCodec<>(SignalCodec.forDescriptor(signal));
     }
 
     private static <T> long requestSize(Payload<T> payload) {

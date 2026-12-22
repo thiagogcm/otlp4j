@@ -45,7 +45,7 @@ class DeliveryQueueTest {
 
     private DeliveryQueue<TracesData> started(long capacity, OverflowPolicy overflow) {
         return started(queue(
-                new DeliveryQueuePolicy(capacity, 1, overflow, null), next, (items, reason) -> lost.addAndGet(items)));
+                new DeliveryQueuePolicy(capacity, 1, overflow, null, null), next, (items, reason) -> lost.addAndGet(items)));
     }
 
     private DeliveryQueue<TracesData> started(DeliveryQueue<TracesData> q) {
@@ -184,7 +184,7 @@ class DeliveryQueueTest {
     void aPayloadTheSizerCannotWeighIsRefusedForGood(long weight) {
         PayloadSizer unable = payload -> weight;
         var q = started(new DeliveryQueue<>(
-                new DeliveryQueuePolicy(8, 1, OverflowPolicy.FAIL, null), null, unable, next, PROV, QueueObserver.NONE));
+                new DeliveryQueuePolicy(8, 1, OverflowPolicy.FAIL, null, null), null, unable, new MemoryStorage<>(), next, PROV, QueueObserver.NONE));
 
         // Admitting it would hold telemetry the capacity never sees.
         assertThat(q.offer(ANYONE, traces(2))).isInstanceOfSatisfying(DeliveryResult.Rejected.class, refusal ->

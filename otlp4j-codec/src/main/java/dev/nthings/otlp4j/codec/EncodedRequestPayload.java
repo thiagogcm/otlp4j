@@ -24,7 +24,7 @@ final class EncodedRequestPayload<T, REQ extends MessageLite, RESP extends Messa
         this(codec, request.toByteString(), codec.protoItemCount(request));
     }
 
-    private EncodedRequestPayload(SignalCodec<T, REQ, RESP> codec, ByteString bytes, long itemCount) {
+    EncodedRequestPayload(SignalCodec<T, REQ, RESP> codec, ByteString bytes, long itemCount) {
         this.codec = Objects.requireNonNull(codec, "codec");
         this.bytes = Objects.requireNonNull(bytes, "bytes");
         this.itemCount = itemCount;

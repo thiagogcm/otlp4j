@@ -42,7 +42,7 @@ class PolicyTest {
     @DisplayName("queue policy rejects a capacity no full batch would fit in")
     void queuePolicy() {
         var batch = new BatchPolicy(100, 200, Duration.ofSeconds(1), List.of());
-        assertThatThrownBy(() -> new DeliveryQueuePolicy(199, 1, OverflowPolicy.FAIL, batch))
+        assertThatThrownBy(() -> new DeliveryQueuePolicy(199, 1, OverflowPolicy.FAIL, batch, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }
