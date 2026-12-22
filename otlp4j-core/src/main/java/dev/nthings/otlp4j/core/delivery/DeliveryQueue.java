@@ -73,7 +73,7 @@ import org.jspecify.annotations.Nullable;
 /// ## Barrier
 ///
 /// A flush closes the batches waiting at that moment, so that later payloads start new ones, and waits
-/// for every batch up to the newest. It never waits for a payload admitted after the call, even when
+/// for every payload up to the newest. It never waits for a payload admitted after the call, even when
 /// workers finish out of order. A flush that drains takes the [LossLedger]'s contents; one that times
 /// out takes nothing, so its losses reach the next flush. A batch being redelivered is unfinished, so a
 /// flush waits for it up to the flush deadline.

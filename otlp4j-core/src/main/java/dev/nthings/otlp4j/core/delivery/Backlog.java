@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
@@ -21,9 +22,13 @@ import org.jspecify.annotations.Nullable;
 /// of its partition until a worker takes it or the next payload would not fit. Without a batch policy
 /// every payload is a closed batch of its own.
 ///
-/// Every operation is constant time apart from the ordered set of unfinished sequences, so admission
-/// does not slow down as the backlog grows. Not thread-safe: the queue guards it with its lock. Times
-/// are [System#nanoTime] values the caller supplies.
+/// Payloads are numbered in the order they arrive, and a batch goes by the number of its oldest one. That
+/// orders evictions, which must take the oldest payloads whatever batches they are in, and lets a flush
+/// wait for everything up to a number.
+///
+/// Admission does not slow down as the backlog grows: the only cost above constant time is one ordered
+/// map entry per batch. Not thread-safe: the queue guards it with its lock. Times are [System#nanoTime]
+/// values the caller supplies.
 final class Backlog<T> {
 
     private final long capacityBytes;
@@ -36,8 +41,11 @@ final class Backlog<T> {
     private final LinkedHashSet<Batch<T>> filling = new LinkedHashSet<>();
     /// Waiting batches a worker may take, in the order they became ready.
     private final LinkedHashSet<Batch<T>> ready = new LinkedHashSet<>();
-    private final TreeSet<Long> unfinished = new TreeSet<>();
-    private long nextSequence;
+    /// The batches of `filling` and `ready` by sequence.
+    private final TreeMap<Long, Batch<T>> waiting = new TreeMap<>();
+    /// The sequences of batches taken and not finished.
+    private final TreeSet<Long> taken = new TreeSet<>();
+    private long lastSequence;
     private long heldBytes;
     private long waitingBytes;
 
@@ -67,7 +75,7 @@ final class Backlog<T> {
             return evicted;
         }
         while (!hasRoomFor(bytes)) {
-            var batch = oldestWaiting();
+            var batch = waiting.pollFirstEntry().getValue();
             var part = batch.removeOldest();
             evicted.add(part);
             waitingBytes -= part.bytes();
@@ -76,20 +84,11 @@ final class Backlog<T> {
                 open.remove(batch.metadata(), batch);
                 filling.remove(batch);
                 ready.remove(batch);
-                unfinished.remove(batch.sequence());
+            } else {
+                waiting.put(batch.sequence(), batch);
             }
         }
         return evicted;
-    }
-
-    private Batch<T> oldestWaiting() {
-        if (ready.isEmpty()) {
-            return filling.getFirst();
-        }
-        if (filling.isEmpty()) {
-            return ready.getFirst();
-        }
-        return ready.getFirst().sequence() < filling.getFirst().sequence() ? ready.getFirst() : filling.getFirst();
     }
 
     /// Adds a payload that has been found to fit.
@@ -99,10 +98,9 @@ final class Backlog<T> {
     boolean add(WeighedPayload<T> part, ClientMetadata metadata, long now) {
         heldBytes += part.bytes();
         waitingBytes += part.bytes();
+        lastSequence++;
         if (policy == null) {
-            var single = newBatch(metadata, now);
-            single.add(part);
-            ready.add(single);
+            ready.add(newBatch(part, metadata, now));
             return true;
         }
         var readied = false;
@@ -115,20 +113,22 @@ final class Backlog<T> {
         var untimed = false;
         if (batch == null) {
             untimed = filling.isEmpty();
-            batch = newBatch(metadata, now);
+            batch = newBatch(part, metadata, now);
             open.put(metadata, batch);
             filling.add(batch);
+        } else {
+            batch.add(lastSequence, part);
         }
-        batch.add(part);
         if (batch.bytes() >= policy.minBytes()) {
             readied |= markReady(batch);
         }
         return readied || untimed;
     }
 
-    private Batch<T> newBatch(ClientMetadata metadata, long now) {
-        var batch = new Batch<T>(nextSequence++, metadata, now);
-        unfinished.add(batch.sequence());
+    private Batch<T> newBatch(WeighedPayload<T> first, ClientMetadata metadata, long now) {
+        var batch = new Batch<T>(metadata, now);
+        batch.add(lastSequence, first);
+        waiting.put(batch.sequence(), batch);
         return batch;
     }
 
@@ -146,6 +146,8 @@ final class Backlog<T> {
         }
         var batch = ready.removeFirst();
         open.remove(batch.metadata(), batch);
+        waiting.remove(batch.sequence());
+        taken.add(batch.sequence());
         waitingBytes -= batch.bytes();
         return batch;
     }
@@ -163,7 +165,7 @@ final class Backlog<T> {
 
     /// Whether any batch is waiting for a worker or for its flush timeout.
     boolean hasWaiting() {
-        return !ready.isEmpty() || !filling.isEmpty();
+        return !waiting.isEmpty();
     }
 
     /// Makes every waiting batch ready and closes it, so a later payload starts a new batch.
@@ -178,6 +180,8 @@ final class Backlog<T> {
         closeAll();
         var batches = List.copyOf(ready);
         ready.clear();
+        taken.addAll(waiting.keySet());
+        waiting.clear();
         waitingBytes = 0;
         return batches;
     }
@@ -185,16 +189,17 @@ final class Backlog<T> {
     /// Releases the capacity of a taken batch whose outcome has been recorded.
     void finish(Batch<T> batch) {
         heldBytes -= batch.bytes();
-        unfinished.remove(batch.sequence());
+        taken.remove(batch.sequence());
     }
 
-    /// The sequence of the newest batch, for [#isFinishedThrough].
+    /// The number of the newest payload, for [#isFinishedThrough].
     long lastSequence() {
-        return nextSequence - 1;
+        return lastSequence;
     }
 
-    /// Whether every batch up to and including `sequence` is finished.
+    /// Whether every batch whose oldest payload is numbered up to `sequence` is finished. Once
+    /// [#closeAll] has run, no batch holds payloads from both sides of [#lastSequence].
     boolean isFinishedThrough(long sequence) {
-        return unfinished.isEmpty() || unfinished.first() > sequence;
+        return (waiting.isEmpty() || waiting.firstKey() > sequence) && (taken.isEmpty() || taken.first() > sequence);
     }
 }

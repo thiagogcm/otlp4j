@@ -75,23 +75,42 @@ class BacklogTest {
     }
 
     @Test
-    void makingRoomEvictsSinglePayloadsOldestFirstAcrossPartitions() {
+    void makingRoomEvictsPayloadsInTheOrderTheyArrivedWhateverTheirBatch() {
         backlog.add(weighing(10), tenant("a"), 0);
         var inDelivery = backlog.take(0);
-        backlog.add(weighing(8), tenant("b"), 0);
+        backlog.add(weighing(8), tenant("a"), 0);
         backlog.add(weighing(9), tenant("b"), 0);
-        backlog.add(weighing(15), tenant("a"), 0);
+        // Tenant c is ready before the older batches of a and b.
         backlog.add(weighing(18), tenant("c"), 0);
+        backlog.add(weighing(7), tenant("a"), 0);
 
-        var evicted = backlog.makeRoomFor(12);
+        var evicted = backlog.makeRoomFor(20);
 
         assertThat(evicted).extracting(WeighedPayload::bytes).containsExactly(8L, 9L);
-        assertThat(backlog.hasRoomFor(12)).isTrue();
+        assertThat(backlog.hasRoomFor(20)).isTrue();
         // Only 50 bytes can ever be freed while the first batch is being delivered.
         assertThat(backlog.makeRoomFor(51)).isEmpty();
-        assertThat(backlog.heldBytes()).isEqualTo(10 + 15 + 18);
+        assertThat(backlog.heldBytes()).isEqualTo(10 + 18 + 7);
         backlog.finish(inDelivery);
-        assertThat(backlog.heldBytes()).isEqualTo(15 + 18);
+        assertThat(backlog.heldBytes()).isEqualTo(18 + 7);
+    }
+
+    @Test
+    void aBatchThatLostItsOldestPayloadStillHoldsBackTheBarrier() {
+        backlog.add(weighing(4), ANYONE, 0);
+        backlog.add(weighing(5), ANYONE, 0);
+        backlog.closeAll();
+        var barrier = backlog.lastSequence();
+
+        backlog.makeRoomFor(55);
+        backlog.add(weighing(20), ANYONE, 0);
+
+        assertThat(backlog.isFinishedThrough(barrier)).isFalse();
+        var remaining = backlog.take(0);
+        assertThat(weights(remaining)).containsExactly(5L);
+        assertThat(backlog.isFinishedThrough(barrier)).isFalse();
+        backlog.finish(remaining);
+        assertThat(backlog.isFinishedThrough(barrier)).isTrue();
     }
 
     @Test

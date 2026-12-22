@@ -8,20 +8,22 @@ import java.util.List;
 /// it, and no longer once a worker has taken it.
 final class Batch<T> {
 
-    private final long sequence;
+    /// A payload and its place in the order of arrival.
+    private record Arrival<T>(long sequence, WeighedPayload<T> part) {}
+
     private final ClientMetadata metadata;
     private final long openedAt;
-    private final ArrayDeque<WeighedPayload<T>> parts = new ArrayDeque<>();
+    private final ArrayDeque<Arrival<T>> arrivals = new ArrayDeque<>();
     private long bytes;
 
-    Batch(long sequence, ClientMetadata metadata, long openedAt) {
-        this.sequence = sequence;
+    Batch(ClientMetadata metadata, long openedAt) {
         this.metadata = metadata;
         this.openedAt = openedAt;
     }
 
+    /// The sequence of the oldest payload, which an eviction advances.
     long sequence() {
-        return sequence;
+        return arrivals.getFirst().sequence();
     }
 
     /// The client metadata every payload of the batch shares.
@@ -34,7 +36,7 @@ final class Batch<T> {
     }
 
     List<WeighedPayload<T>> parts() {
-        return List.copyOf(parts);
+        return arrivals.stream().map(Arrival::part).toList();
     }
 
     long bytes() {
@@ -42,16 +44,16 @@ final class Batch<T> {
     }
 
     boolean isEmpty() {
-        return parts.isEmpty();
+        return arrivals.isEmpty();
     }
 
-    void add(WeighedPayload<T> part) {
-        parts.addLast(part);
+    void add(long sequence, WeighedPayload<T> part) {
+        arrivals.addLast(new Arrival<>(sequence, part));
         bytes += part.bytes();
     }
 
     WeighedPayload<T> removeOldest() {
-        var oldest = parts.removeFirst();
+        var oldest = arrivals.removeFirst().part();
         bytes -= oldest.bytes();
         return oldest;
     }
