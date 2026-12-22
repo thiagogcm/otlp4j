@@ -20,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -81,6 +82,9 @@ public final class DeliveryQueue<T> {
     private final Provenance provenance;
     private final LossListener lossListener;
     private final Object monitor = new Object();
+    // One permit per queued entry, plus one per worker once admission closes, so an idle worker sleeps
+    // until there is an entry to take or a reason to exit.
+    private final Semaphore wakeups = new Semaphore(0);
     // Raised once, by drainAndStop or a fatal worker error, to end every redelivery wait. Kept apart
     // from `monitor`, which is notified on every entry completion and would wake a waiting entry early.
     private final CountDownLatch stopSignal = new CountDownLatch(1);
@@ -198,6 +202,9 @@ public final class DeliveryQueue<T> {
                 if (dropped == null) {
                     continue;
                 }
+                // The entry takes its permit with it, unless a worker already holds that permit and is
+                // about to find the entry gone.
+                wakeups.tryAcquire();
                 losses.dropped(dropped.payload().itemCount(), DeliveryQueue::overflowFailure);
                 lost(dropped.payload().itemCount(), "evicted from a full delivery queue by DROP_OLDEST");
                 completeEntry(dropped);
@@ -224,6 +231,7 @@ public final class DeliveryQueue<T> {
                         FULL_QUEUE_RETRY_AFTER, "delivery queue full", provenance));
             }
             admitted.add(entry);
+            wakeups.release();
             stages.add(completed(DeliveryResult.accepted(provenance)));
         }
         return new OfferBatch<>(List.copyOf(stages), DeliveryResult.accepted(provenance));
@@ -254,27 +262,28 @@ public final class DeliveryQueue<T> {
 
     private void drainLoop() {
         while (true) {
-            if (!accepting && isDrained()) {
-                return;
-            }
-            QueueEntry<T> entry;
             try {
-                entry = queue.poll(10, TimeUnit.MILLISECONDS);
+                wakeups.acquire();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             }
-            if (entry == null) {
-                continue;
+            // Read before the queue: nothing is admitted once this is false, so an empty queue stays empty.
+            var stopping = !accepting;
+            var entry = queue.poll();
+            if (entry != null) {
+                deliver(entry);
+            } else if (stopping) {
+                return;
             }
-            deliver(entry);
         }
     }
 
-    private boolean isDrained() {
-        synchronized (monitor) {
-            return pending.isEmpty();
-        }
+    /// Closes admission and wakes every idle worker, so each exits once no entry is left for it. The
+    /// caller holds the monitor.
+    private void stopAccepting() {
+        accepting = false;
+        wakeups.release(numConsumers);
     }
 
     /// Delivers one entry: a single attempt, or with redelivery configured, attempts until a terminal
@@ -399,7 +408,7 @@ public final class DeliveryQueue<T> {
             // A fatal VM error terminates this worker. Stop admission immediately so callers cannot
             // enqueue work into a queue that may now have no live consumer, and classify every entry
             // still sitting in the bounded queue as lost to the same failure.
-            accepting = false;
+            stopAccepting();
             losses.rejected(entry.payload().itemCount(), fatal);
             abandoned.add(entry);
             QueueEntry<T> queued;
@@ -514,8 +523,7 @@ public final class DeliveryQueue<T> {
     /// observable through a later report only when the barrier drained.
     public CompletionStage<FlushReport> drainAndStop(Duration deadline) {
         synchronized (monitor) {
-            accepting = false;
-            monitor.notifyAll();
+            stopAccepting();
         }
         // No redelivery wait starts after this, and one in progress ends with its entry's last attempt.
         stopSignal.countDown();
