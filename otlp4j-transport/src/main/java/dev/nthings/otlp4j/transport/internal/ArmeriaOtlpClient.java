@@ -30,20 +30,19 @@ import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
-import dev.nthings.otlp4j.transport.internal.ClientHeaders;
-import dev.nthings.otlp4j.transport.internal.ExporterMetrics;
+import io.grpc.CallOptions;
+import io.grpc.Channel;
+import io.grpc.ClientInterceptors;
 import io.grpc.Metadata;
+import io.grpc.MethodDescriptor;
 import io.grpc.StatusException;
 import io.grpc.StatusRuntimeException;
-import io.grpc.stub.AbstractStub;
+import io.grpc.stub.ClientCalls;
 import io.grpc.stub.MetadataUtils;
 import io.opentelemetry.proto.collector.logs.v1.LogsServiceGrpc;
 import io.opentelemetry.proto.collector.metrics.v1.MetricsServiceGrpc;
 import io.opentelemetry.proto.collector.profiles.v1development.ProfilesServiceGrpc;
 import io.opentelemetry.proto.collector.trace.v1.TraceServiceGrpc;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -63,16 +62,16 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import java.util.zip.GZIPOutputStream;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /// The consolidated OTLP implementation of a wire client, built on Armeria's gRPC and HTTP
-/// clients. One instance speaks one protocol (selected at construction): OTLP/gRPC through per-signal
-/// asynchronous stubs, OTLP/HTTP through a [WebClient] posting binary protobuf to the per-signal
-/// `/v1/...` paths. It honours the full [OtlpExporterConfig]: TLS credentials, per-call headers, gzip, and
-/// the per-attempt and total deadlines.
+/// clients. One instance speaks one protocol (selected at construction): OTLP/gRPC through asynchronous
+/// unary calls, OTLP/HTTP through a [WebClient] posting binary protobuf to the per-signal `/v1/...`
+/// paths. Either way the caller's thread encodes and compresses the request ([RequestEncoder]). It honours
+/// the full [OtlpExporterConfig]: TLS credentials, per-call headers, gzip, and the per-attempt and total
+/// deadlines.
 ///
 /// Retry, backoff, and the server throttling hints are delegated to Armeria's [RetryingClient] through
 /// the [ArmeriaRetryRules] decorator installed on each protocol client: the per-attempt deadline is the
@@ -108,6 +107,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     private final ExporterMetrics metrics;
     private final OtlpProtocol protocol;
     private final boolean compress;
+    private final RequestEncoder encoder;
     private @Nullable ClientFactory clientFactory;
     private final Map<SignalDescriptor<?>, Export> exports = new HashMap<>();
     // One barrier per accepted export, from admission until its result settles.
@@ -126,6 +126,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         this.metrics = metrics;
         this.protocol = config.protocol();
         this.compress = config.compression() == Compression.GZIP;
+        this.encoder = new RequestEncoder(config.maxRequestBytes(), compress);
         this.clientFactory = null;
     }
 
@@ -172,24 +173,24 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         // deadline and the retry/backoff/hint folding are the retrying decorator's job.
         var builder = GrpcClients.builder(base + "/")
                 .responseTimeout(config.timeout().total())
-                .maxRequestMessageLength(Math.toIntExact(config.maxRequestBytes()))
                 .maxResponseMessageLength(Math.toIntExact(config.maxResponseBytes()))
                 .decorator(ArmeriaRetryRules.decorator(OtlpProtocol.GRPC, config.retry(), config.timeout().perAttempt()));
+        if (compress) {
+            builder.compressor(EncodedGrpc.GZIP_ENCODED);
+        }
         if (clientFactory != null) {
             builder.factory(clientFactory);
         }
-        var traceStub = prepareStub(builder.build(TraceServiceGrpc.TraceServiceFutureStub.class));
-        var metricsStub = prepareStub(builder.build(MetricsServiceGrpc.MetricsServiceFutureStub.class));
-        var logsStub = prepareStub(builder.build(LogsServiceGrpc.LogsServiceFutureStub.class));
-        var profilesStub = prepareStub(builder.build(ProfilesServiceGrpc.ProfilesServiceFutureStub.class));
+        // Armeria builds clients from generated stubs only, but the channel behind one serves any method.
+        var channel = withStaticHeaders(builder.build(TraceServiceGrpc.TraceServiceFutureStub.class).getChannel());
         exports.put(SignalDescriptor.TRACES,
-                grpcExport(SignalCodec.TRACES, r -> call(traceStub).export(r)));
+                grpcExport(channel, SignalCodec.TRACES, TraceServiceGrpc.getExportMethod()));
         exports.put(SignalDescriptor.METRICS,
-                grpcExport(SignalCodec.METRICS, r -> call(metricsStub).export(r)));
+                grpcExport(channel, SignalCodec.METRICS, MetricsServiceGrpc.getExportMethod()));
         exports.put(SignalDescriptor.LOGS,
-                grpcExport(SignalCodec.LOGS, r -> call(logsStub).export(r)));
+                grpcExport(channel, SignalCodec.LOGS, LogsServiceGrpc.getExportMethod()));
         exports.put(SignalDescriptor.PROFILES,
-                grpcExport(SignalCodec.PROFILES, r -> call(profilesStub).export(r)));
+                grpcExport(channel, SignalCodec.PROFILES, ProfilesServiceGrpc.getExportMethod()));
     }
 
     private void buildHttpExports(String base) {
@@ -269,15 +270,21 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         export.complete(null);
     }
 
-    /// Binds a [SignalCodec] to a gRPC unary RPC: reads the payload's proto request view, invokes the
-    /// async RPC (retried by the installed decorator), and interprets the response as a [DeliveryResult].
+    /// Binds a [SignalCodec] to a gRPC unary RPC: encodes the payload, invokes the async RPC (retried by
+    /// the installed decorator), and interprets the response as a [DeliveryResult].
+    ///
+    /// The per-attempt and total deadlines are the retrying decorator's per-attempt response timeout and
+    /// the client-level response timeout, so no per-call gRPC deadline is set (one would span every retry
+    /// and abort the whole delivery at the first per-attempt budget).
     private <T, REQ extends MessageLite, RESP extends MessageLite> Export grpcExport(
-            SignalCodec<T, REQ, RESP> codec, Function<REQ, ListenableFuture<RESP>> rpc) {
+            Channel channel, SignalCodec<T, REQ, RESP> codec, MethodDescriptor<REQ, RESP> rpc) {
+        var method = EncodedGrpc.method(rpc);
         return (payload, provenance, budget) -> {
-            @SuppressWarnings("unchecked")
-            var request = PayloadWire.request(codec, (Payload<T>) payload);
+            var body = encode(payload);
+            var target = withSuppliedHeaders(channel);
             return withRetryAccounting(provenance, budget, cancel -> {
-                var response = toCompletableFuture(rpc.apply(request));
+                var response = toCompletableFuture(
+                        ClientCalls.futureUnaryCall(target.newCall(method, CallOptions.DEFAULT), body));
                 cancel.set(() -> response.cancel(true));
                 var mapped = response.thenApply(value -> codec.deliveryResult(value, provenance));
                 return mapped;
@@ -285,12 +292,12 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         };
     }
 
-    /// Binds a [SignalCodec] to an OTLP/HTTP POST at `path`: serialises the payload, posts it (retried
+    /// Binds a [SignalCodec] to an OTLP/HTTP POST at `path`: encodes the payload, posts it (retried
     /// by the installed decorator), and maps the final response to a [DeliveryResult].
     private <T, REQ extends MessageLite, RESP extends MessageLite> Export httpExport(
             WebClient webClient, SignalCodec<T, REQ, RESP> codec, String path) {
         return (payload, provenance, budget) -> {
-            var body = serialize(payload);
+            var body = encode(payload);
             return withRetryAccounting(provenance, budget, cancel -> {
                 var response = webClient.execute(request(path, body));
                 // Abort the public response stream as well as the captured request context. Armeria
@@ -564,37 +571,22 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         return root.getClass().getSimpleName() + (root.getMessage() == null ? "" : ": " + root.getMessage());
     }
 
-    /// Decorates a gRPC stub once at construction with the settings that never vary per export: optional
-    /// gzip compression (the compression mode is fixed for the client's lifetime) and, when no per-call
-    /// header supplier is set, the fixed request headers baked in as an attach-headers interceptor. When
-    /// a header supplier is set the headers must be re-resolved per export, so they are attached in
-    /// [#call] instead and left off here.
-    ///
-    /// The per-attempt and total deadlines are the retrying decorator's per-attempt response timeout and
-    /// the client-level response timeout, so no per-call gRPC deadline is set (one would span every retry
-    /// and abort the whole delivery at the first per-attempt budget).
-    private <S extends AbstractStub<S>> S prepareStub(S stub) {
-        var s = compress ? stub.withCompression("gzip") : stub;
-        if (config.headerSupplier() == null) {
-            var headers = ClientHeaders.resolve(config.headers(), null);
-            if (!headers.isEmpty()) {
-                s = s.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(toMetadata(headers)));
-            }
-        }
-        return s;
+    /// Attaches the configured headers once, at construction, when no header supplier can change them.
+    private Channel withStaticHeaders(Channel channel) {
+        return config.headerSupplier() == null ? withHeaders(channel) : channel;
     }
 
-    /// Applies the per-export header decoration to a stub already prepared by [#prepareStub]. With no
-    /// header supplier the stub was fully decorated at construction, so it is returned unchanged; only a
-    /// supplier-backed configuration re-resolves the headers on each export and attaches them here.
-    private <S extends AbstractStub<S>> S call(S stub) {
-        if (config.headerSupplier() == null) {
-            return stub;
-        }
+    /// Attaches freshly resolved headers to one export when a header supplier is set.
+    private Channel withSuppliedHeaders(Channel channel) {
+        return config.headerSupplier() == null ? channel : withHeaders(channel);
+    }
+
+    private Channel withHeaders(Channel channel) {
         var headers = ClientHeaders.resolve(config.headers(), config.headerSupplier());
         return headers.isEmpty()
-                ? stub
-                : stub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(toMetadata(headers)));
+                ? channel
+                : ClientInterceptors.intercept(
+                        channel, MetadataUtils.newAttachHeadersInterceptor(toMetadata(headers)));
     }
 
     private HttpRequest request(String path, byte[] body) {
@@ -606,32 +598,8 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         return builder.build();
     }
 
-    private byte[] serialize(Payload<?> payload) {
-        var codec = SignalCodec.forDescriptor(payload.signal());
-        var request = request(codec, payload);
-        var size = request.getSerializedSize();
-        if (size > config.maxRequestBytes()) {
-            throw new IllegalArgumentException(
-                    "OTLP request exceeds maxRequestBytes=" + config.maxRequestBytes());
-        }
-        var out = new ByteArrayOutputStream(size);
-        try {
-            if (compress) {
-                try (var gz = new GZIPOutputStream(out)) {
-                    request.writeTo(gz);
-                }
-            } else {
-                request.writeTo(out);
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException("failed to serialize OTLP/HTTP request body", e);
-        }
-        var bytes = out.toByteArray();
-        if (bytes.length > config.maxRequestBytes()) {
-            throw new IllegalArgumentException(
-                    "OTLP request exceeds maxRequestBytes=" + config.maxRequestBytes());
-        }
-        return bytes;
+    private byte[] encode(Payload<?> payload) {
+        return encoder.encode(request(SignalCodec.forDescriptor(payload.signal()), payload));
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

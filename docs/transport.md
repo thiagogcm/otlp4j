@@ -50,6 +50,8 @@ An endpoint URL's scheme selects plaintext or TLS. A URL sets the port: its own,
 
 `addHeader(key, value)` configures static headers. `headers(supplier)` supplies headers per export, for example to obtain a current credential. Concurrent exports call the supplier concurrently, so it must be thread-safe. Supplier values override matching static keys and are validated on resolution. An invalid supplied header makes the export a permanent rejection that is not retried. Outgoing headers do not provide a receiver-side authentication policy.
 
+`export` encodes and compresses the request on the calling thread for both protocols, then hands the bytes to the network threads. Exports from several threads therefore compress in parallel, although they share one connection.
+
 ### Exporter defaults
 
 | Setting | Default |

@@ -140,6 +140,28 @@ class OwnedExporterLifecycleTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"true, NONE", "false, NONE", "true, GZIP", "false, GZIP"})
+    void aRequestOverTheByteCapIsRefusedBeforeItIsSent(boolean grpc, Compression compression) {
+        var calls = new AtomicInteger();
+        var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (context, payload) -> {
+            calls.incrementAndGet();
+            return DeliveryResult.acceptedStage(Consumers.PROV);
+        }).build().start());
+        try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
+                .compression(compression).maxRequestBytes(256).timeout(BUDGET).build()).build().start()) {
+            // Compresses to well under the cap, which bounds the request before compression too.
+            var large = Fixtures.traceData(Fixtures.span("x".repeat(1024), Span.Kind.INTERNAL));
+
+            assertThat(exporter.export(TRACES, large).toCompletableFuture().join())
+                    .isInstanceOfSatisfying(DeliveryResult.Rejected.class, refused -> {
+                        assertThat(refused.disposition()).isEqualTo(Disposition.PERMANENT);
+                        assertThat(refused.message()).contains("maxRequestBytes");
+                    });
+            assertThat(calls).hasValue(0);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void shutdownDrainsTheLastExportAndStopsAdmission(boolean grpc) throws Exception {
         var entered = new CompletableFuture<Void>();
