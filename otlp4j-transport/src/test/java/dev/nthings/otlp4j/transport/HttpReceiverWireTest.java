@@ -287,7 +287,7 @@ class HttpReceiverWireTest {
     private static <T> OtlpReceiver receiver(
             OtlpReceiverConfig.Builder config, SignalDescriptor<T> signal, SignalConsumer<T> consumer) {
         return cleanup.receiver(OtlpReceiver.builder()
-                .config(config.protocol(OtlpProtocol.HTTP_PROTOBUF).ephemeralPort().build())
+                .config(config.protocol(OtlpProtocol.HTTP).ephemeralPort().build())
                 .route(signal, consumer)
                 .build()
                 .start());

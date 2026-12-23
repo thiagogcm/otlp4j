@@ -100,7 +100,7 @@ class TlsTransportTest {
         var received = new AtomicReference<TracesData>();
         var receiver = OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .tls(Tls.custom(certFile, keyFile, null))
                         .ephemeralPort()
                         .build())
@@ -111,7 +111,7 @@ class TlsTransportTest {
 
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .endpoint("localhost", receiver.port())
                         .tls(Tls.trust(caFile))
                         .timeout(Duration.ofSeconds(5))

@@ -146,7 +146,7 @@ public class ReceiveForwardExportBenchmark {
     private static OtlpProtocol otlp(String protocol) {
         return switch (protocol) {
             case "GRPC" -> OtlpProtocol.GRPC;
-            case "HTTP" -> OtlpProtocol.HTTP_PROTOBUF;
+            case "HTTP" -> OtlpProtocol.HTTP;
             default -> throw new IllegalArgumentException("unknown protocol: " + protocol);
         };
     }

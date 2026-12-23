@@ -35,7 +35,7 @@ class OtlpRuntimeLifecycleTest {
     void exporterHasExplicitLifecycle() throws Exception {
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .endpoint("127.0.0.1", 1)
                         .build())
                 .build();
@@ -57,7 +57,7 @@ class OtlpRuntimeLifecycleTest {
                 });
         var neverStarted = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .endpoint("127.0.0.1", 1)
                         .build())
                 .build();
@@ -114,7 +114,7 @@ class OtlpRuntimeLifecycleTest {
     void receiverLifecycle() throws Exception {
         var receiver = OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .ephemeralPort()
                         .build())
                 .build();

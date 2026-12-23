@@ -91,7 +91,7 @@ final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
     /// observable through the exporter's `otlp4j.exporter.export.retries` instrument.
     private OtlpExporter buildExporter(int port, ExportProgram program, RecordingGatewayMetrics telemetry) {
         var config = OtlpExporterConfig.builder()
-                .protocol(protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
+                .protocol(protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP)
                 .host("127.0.0.1")
                 .port(port)
                 .timeout(program.timeout().perAttempt())

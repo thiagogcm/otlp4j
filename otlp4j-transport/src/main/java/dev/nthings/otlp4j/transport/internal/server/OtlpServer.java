@@ -80,7 +80,7 @@ public final class OtlpServer {
     private WireServer wireServer(List<ExportEndpoint<?, ?, ?>> endpoints) {
         return switch (config.protocol()) {
             case GRPC -> new GrpcServer(config, endpoints);
-            case HTTP_PROTOBUF -> new HttpServer(config, endpoints);
+            case HTTP -> new HttpServer(config, endpoints);
         };
     }
 

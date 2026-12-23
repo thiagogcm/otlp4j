@@ -133,7 +133,7 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
                 ? Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null)
                 : Tls.disabled();
         return new OtlpReceiverConfig(
-                protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF,
+                protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP,
                 "127.0.0.1",
                 0,
                 tls,

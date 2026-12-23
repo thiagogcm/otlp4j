@@ -216,7 +216,7 @@ class ExporterFailureClassificationTest {
     }
 
     private static OtlpProtocol otlp(Protocol protocol) {
-        return protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF;
+        return protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP;
     }
 
     private static DeliveryResult send(OtlpExporter exporter) {
@@ -343,7 +343,7 @@ class ExporterFailureClassificationTest {
         });
         server.start();
         cleanup.add(() -> server.stop(0));
-        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).host("127.0.0.1").port(server.getAddress().getPort())
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).host("127.0.0.1").port(server.getAddress().getPort())
                 .retryPolicy(ONCE).maxRequestBytes(8).build();
 
         var rejected = rejected(send(exporter(Protocol.HTTP, config)));
@@ -358,7 +358,7 @@ class ExporterFailureClassificationTest {
     @DisplayName("a 2xx response over maxResponseBytes is permanent: the data was accepted, a retry would duplicate it")
     void httpOversizeResponseIsPermanent() throws Exception {
         var server = http(200, "application/x-protobuf", new byte[256], Map.of());
-        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).host("127.0.0.1").port(server.getAddress().getPort())
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).host("127.0.0.1").port(server.getAddress().getPort())
                 .retryPolicy(ONCE).maxResponseBytes(16).build();
 
         var rejected = rejected(send(exporter(Protocol.HTTP, config)));
@@ -389,7 +389,7 @@ class ExporterFailureClassificationTest {
     @DisplayName("a header supplier returning an invalid header is permanent and not downstream")
     void invalidSuppliedHeaderIsPermanent(Protocol protocol) throws Exception {
         var server = http(200);
-        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).host("127.0.0.1").port(server.getAddress().getPort())
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).host("127.0.0.1").port(server.getAddress().getPort())
                 .retryPolicy(ONCE).headers(() -> Map.of("bad header", "x")).build();
 
         var rejected = rejected(send(exporter(protocol, config)));
