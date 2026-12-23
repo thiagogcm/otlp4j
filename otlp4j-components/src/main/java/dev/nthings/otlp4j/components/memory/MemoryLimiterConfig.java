@@ -45,15 +45,11 @@ public record MemoryLimiterConfig(
 
     /// The soft threshold in bytes, `limitBytes - spikeLimitBytes`, at or above which the limiter
     /// admits payloads while requesting a best-effort collection.
-    ///
-    /// @return the soft threshold in bytes
     public long softLimitBytes() {
         return limitBytes - spikeLimitBytes;
     }
 
     /// The hard threshold in bytes, `limitBytes`, at or above which the limiter refuses ingress.
-    ///
-    /// @return the hard threshold in bytes
     public long hardLimitBytes() {
         return limitBytes;
     }
@@ -61,8 +57,6 @@ public record MemoryLimiterConfig(
     /// The default memory limiter configuration: a one second check interval, a hard limit of 80% of
     /// the JVM's maximum heap, a spike band of a quarter of that limit (a soft threshold of 60% of the
     /// heap), and a one second retry-after hint.
-    ///
-    /// @return the default configuration
     public static MemoryLimiterConfig defaults() {
         var limitBytes = Runtime.getRuntime().maxMemory() / 5 * 4;
         return new MemoryLimiterConfig(Duration.ofSeconds(1), limitBytes, limitBytes / 4, Duration.ofSeconds(1));

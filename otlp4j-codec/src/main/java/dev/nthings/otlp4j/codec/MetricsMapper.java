@@ -56,9 +56,6 @@ final class MetricsMapper {
     /// The resource-level attributes of a proto metrics export request, one entry per resource in wire
     /// order. Converts only the top-level resource attribute lists through [CommonMapper#attributes],
     /// so the metrics and data points are never decoded and no domain batch is materialised.
-    ///
-    /// @param request the proto metrics export request
-    /// @return the per-resource attributes in wire order
     static List<Attributes> protoResourceAttributes(ExportMetricsServiceRequest request) {
         var result = new ArrayList<Attributes>(request.getResourceMetricsCount());
         for (var rm : request.getResourceMetricsList()) {
@@ -266,9 +263,7 @@ final class MetricsMapper {
     /// Interprets an OTLP metrics export response as a
     /// [dev.nthings.otlp4j.core.result.DeliveryResult].
     ///
-    /// @param response   the metrics export response
     /// @param provenance the provenance to attribute the result to
-    /// @return the delivery result
     static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
             ExportMetricsServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
         var partial = response.getPartialSuccess();

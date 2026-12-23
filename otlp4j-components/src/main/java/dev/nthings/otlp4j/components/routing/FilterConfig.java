@@ -20,8 +20,6 @@ public record FilterConfig(MatchSpec include, MatchSpec exclude) implements Comp
 
     /// The default configuration: an explicit catch-all include and an empty exclude, a transparent
     /// pass-through that keeps everything.
-    ///
-    /// @return the default configuration
     public static FilterConfig defaults() {
         return new FilterConfig(MatchSpec.all(), MatchSpec.none());
     }
@@ -30,7 +28,6 @@ public record FilterConfig(MatchSpec include, MatchSpec exclude) implements Comp
     /// branch when several pipelines route a shared source.
     ///
     /// @param match the spec a resource group must match to be kept
-    /// @return the configuration
     public static FilterConfig keep(MatchSpec match) {
         return new FilterConfig(match, MatchSpec.none());
     }

@@ -37,7 +37,6 @@ import java.util.function.ToLongFunction;
 /// transports, so this surface stays usable only by bundled transports. Never referenced from
 /// `otlp4j-model`.
 ///
-/// @param <T>    the domain batch type
 /// @param <REQ>  the signal's proto export-request message
 /// @param <RESP> the signal's proto export-response message
 public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageLite> {
@@ -117,8 +116,6 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     }
 
     /// The signal descriptor this codec marshals.
-    ///
-    /// @return the signal descriptor
     public SignalDescriptor<T> descriptor() {
         return descriptor;
     }
@@ -145,7 +142,6 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     /// Wraps a domain batch as a [Payload] that materialises the proto export request only on
     /// demand.
     ///
-    /// @param batch the domain batch
     /// @return a domain-backed payload
     public Payload<T> domain(T batch) {
         return new DomainRequestPayload<>(this, batch);
@@ -156,7 +152,6 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     /// [SignalDescriptor#itemCount] for the same telemetry.
     ///
     /// @param request the proto export request
-    /// @return the item count
     public long protoItemCount(REQ request) {
         return protoItemCount.applyAsLong(request);
     }
@@ -165,7 +160,6 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     /// No proto request is materialised. Backs [DomainRequestPayload]'s `ROUTING_METADATA` view.
     ///
     /// @param batch the domain batch
-    /// @return the routing metadata
     RoutingMetadata routingMetadata(T batch) {
         return descriptor.routingMetadata(batch);
     }
@@ -176,7 +170,6 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     /// view.
     ///
     /// @param request the proto export request
-    /// @return the routing metadata
     RoutingMetadata protoRoutingMetadata(REQ request) {
         return RoutingMetadata.of(protoResourceAttributes.apply(request));
     }
@@ -185,15 +178,11 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     ///
     /// @param response   the proto export response
     /// @param provenance the provenance to attribute the result to
-    /// @return the delivery result
     public DeliveryResult deliveryResult(RESP response, Provenance provenance) {
         return deliveryResult.apply(response, provenance);
     }
 
     /// Builds the proto export response for a [DeliveryResult].
-    ///
-    /// @param r the delivery result
-    /// @return the proto export response
     public RESP deliveryResponse(DeliveryResult r) {
         return deliveryResponse.apply(r);
     }
@@ -206,8 +195,6 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     /// Parses a proto export request from its wire bytes in either encoding.
     ///
     /// @param bytes    the encoded request
-    /// @param encoding the encoding of `bytes`
-    /// @return the request
     /// @throws InvalidProtocolBufferException when `bytes` is not an export request in that encoding
     public REQ parseRequest(byte[] bytes, WireEncoding encoding) throws InvalidProtocolBufferException {
         return parseRequest(switch (encoding) {
@@ -218,7 +205,6 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
 
     /// Encodes the export response for a [DeliveryResult].
     ///
-    /// @param result   the delivery result
     /// @param encoding the encoding of the request that the response answers
     /// @return the encoded response
     public byte[] encodeResponse(DeliveryResult result, WireEncoding encoding) {
@@ -252,7 +238,6 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     /// caller can build the descriptor's payload without naming a proto type.
     ///
     /// @param descriptor the signal descriptor to look up
-    /// @param <T>        the domain batch type
     /// @return the matching codec
     /// @throws IllegalArgumentException if `descriptor` is null or has no codec
     @SuppressWarnings("unchecked")

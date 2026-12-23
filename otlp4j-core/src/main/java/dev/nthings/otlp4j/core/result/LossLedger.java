@@ -3,27 +3,21 @@ package dev.nthings.otlp4j.core.result;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-/// The losses a buffering component has accepted ownership of and not yet reported.
+/// The telemetry a component acknowledged, lost and has not reported yet.
 ///
-/// A component records each loss after acknowledgement as it happens. A flush that completes takes the
-/// ledger's contents into its [FlushReport], which empties it; a flush that fails or times out takes
-/// nothing, so the next flush or the shutdown reports those losses. Every loss is therefore reported
-/// exactly once, however flushes overlap or time out. A loss recorded while a flush is completing may
-/// be reported by that flush or by the next one.
+/// A flush that completes takes the ledger's contents into its report. One that fails or runs out of time
+/// takes nothing and leaves them to the next. Every loss is therefore reported exactly once, however flushes
+/// overlap.
 ///
 /// Thread-safe.
 public final class LossLedger {
 
     private FlushReport unreported = FlushReport.empty();
 
-    /// Records the outcome of one delivered batch of `items` items: a whole rejection counts every item
-    /// and the batch, a partial success its rejected items. An acceptance records nothing.
-    ///
-    /// @param items  the batch's item count
-    /// @param result the downstream outcome
+    /// Records the outcome of delivering `items` items. An acceptance records nothing.
     public void record(long items, DeliveryResult result) {
         switch (result) {
-            case DeliveryResult.Accepted ignored -> { }
+            case DeliveryResult.Accepted _ -> { }
             case DeliveryResult.Partial partial -> add(partial.rejectedItems(), 0, 0, () -> null);
             case DeliveryResult.Rejected rejected -> add(items, 0, 1, () -> rejected.cause() != null
                     ? rejected.cause()
@@ -31,34 +25,26 @@ public final class LossLedger {
         }
     }
 
-    /// Records a whole batch of `items` items that failed with `cause`.
-    ///
-    /// @param items the batch's item count
-    /// @param cause why the batch was lost
+    /// Records a batch of `items` items that failed.
     public void rejected(long items, Throwable cause) {
         Objects.requireNonNull(cause, "cause");
         add(items, 0, 1, () -> cause);
     }
 
-    /// Records a batch of `items` items discarded by an overflow policy. `cause` is called only when
-    /// the ledger has no first failure yet, so a burst of drops builds one exception, not one per batch.
+    /// Records a batch of `items` items discarded by an overflow policy.
     ///
-    /// @param items the batch's item count
-    /// @param cause builds the reason the batch was discarded
+    /// @param cause builds the reason; it is called only for the first loss, so that a burst of drops does not
+    ///              build an exception each
     public void dropped(long items, Supplier<? extends Throwable> cause) {
         add(0, items, 1, Objects.requireNonNull(cause, "cause"));
     }
 
-    /// Adds `report` to the unreported losses, for an owner returning a report it could not deliver.
-    ///
-    /// @param report the losses to keep
+    /// Records the losses of a report.
     public synchronized void add(FlushReport report) {
         unreported = unreported.plus(Objects.requireNonNull(report, "report"));
     }
 
-    /// Returns every loss recorded since the last take and empties the ledger.
-    ///
-    /// @return the unreported losses, empty when there are none
+    /// Empties the ledger and returns what it held.
     public synchronized FlushReport take() {
         var report = unreported;
         unreported = FlushReport.empty();

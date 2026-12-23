@@ -17,7 +17,6 @@ import java.util.stream.Collectors;
 /// Delivers one payload to every peer and merges their results. The peers are guarded consumers, so a peer
 /// that fails answers with a rejection.
 ///
-/// @param <T>   the signal's domain batch type
 /// @param peers the downstream consumers, at least one
 public record FanOutConsumer<T>(List<SignalConsumer<T>> peers) implements SignalConsumer<T> {
 

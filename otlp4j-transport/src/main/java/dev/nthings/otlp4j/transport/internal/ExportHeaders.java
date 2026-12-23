@@ -21,7 +21,6 @@ public final class ExportHeaders {
     /// The static headers were validated when the config was built. The other two change per export, so
     /// they are validated here, and an invalid one fails the export, which is not retried.
     ///
-    /// @param config the exporter config
     /// @param client the metadata of the client whose telemetry is exported
     /// @return the header values by lower-case name
     public static Map<String, List<String>> resolve(OtlpExporterConfig config, ClientMetadata client) {
@@ -40,7 +39,6 @@ public final class ExportHeaders {
     ///
     /// @param names  the lower-case names of the headers to forward
     /// @param client the metadata of the client whose telemetry is exported
-    /// @return the header values by name
     /// @throws IllegalArgumentException when a value cannot be sent unchanged over both protocols
     public static Map<String, List<String>> forwarded(Set<String> names, ClientMetadata client) {
         var forwarded = new HashMap<String, List<String>>();

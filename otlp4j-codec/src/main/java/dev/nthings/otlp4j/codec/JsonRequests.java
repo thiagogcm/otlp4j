@@ -247,7 +247,6 @@ final class JsonRequests {
     ///
     /// @param names       matches the JSON name of a field against the bytes of a document, and gives its
     ///                    index in `descriptors`
-    /// @param descriptors the fields
     private record Fields(PropertyNameMatcher names, List<FieldDescriptor> descriptors) {
 
         static Fields of(Descriptor type) {

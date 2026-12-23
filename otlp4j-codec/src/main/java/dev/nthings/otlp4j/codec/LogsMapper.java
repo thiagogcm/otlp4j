@@ -39,9 +39,6 @@ final class LogsMapper {
     /// The resource-level attributes of a proto logs export request, one entry per resource in wire
     /// order. Converts only the top-level resource attribute lists through [CommonMapper#attributes],
     /// so the log records are never decoded and no domain batch is materialised.
-    ///
-    /// @param request the proto logs export request
-    /// @return the per-resource attributes in wire order
     static List<Attributes> protoResourceAttributes(ExportLogsServiceRequest request) {
         var result = new ArrayList<Attributes>(request.getResourceLogsCount());
         for (var rl : request.getResourceLogsList()) {
@@ -95,9 +92,7 @@ final class LogsMapper {
 
     /// Interprets an OTLP logs export response as a [dev.nthings.otlp4j.core.result.DeliveryResult].
     ///
-    /// @param response   the logs export response
     /// @param provenance the provenance to attribute the result to
-    /// @return the delivery result
     static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
             ExportLogsServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
         var partial = response.getPartialSuccess();

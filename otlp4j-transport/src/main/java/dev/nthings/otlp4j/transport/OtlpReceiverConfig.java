@@ -21,7 +21,6 @@ import org.jspecify.annotations.Nullable;
 /// gzip is selected by the client via [Compression].
 ///
 /// @param protocol                   the protocol served
-/// @param bindHost                   the bind host
 /// @param port                       the bind port (`0` binds an ephemeral port)
 /// @param tls                        the server TLS mode
 /// @param clientAuth                 how the server treats a client certificate (enforced mutual TLS)
@@ -79,15 +78,11 @@ public record OtlpReceiverConfig(
     /// The default receiver config: OTLP/gRPC bound to `localhost:4317`, plaintext, the shared 64 MiB
     /// decoded-request cap, the 30 second client-timeout cap, no admission limits, and no throttle
     /// hint.
-    ///
-    /// @return the default config
     public static OtlpReceiverConfig defaults() {
         return builder().build();
     }
 
     /// A builder seeded with the [#defaults()].
-    ///
-    /// @return a fresh builder
     public static Builder builder() {
         return new Builder();
     }
@@ -112,8 +107,6 @@ public record OtlpReceiverConfig(
 
     /// A copy of this config bound to an ephemeral port (`0`); read the OS-assigned port from the
     /// runtime after startup.
-    ///
-    /// @return an ephemeral-port copy
     public OtlpReceiverConfig withEphemeralPort() {
         return toBuilder().ephemeralPort().build();
     }
@@ -137,7 +130,6 @@ public record OtlpReceiverConfig(
 
         /// Selects the protocol served; OTLP/gRPC when not set.
         ///
-        /// @param protocol the protocol
         /// @return this builder
         public Builder protocol(OtlpProtocol protocol) {
             this.protocol = Objects.requireNonNull(protocol, "protocol");
@@ -146,7 +138,6 @@ public record OtlpReceiverConfig(
 
         /// Sets the bind host.
         ///
-        /// @param host the bind host
         /// @return this builder
         public Builder bindHost(String host) {
             this.bindHost = host;
@@ -250,8 +241,6 @@ public record OtlpReceiverConfig(
         }
 
         /// Builds the config.
-        ///
-        /// @return the config
         public OtlpReceiverConfig build() {
             var resolvedPort = port != null ? port : protocol.defaultPort();
             return new OtlpReceiverConfig(

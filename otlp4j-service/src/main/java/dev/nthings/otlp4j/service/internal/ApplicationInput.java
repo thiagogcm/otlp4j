@@ -24,7 +24,6 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 
 /// A socket-free receiver. The monitor linearizes admission, barriers and shutdown.
-/// @param <T> the domain batch type
 public final class ApplicationInput<T> implements Receiver {
     private final SignalDescriptor<T> signal;
     private final SignalConsumer<T> downstream;
@@ -42,7 +41,9 @@ public final class ApplicationInput<T> implements Receiver {
         this.owner = owner;
     }
 
-    public boolean belongsTo(Object expected) { return owner == expected; }
+    public boolean belongsTo(Object expected) {
+        return owner == expected;
+    }
 
     public CompletionStage<DeliveryResult> submit(T batch, ConsumeContext context) {
         Objects.requireNonNull(context, "context");
@@ -114,10 +115,23 @@ public final class ApplicationInput<T> implements Receiver {
             this.owner = owner;
         }
 
-        @Override public String type() { return "input"; }
-        @Override public ComponentConfig.None defaultConfig() { return ComponentConfig.NONE; }
-        @Override public boolean supportsSignal(SignalDescriptor<?> candidate) { return signal == candidate; }
-        @Override public Receiver create(CreateContext context, ComponentConfig.None config, SignalConsumers consumers) {
+        @Override
+        public String type() {
+            return "input";
+        }
+
+        @Override
+        public ComponentConfig.None defaultConfig() {
+            return ComponentConfig.NONE;
+        }
+
+        @Override
+        public boolean supportsSignal(SignalDescriptor<?> candidate) {
+            return signal == candidate;
+        }
+
+        @Override
+        public Receiver create(CreateContext context, ComponentConfig.None config, SignalConsumers consumers) {
             return new ApplicationInput<>(signal, consumers.consumer(signal), context.id(), owner);
         }
     }

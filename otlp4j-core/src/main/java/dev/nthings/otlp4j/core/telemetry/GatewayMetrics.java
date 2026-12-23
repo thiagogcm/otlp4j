@@ -55,7 +55,6 @@ public interface GatewayMetrics {
     /// JVM-isolation posture).
     ///
     /// @param name        the `otlp4j.*` instrument name
-    /// @param unit        the unit of the value
     /// @param description a one-line human description
     /// @param attributes  the series' attributes
     /// @param value       the live value, polled by the backend
@@ -81,8 +80,6 @@ public interface GatewayMetrics {
     }
 
     /// The shared no-op registry: every instrument does nothing.
-    ///
-    /// @return the no-op instance
     static GatewayMetrics noop() {
         return NoopGatewayMetrics.INSTANCE;
     }

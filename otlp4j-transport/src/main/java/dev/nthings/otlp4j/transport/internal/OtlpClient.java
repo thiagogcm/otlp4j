@@ -50,7 +50,6 @@ public final class OtlpClient {
 
     /// Builds a client; it acquires network resources only on [#start()].
     ///
-    /// @param config  the exporter config
     /// @param metrics the exporter's instrument owner
     public OtlpClient(OtlpExporterConfig config, ExporterMetrics metrics) {
         this.config = config;
@@ -83,7 +82,6 @@ public final class OtlpClient {
     /// Exports one `payload`. Never throws an exception, and the stage completes exceptionally only for
     /// an exporter that was never started: any other failure is a typed result.
     ///
-    /// @param payload    the payload to export
     /// @param client     the metadata of the client that sent it, for the headers the config forwards
     /// @param provenance the provenance to attribute the result to
     /// @param budget     the time the export may take, retries included

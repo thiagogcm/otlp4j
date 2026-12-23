@@ -2,15 +2,13 @@ package dev.nthings.otlp4j.core.policy;
 
 import java.time.Duration;
 
-/// The timeout policy for a delivery: the per-attempt timeout and the total time budget across all
-/// attempts and backoffs. A single attempt is abandoned after `perAttempt`; the whole retrying
-/// delivery is abandoned after `total`.
+/// How long a delivery may take.
 ///
-/// @param perAttempt the timeout for one attempt
-/// @param total      the total budget across all attempts, at least `perAttempt`
+/// @param perAttempt after which one attempt is abandoned
+/// @param total      after which the delivery is, over all attempts and the waits between them
 public record TimeoutPolicy(Duration perAttempt, Duration total) {
 
-    /// Validates that both durations are positive and the total is at least one attempt.
+    /// Rejects a total shorter than one attempt.
     public TimeoutPolicy {
         if (perAttempt == null || perAttempt.isNegative() || perAttempt.isZero()) {
             throw new IllegalArgumentException("perAttempt timeout must be > 0");

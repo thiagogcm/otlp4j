@@ -76,7 +76,6 @@ public final class RecordingGatewayMetrics implements GatewayMetrics {
     /// registered.
     ///
     /// @param name the `otlp4j.*` gauge name
-    /// @return the sampled value
     public long gaugeValue(String name) {
         return gauges.entrySet().stream()
                 .filter(entry -> entry.getKey().name().equals(name))

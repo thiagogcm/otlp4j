@@ -3,79 +3,36 @@ package dev.nthings.otlp4j.core.signal;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * One immutable, typed unit of telemetry flowing through a pipeline.
- *
- * <p>The domain batch is the only representation exposed by the core API. Transport and codec
- * implementations may provide a payload whose {@link #data()} is decoded lazily, while cheap
- * accounting and routing metadata remain available without forcing that decode. Replacing the
- * batch always produces a payload for the same signal and recomputes its derived metadata.
- *
- * @param <T> the signal's domain batch type
- */
+/// One immutable batch of telemetry on its way through a pipeline.
+///
+/// A payload that arrived over the wire decodes its batch only when [#data()] is called. Its item count and
+/// routing metadata do not need that.
+///
+/// @param <T> the signal's domain batch type
 public interface Payload<T> {
 
-    /**
-     * Creates an immutable domain-backed payload.
-     *
-     * @param signal the signal descriptor
-     * @param data the domain batch
-     * @param <T> the domain batch type
-     * @return a payload carrying {@code data}
-     */
+    /// A payload that carries `data`.
     static <T> Payload<T> of(SignalDescriptor<T> signal, T data) {
         return new DomainPayload<>(signal, data);
     }
 
-    /**
-     * The signal carried by this payload.
-     *
-     * @return the signal descriptor
-     */
     SignalDescriptor<T> signal();
 
-    /**
-     * Returns the domain batch, decoding it lazily when the payload is backed by a wire request.
-     *
-     * @return the domain batch
-     */
+    /// The batch. The first call may decode it.
     T data();
 
-    /**
-     * Returns the number of signal items in this payload. Implementations backed by a wire request
-     * should answer this without materialising {@link #data()}.
-     *
-     * @return the item count
-     */
+    /// The number of spans, data points, log records or profiles. It does not decode [#data()].
     long itemCount();
 
-    /**
-     * Returns resource-level metadata used by routing and filtering. Implementations backed by a
-     * wire request should answer this without materialising {@link #data()}.
-     *
-     * @return immutable routing metadata
-     */
+    /// What routing and filtering read of the resources. It does not decode [#data()].
     RoutingMetadata routingMetadata();
 
-    /**
-     * Returns an immutable payload carrying {@code replacement} for this payload's signal.
-     *
-     * <p>The replacement's item count and routing metadata are derived afresh. Implementations may
-     * return themselves when the replacement is the same object.
-     *
-     * @param replacement the replacement domain batch
-     * @return a payload carrying the replacement
-     */
+    /// A payload of the same signal that carries `replacement`, which may be this one when nothing changed.
     Payload<T> withData(T replacement);
 
-    /**
-     * Returns one payload carrying this payload's resource groups followed by those of {@code others},
-     * in order. Implementations backed by a wire request may merge without materialising
-     * {@link #data()}.
-     *
-     * @param others the payloads to append, of the same signal
-     * @return the merged payload
-     */
+    /// One payload with the resource groups of this one, followed by those of `others`.
+    ///
+    /// @param others payloads of the same signal
     default Payload<T> mergedWith(List<? extends Payload<T>> others) {
         var batches = new ArrayList<T>(others.size() + 1);
         batches.add(data());

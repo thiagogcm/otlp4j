@@ -80,7 +80,6 @@ public final class AdmissionControl implements AutoCloseable {
     /// a per-instance counting control that registers the in-flight gauges and a rejected counter, so
     /// an uncapped-but-observed deployment still sees its admission health.
     ///
-    /// @param config    the receiver config
     /// @param telemetry the self-observability registry
     /// @param receiver  the receiver the instruments are attributed to
     /// @return the admission control for this receiver
@@ -93,8 +92,6 @@ public final class AdmissionControl implements AutoCloseable {
     }
 
     /// The shared no-op instance: every acquire succeeds, nothing is counted.
-    ///
-    /// @return the unlimited instance
     public static AdmissionControl unlimited() {
         return UNLIMITED;
     }

@@ -5,25 +5,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
-/// An absolute deadline for a consume call: the instant by which the work must complete. A deadline
-/// is read against a `Clock` so time-dependent behaviour is testable with a fixed or offset clock.
-/// This is distinct from the bare `Duration` the flush and shutdown contexts carry, because a
-/// consume call needs an absolute instant it can measure remaining time against as it flows through
-/// several consumers.
-///
-/// @param at the instant the deadline elapses
+/// The instant by which a delivery must be done.
 public record Deadline(Instant at) {
 
-    /// Validates that the instant is present.
+    /// Rejects nulls.
     public Deadline {
         Objects.requireNonNull(at, "at");
     }
 
-    /// A deadline `budget` from now, read against `clock`.
-    ///
-    /// @param budget how far in the future the deadline is
-    /// @param clock  the clock to read now from
-    /// @return the deadline
+    /// A deadline `budget` from now on `clock`.
     public static Deadline after(Duration budget, Clock clock) {
         if (budget == null || budget.isNegative()) {
             throw new IllegalArgumentException("budget must be non-null and non-negative");
@@ -32,27 +22,16 @@ public record Deadline(Instant at) {
         return new Deadline(clock.instant().plus(budget));
     }
 
-    /// A deadline that does not expire during normal operation.
-    ///
-    /// @return the maximum representable instant
     public static Deadline never() {
         return new Deadline(Instant.MAX);
     }
 
-    /// The time remaining until this deadline as of `clock`, which may be zero or negative once the
-    /// deadline has elapsed.
-    ///
-    /// @param clock the clock to read now from
-    /// @return the remaining duration
+    /// The time left on `clock`, negative once the deadline has passed.
     public Duration remaining(Clock clock) {
         Objects.requireNonNull(clock, "clock");
         return Duration.between(clock.instant(), at);
     }
 
-    /// Whether this deadline has elapsed as of `clock`.
-    ///
-    /// @param clock the clock to read now from
-    /// @return true once now is at or past the deadline
     public boolean isExpired(Clock clock) {
         Objects.requireNonNull(clock, "clock");
         return !clock.instant().isBefore(at);

@@ -71,15 +71,11 @@ public record SpanMetricsConnectorConfig(
     /// The default configuration: cumulative metrics every 60 seconds with the built-in attributes only,
     /// 16 duration bounds from 0.5 milliseconds to 60 seconds, at most 10,000 series, and expiration
     /// after an hour without spans.
-    ///
-    /// @return the default config
     public static SpanMetricsConnectorConfig defaults() {
         return builder().build();
     }
 
     /// A builder seeded with the [#defaults()].
-    ///
-    /// @return a fresh builder
     public static Builder builder() {
         return new Builder();
     }
@@ -153,8 +149,6 @@ public record SpanMetricsConnectorConfig(
         }
 
         /// Builds the config.
-        ///
-        /// @return the config
         public SpanMetricsConnectorConfig build() {
             return new SpanMetricsConnectorConfig(
                     interval, temporality, dimensions, durationBounds, maxSeries, seriesExpiration);

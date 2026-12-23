@@ -15,19 +15,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/// The fluent builder [Gateway#builder] returns, and the one way to describe a gateway. It registers
-/// components by id, wires pipelines from the handles those registrations return, and builds an
-/// unstarted [GatewayRuntime].
+/// Describes a gateway: registers components, wires them into pipelines, and builds an unstarted
+/// [GatewayRuntime].
 ///
-/// Each registration returns a typed handle: `input(...)` an [InputHandle], `receiver(...)` a
-/// [ReceiverHandle], `processor(...)` a [ProcessorHandle], `exporter(...)` an [ExporterHandle], and
-/// `connector(...)` a [ConnectorHandle]. A pipeline block accepts only those handles, so a pipeline
-/// cannot name an unregistered component or use one in the wrong position. Ids are unique within a
-/// component kind. What the types cannot express (an unsupported signal, an unused component, a
-/// connector cycle) is reported by [#build()] as a
-/// [dev.nthings.otlp4j.service.validation.GraphValidationException] before any component is created.
+/// Every registration returns a handle, and pipelines are wired from handles, so the compiler rejects a component
+/// in a place it cannot take. [#build()] reports what the types cannot express, such as an unsupported signal, a
+/// component nothing uses, or a cycle.
 ///
-/// A builder can be built more than once; each build creates its own components.
+/// Ids are unique among the components of a kind. Each build creates components of its own.
 public final class GatewayBuilder {
 
     // Identifies this builder's inputs to the runtimes it builds without keeping the builder reachable.
@@ -39,109 +34,56 @@ public final class GatewayBuilder {
 
     GatewayBuilder() {}
 
-    /// Registers a typed application input without opening a network listener.
-    ///
-    /// @param id     the component id
-    /// @param signal the signal the input accepts
-    /// @param <T>    the signal's domain batch type
-    /// @return a handle to the registered input
+    /// Registers an input the application submits telemetry through.
     public <T> InputHandle<T> input(ComponentId id, SignalDescriptor<T> signal) {
         return register(new InputHandle<>(id, this, Objects.requireNonNull(signal, "signal")));
     }
 
-    /// Registers a receiver under `id`, created from `config`.
-    ///
-    /// @param id      the component id
-    /// @param factory the receiver factory
-    /// @param config  the receiver config
-    /// @param <C>     the config type
-    /// @return a handle to the registered receiver
+    /// Registers a receiver.
     public <C extends ComponentConfig> ReceiverHandle receiver(
             ComponentId id, ReceiverFactory<C> factory, C config) {
         return register(new ReceiverHandle(id, this, factory, config));
     }
 
-    /// Registers a receiver under `id`, created from the factory's default config.
-    ///
-    /// @param id      the component id
-    /// @param factory the receiver factory
-    /// @param <C>     the config type
-    /// @return a handle to the registered receiver
+    /// Registers a receiver with the default configuration of its factory.
     public <C extends ComponentConfig> ReceiverHandle receiver(ComponentId id, ReceiverFactory<C> factory) {
         return receiver(id, factory, factory.defaultConfig());
     }
 
-    /// Registers a processor under `id`, created from `config`.
-    ///
-    /// @param id      the component id
-    /// @param factory the processor factory
-    /// @param config  the processor config
-    /// @param <C>     the config type
-    /// @return a handle to the registered processor
+    /// Registers a processor.
     public <C extends ComponentConfig> ProcessorHandle processor(
             ComponentId id, ProcessorFactory<C> factory, C config) {
         return register(new ProcessorHandle(id, this, factory, config));
     }
 
-    /// Registers a processor under `id`, created from the factory's default config.
-    ///
-    /// @param id      the component id
-    /// @param factory the processor factory
-    /// @param <C>     the config type
-    /// @return a handle to the registered processor
+    /// Registers a processor with the default configuration of its factory.
     public <C extends ComponentConfig> ProcessorHandle processor(ComponentId id, ProcessorFactory<C> factory) {
         return processor(id, factory, factory.defaultConfig());
     }
 
-    /// Registers an exporter under `id`, created from `config`.
-    ///
-    /// @param id      the component id
-    /// @param factory the exporter factory
-    /// @param config  the exporter config
-    /// @param <C>     the config type
-    /// @return a handle to the registered exporter
+    /// Registers an exporter.
     public <C extends ComponentConfig> ExporterHandle exporter(
             ComponentId id, ExporterFactory<C> factory, C config) {
         return register(new ExporterHandle(id, this, factory, config));
     }
 
-    /// Registers an exporter under `id`, created from the factory's default config.
-    ///
-    /// @param id      the component id
-    /// @param factory the exporter factory
-    /// @param <C>     the config type
-    /// @return a handle to the registered exporter
+    /// Registers an exporter with the default configuration of its factory.
     public <C extends ComponentConfig> ExporterHandle exporter(ComponentId id, ExporterFactory<C> factory) {
         return exporter(id, factory, factory.defaultConfig());
     }
 
-    /// Registers a connector under `id`, created from `config`.
-    ///
-    /// @param id      the component id
-    /// @param factory the connector factory
-    /// @param config  the connector config
-    /// @param <C>     the config type
-    /// @return a handle to the registered connector
+    /// Registers a connector.
     public <C extends ComponentConfig> ConnectorHandle connector(
             ComponentId id, ConnectorFactory<C> factory, C config) {
         return register(new ConnectorHandle(id, this, factory, config));
     }
 
-    /// Registers a connector under `id`, created from the factory's default config.
-    ///
-    /// @param id      the component id
-    /// @param factory the connector factory
-    /// @param <C>     the config type
-    /// @return a handle to the registered connector
+    /// Registers a connector with the default configuration of its factory.
     public <C extends ComponentConfig> ConnectorHandle connector(ComponentId id, ConnectorFactory<C> factory) {
         return connector(id, factory, factory.defaultConfig());
     }
 
-    /// Adds the pipeline `id` from a typed handle block, `p -> p.from(in).via(enrich).to(out)`.
-    ///
-    /// @param id   the pipeline id
-    /// @param spec the pipeline wiring block
-    /// @return this builder
+    /// Adds a pipeline, wired as in `p -> p.from(in).via(enrich).to(out)`.
     public GatewayBuilder pipeline(PipelineId id, Consumer<PipelineBuilder> spec) {
         Objects.requireNonNull(id, "id");
         var builder = new PipelineBuilder(this);
@@ -152,29 +94,24 @@ public final class GatewayBuilder {
         return this;
     }
 
-    /// Sets the service options bracketing the lifecycle.
-    ///
-    /// @param options the service options
-    /// @return this builder
+    /// Sets how long the gateway may take to start and to shut down.
     public GatewayBuilder service(ServiceOptions options) {
         Objects.requireNonNull(options, "options");
         this.service = options;
         return this;
     }
 
-    /// Validates and materializes the gateway with a default component context, returning an unstarted
-    /// runtime.
+    /// Creates the components, without metrics and on the system clock.
     ///
-    /// @return the unstarted runtime
+    /// @throws dev.nthings.otlp4j.service.validation.GraphValidationException when the wiring cannot work
     public GatewayRuntime build() {
         return build(ComponentContext.defaults());
     }
 
-    /// Validates and materializes the gateway with the given base component context, returning an
-    /// unstarted runtime.
+    /// Creates the components.
     ///
-    /// @param base the base component context every component is created with
-    /// @return the unstarted runtime
+    /// @param base the metrics and clock they use
+    /// @throws dev.nthings.otlp4j.service.validation.GraphValidationException when the wiring cannot work
     public GatewayRuntime build(ComponentContext base) {
         Objects.requireNonNull(base, "base");
         var topology = new Topology(List.copyOf(components.values()), List.copyOf(pipelines.values()));

@@ -18,8 +18,6 @@ public enum OtlpProtocol {
     }
 
     /// The port an endpoint uses when the configuration names none.
-    ///
-    /// @return the default port
     public int defaultPort() {
         return defaultPort;
     }

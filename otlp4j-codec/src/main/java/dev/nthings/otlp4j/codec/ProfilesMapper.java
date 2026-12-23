@@ -47,9 +47,6 @@ final class ProfilesMapper {
     /// so the profiles are never decoded and no domain batch is materialised. Attributes may refer to
     /// the dictionary's string table; a reference outside it reads as absent, because a payload that
     /// only passes through must not fail on what forwarding never interprets.
-    ///
-    /// @param request the proto profiles export request
-    /// @return the per-resource attributes in wire order
     static List<Attributes> protoResourceAttributes(ExportProfilesServiceRequest request) {
         var dictionary = request.getDictionary();
         IntFunction<@Nullable String> strings = index -> ProfilesDictionaryReader.stringOrNull(dictionary, index);
@@ -129,9 +126,7 @@ final class ProfilesMapper {
     /// Interprets an OTLP profiles export response as a
     /// [dev.nthings.otlp4j.core.result.DeliveryResult].
     ///
-    /// @param response   the profiles export response
     /// @param provenance the provenance to attribute the result to
-    /// @return the delivery result
     static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
             ExportProfilesServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
         var partial = response.getPartialSuccess();

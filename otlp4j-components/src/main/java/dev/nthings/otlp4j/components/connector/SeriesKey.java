@@ -31,9 +31,6 @@ sealed interface SeriesKey {
     /// The spans of one service that share a name, a kind, a status, and the configured dimensions.
     ///
     /// @param resource   the service's namespace and name, as far as the spans' resource has them
-    /// @param spanName   the span name
-    /// @param kind       the span kind
-    /// @param status     the span status code
     /// @param dimensions the configured dimensions the span or its resource has
     record Operation(
             Attributes resource, String spanName, Span.Kind kind, Span.Status.Code status, Attributes dimensions)

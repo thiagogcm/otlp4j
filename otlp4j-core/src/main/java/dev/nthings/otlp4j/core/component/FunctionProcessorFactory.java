@@ -7,7 +7,6 @@ import java.util.Objects;
 
 /// The factory behind [ProcessorFactory#map] and [ProcessorFactory#filter].
 ///
-/// @param type   the component type
 /// @param signal the one signal the function works on
 /// @param step   makes the processor
 record FunctionProcessorFactory<M>(String type, SignalDescriptor<M> signal, Step<M> step)

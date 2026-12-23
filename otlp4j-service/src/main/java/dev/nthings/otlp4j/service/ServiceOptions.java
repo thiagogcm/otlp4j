@@ -2,17 +2,14 @@ package dev.nthings.otlp4j.service;
 
 import java.time.Duration;
 
-/// Total monotonic time budgets for starting and shutting down the entire gateway graph.
-///
-/// @param startDeadline    the total start deadline
-/// @param shutdownDeadline the total shutdown deadline
+/// How long a whole gateway may take to start and to shut down.
 public record ServiceOptions(Duration startDeadline, Duration shutdownDeadline) {
 
     private static final Duration DEFAULT_START_DEADLINE = Duration.ofSeconds(30);
 
     private static final Duration DEFAULT_SHUTDOWN_DEADLINE = Duration.ofSeconds(30);
 
-    /// Validates the deadlines.
+    /// Rejects durations that are not positive.
     public ServiceOptions {
         if (startDeadline == null || startDeadline.isNegative() || startDeadline.isZero()) {
             throw new IllegalArgumentException("startDeadline must be a positive duration");
@@ -22,9 +19,7 @@ public record ServiceOptions(Duration startDeadline, Duration shutdownDeadline) 
         }
     }
 
-    /// The default options: a thirty-second start and shutdown deadline.
-    ///
-    /// @return the default service options
+    /// Thirty seconds each.
     public static ServiceOptions defaults() {
         return new ServiceOptions(DEFAULT_START_DEADLINE, DEFAULT_SHUTDOWN_DEADLINE);
     }

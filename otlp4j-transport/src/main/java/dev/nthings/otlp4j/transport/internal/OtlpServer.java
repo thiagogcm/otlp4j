@@ -39,7 +39,6 @@ public final class OtlpServer {
     /// Builds a server; it acquires network resources only on [#start()].
     ///
     /// @param id        the receiver that results are attributed to
-    /// @param config    the receiver config
     /// @param dispatch  the per-signal dispatch seam
     /// @param telemetry the registry the admission instruments report to
     /// @param clock     the clock request deadlines are measured on
@@ -100,8 +99,6 @@ public final class OtlpServer {
     }
 
     /// The bound port, or `0` before the server has started.
-    ///
-    /// @return the port
     public synchronized int port() {
         return server == null ? 0 : server.port();
     }

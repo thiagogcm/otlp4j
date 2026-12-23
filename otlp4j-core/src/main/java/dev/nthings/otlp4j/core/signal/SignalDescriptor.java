@@ -71,7 +71,6 @@ public final class SignalDescriptor<T> {
         this.splitter = splitter;
     }
 
-    /// @param <G> the type of the batch's resource groups
     private static <T, G> SignalDescriptor<T> of(
             String signalName, Class<T> batchType, Function<T, List<G>> groups, Function<List<G>, T> batch,
             Function<G, Resource> resource, ToLongFunction<T> itemCounter,
@@ -85,34 +84,22 @@ public final class SignalDescriptor<T> {
     }
 
     /// The lowercase signal name (`traces`/`metrics`/`logs`/`profiles`), for logs and diagnostics.
-    ///
-    /// @return the signal name
     public String signalName() {
         return signalName;
     }
 
     /// The domain batch type this signal identifies.
-    ///
-    /// @return the batch class
     public Class<T> batchType() {
         return batchType;
     }
 
     /// Concatenates the resource groups of `batches`, in order.
-    ///
-    /// @param batches the batches to merge
-    /// @return the merged batch
     public T merge(List<T> batches) {
         return merger.apply(batches);
     }
 
-    /// Cuts a batch into batches of at most `maxItems` items (spans, data points, log records, or
-    /// profiles), in wire order. Every part keeps the resource and scope of its items. A batch within the
-    /// cap is returned as it is.
-    ///
-    /// @param batch    the batch to cut
-    /// @param maxItems the most items per part, at least one
-    /// @return the parts, which together hold every item of `batch`
+    /// Cuts a batch into parts of at most `maxItems` items, in order. Every part keeps the resource and scope
+    /// of its items. A batch within the limit is returned as it is.
     public List<T> split(T batch, long maxItems) {
         if (maxItems <= 0) {
             throw new IllegalArgumentException("maxItems must be positive, was " + maxItems);
@@ -121,34 +108,21 @@ public final class SignalDescriptor<T> {
     }
 
     /// The number of items (spans, data points, log records, or profiles) in a batch.
-    ///
-    /// @param batch the batch to count
-    /// @return the item count
     public long itemCount(T batch) {
         return itemCounter.applyAsLong(batch);
     }
 
     /// The routing metadata of a batch, with one entry per resource group. It reads no items.
-    ///
-    /// @param batch the domain batch
-    /// @return the routing metadata, in wire order
     public RoutingMetadata routingMetadata(T batch) {
         return routing.apply(Objects.requireNonNull(batch, "batch"));
     }
 
-    /// Returns `batch` with only the resource groups whose resource `keep` accepts, or the same instance
-    /// when it accepts them all.
-    ///
-    /// @param batch the batch to select from
-    /// @param keep  the test a resource must pass for its group to stay
-    /// @return the batch holding the accepted resource groups
+    /// The batch with only the resource groups `keep` accepts, or the same instance when it accepts them all.
     public T filterResources(T batch, Predicate<? super Resource> keep) {
         return resourceFilter.apply(batch, keep);
     }
 
     /// The four signal descriptors, in wire order (traces, metrics, logs, profiles).
-    ///
-    /// @return the immutable list of descriptors
     public static List<SignalDescriptor<?>> values() {
         return VALUES;
     }

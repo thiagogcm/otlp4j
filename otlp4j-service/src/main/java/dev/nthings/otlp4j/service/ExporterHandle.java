@@ -8,8 +8,7 @@ import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 
-/// A registered exporter, usable as a pipeline target. The gateway creates one exporter per signal
-/// the handle terminates, however many pipelines of that signal name it.
+/// A registered exporter, which can end pipelines. Those of one signal share an instance.
 public final class ExporterHandle extends ComponentHandle implements PipelineTarget {
 
     <C extends ComponentConfig> ExporterHandle(

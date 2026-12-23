@@ -5,10 +5,7 @@ import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.service.internal.ApplicationInput;
 
-/// A registered application input: a receiver the application submits to inside the JVM. Resolve it
-/// to a typed input through [GatewayRuntime#input].
-///
-/// @param <T> the domain batch type
+/// A registered application input. [GatewayRuntime#input] returns the input itself.
 public final class InputHandle<T> extends ReceiverHandle {
 
     private final SignalDescriptor<T> signal;
@@ -18,9 +15,6 @@ public final class InputHandle<T> extends ReceiverHandle {
         this.signal = signal;
     }
 
-    /// The signal this input accepts.
-    ///
-    /// @return the signal descriptor
     public SignalDescriptor<T> signal() {
         return signal;
     }

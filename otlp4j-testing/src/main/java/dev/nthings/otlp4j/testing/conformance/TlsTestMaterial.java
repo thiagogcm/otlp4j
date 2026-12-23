@@ -37,50 +37,36 @@ public final class TlsTestMaterial {
     private TlsTestMaterial() {}
 
     /// The test CA certificate as PEM bytes. This is the trust anchor a server-auth client uses.
-    ///
-    /// @return the CA PEM bytes
     public static byte[] caPem() {
         return resource("ca.pem");
     }
 
     /// The server certificate as PEM bytes.
-    ///
-    /// @return the server certificate PEM bytes
     public static byte[] serverCertPem() {
         return resource("server-cert.pem");
     }
 
     /// The server private key as unencrypted PKCS8 PEM bytes.
-    ///
-    /// @return the server key PEM bytes
     public static byte[] serverKeyPem() {
         return resource("server-key.pem");
     }
 
     /// The client certificate as PEM bytes, presented in the mutual TLS scenario.
-    ///
-    /// @return the client certificate PEM bytes
     public static byte[] clientCertPem() {
         return resource("client-cert.pem");
     }
 
     /// The client private key as unencrypted PKCS8 PEM bytes.
-    ///
-    /// @return the client key PEM bytes
     public static byte[] clientKeyPem() {
         return resource("client-key.pem");
     }
 
     /// A fresh stream over the client certificate PEM, for a gRPC channel key manager.
-    ///
-    /// @return a new input stream over the client certificate
     public static InputStream clientCertStream() {
         return new ByteArrayInputStream(clientCertPem());
     }
 
     /// A fresh stream over the client key PEM, for a gRPC channel key manager.
-    ///
-    /// @return a new input stream over the client key
     public static InputStream clientKeyStream() {
         return new ByteArrayInputStream(clientKeyPem());
     }

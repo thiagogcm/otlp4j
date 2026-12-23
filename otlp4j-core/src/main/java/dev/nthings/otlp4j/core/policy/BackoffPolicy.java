@@ -3,21 +3,18 @@ package dev.nthings.otlp4j.core.policy;
 import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
 
-/// The backoff schedule between retry attempts: an exponential backoff with jitter, capped. The
-/// wait after attempt `n` starts at `initial`, grows by `multiplier` each attempt, is perturbed by
-/// up to `jitter` fraction, and never exceeds `max`. A transport maps this neutral schedule onto its
-/// own retry runtime.
+/// How long to wait between attempts: exponentially longer, up to a maximum, with jitter.
 ///
-/// @param initial    the base wait before the first retry
-/// @param multiplier the per-attempt growth factor, at least `1.0`
-/// @param jitter     the jitter fraction in `[0, 1]`
-/// @param max        the cap on any single wait
+/// @param initial    the wait after the first attempt
+/// @param multiplier how much each wait grows, at least `1.0`
+/// @param jitter     how much a wait may vary, as a fraction in `[0, 1]`
+/// @param max        the longest wait
 public record BackoffPolicy(Duration initial, double multiplier, double jitter, Duration max) {
 
     private static final BackoffPolicy DEFAULT =
             new BackoffPolicy(Duration.ofSeconds(1), 1.5, 0.5, Duration.ofSeconds(5));
 
-    /// Validates the numeric ranges and durations.
+    /// Rejects values out of range.
     public BackoffPolicy {
         if (initial == null || initial.isNegative() || initial.isZero()) {
             throw new IllegalArgumentException("initial backoff must be > 0");
@@ -33,10 +30,9 @@ public record BackoffPolicy(Duration initial, double multiplier, double jitter, 
         }
     }
 
-    /// The wait after a failed attempt, with jitter applied. No wait exceeds `max`, jitter included.
+    /// The wait after a failed attempt, never longer than `max`.
     ///
     /// @param attempt the number of the attempt that failed, counted from one
-    /// @return the wait before the next attempt, always positive
     public Duration delay(int attempt) {
         var cap = (double) max.toNanos();
         var base = Math.min(cap, initial.toNanos() * Math.pow(multiplier, attempt - 1));
@@ -44,9 +40,7 @@ public record BackoffPolicy(Duration initial, double multiplier, double jitter, 
         return Duration.ofNanos(Math.max(1L, (long) Math.min(cap, base * spread)));
     }
 
-    /// The default backoff: one second initial, `1.5` multiplier, `0.5` jitter, five second cap.
-    ///
-    /// @return the default backoff policy
+    /// One second, growing by 1.5 up to five seconds, with a jitter of 0.5.
     public static BackoffPolicy defaults() {
         return DEFAULT;
     }

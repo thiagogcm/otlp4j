@@ -17,7 +17,6 @@ public final class TimeBudget {
     /// practice.
     ///
     /// @param total the time available from now on, not negative
-    /// @return the budget
     public static TimeBudget of(Duration total) {
         if (total.isNegative()) {
             throw new IllegalArgumentException("a time budget must not be negative: " + total);
@@ -26,15 +25,11 @@ public final class TimeBudget {
     }
 
     /// The nanoseconds left, zero once the budget is spent.
-    ///
-    /// @return the nanoseconds left
     public long remainingNanos() {
         return Math.max(0, endsAt - System.nanoTime());
     }
 
     /// The time left, zero once the budget is spent.
-    ///
-    /// @return the time left
     public Duration remaining() {
         return Duration.ofNanos(remainingNanos());
     }

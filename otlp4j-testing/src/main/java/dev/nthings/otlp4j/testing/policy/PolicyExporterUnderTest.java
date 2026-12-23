@@ -22,8 +22,6 @@ public interface PolicyExporterUnderTest extends AutoCloseable {
     ExportObservation runOnce(ExportProgram program);
 
     /// The single transport this seam drives.
-    ///
-    /// @return the protocol
     Protocol protocol();
 
     @Override

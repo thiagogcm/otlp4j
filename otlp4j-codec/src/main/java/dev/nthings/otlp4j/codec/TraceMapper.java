@@ -40,9 +40,6 @@ final class TraceMapper {
     /// The resource-level attributes of a proto traces export request, one entry per resource in wire
     /// order. Converts only the top-level resource attribute lists through [CommonMapper#attributes],
     /// so the spans are never decoded and no domain batch is materialised.
-    ///
-    /// @param request the proto traces export request
-    /// @return the per-resource attributes in wire order
     static List<Attributes> protoResourceAttributes(ExportTraceServiceRequest request) {
         var result = new ArrayList<Attributes>(request.getResourceSpansCount());
         for (var rs : request.getResourceSpansList()) {
@@ -127,9 +124,7 @@ final class TraceMapper {
 
     /// Interprets an OTLP trace export response as a [dev.nthings.otlp4j.core.result.DeliveryResult].
     ///
-    /// @param response   the trace export response
     /// @param provenance the provenance to attribute the result to
-    /// @return the delivery result
     static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
             ExportTraceServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
         var partial = response.getPartialSuccess();

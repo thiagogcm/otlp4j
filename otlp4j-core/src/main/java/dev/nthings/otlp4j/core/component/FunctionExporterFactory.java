@@ -6,7 +6,6 @@ import java.util.Objects;
 
 /// The factory behind [ExporterFactory#of].
 ///
-/// @param type     the component type
 /// @param terminal delivers the payloads
 record FunctionExporterFactory(String type, ExporterFactory.Terminal terminal)
         implements ExporterFactory<ComponentConfig.None> {

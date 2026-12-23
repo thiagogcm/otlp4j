@@ -4,11 +4,7 @@ import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import java.util.List;
 import java.util.Objects;
 
-/// The typed DSL a [GatewayBuilder#pipeline] block receives to wire one pipeline from registration
-/// handles: `p -> p.from(in).via(enrich, redact).to(out, spanCount)`. Every argument is a handle its
-/// builder returned, so referencing an unregistered or wrong-kind component is a compile error.
-///
-/// Each of the three clauses may be called at most once.
+/// Wires one pipeline from the handles of a [GatewayBuilder]. Each clause can be set once.
 public final class PipelineBuilder {
 
     private final GatewayBuilder owner;
@@ -20,10 +16,7 @@ public final class PipelineBuilder {
         this.owner = owner;
     }
 
-    /// Sets the pipeline's head from receiver, input, and connector handles.
-    ///
-    /// @param sources the pipeline sources feeding this pipeline
-    /// @return this builder
+    /// What feeds the pipeline.
     public PipelineBuilder from(PipelineSource... sources) {
         if (this.sources != null) {
             throw new IllegalStateException("from(...) was already set for this pipeline");
@@ -32,10 +25,7 @@ public final class PipelineBuilder {
         return this;
     }
 
-    /// Sets the pipeline's ordered processor chain.
-    ///
-    /// @param chain the processor handles, applied in order
-    /// @return this builder
+    /// The processors every payload passes, in order.
     public PipelineBuilder via(ProcessorHandle... chain) {
         if (processors != null) {
             throw new IllegalStateException("via(...) was already set for this pipeline");
@@ -44,10 +34,7 @@ public final class PipelineBuilder {
         return this;
     }
 
-    /// Sets the pipeline's terminals from exporter and connector handles.
-    ///
-    /// @param targets the pipeline targets this pipeline feeds
-    /// @return this builder
+    /// Where the pipeline ends.
     public PipelineBuilder to(PipelineTarget... targets) {
         if (sinks != null) {
             throw new IllegalStateException("to(...) was already set for this pipeline");

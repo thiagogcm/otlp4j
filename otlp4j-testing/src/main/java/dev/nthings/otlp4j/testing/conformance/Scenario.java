@@ -44,7 +44,6 @@ public record Scenario(
     /// loose admission caps, no throttle hint, the default size cap, and plaintext.
     ///
     /// @param signal the signal the case drives
-    /// @return a fresh builder
     public static Builder builder(ConformanceSignal signal) {
         return new Builder(signal);
     }
@@ -129,8 +128,6 @@ public record Scenario(
         }
 
         /// Builds the immutable scenario.
-        ///
-        /// @return the scenario
         public Scenario build() {
             return new Scenario(
                     signal,

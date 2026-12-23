@@ -15,8 +15,6 @@ public final class OtlpPayloadSizer {
     /// its resource and scope grouping. A payload that carries its request answers from it. Any other
     /// payload is encoded to be measured and the encoding is discarded, so weighing a batch built in
     /// process costs one encode.
-    ///
-    /// @return the shared exact OTLP sizer
     public static PayloadSizer exact() {
         return EXACT;
     }

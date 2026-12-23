@@ -48,8 +48,6 @@ public abstract class PolicySemanticsSuite {
 
     /// Supplies a fresh seam for one case. The concrete runner implements this by delegating to the one
     /// seam implementation; this suite never names it.
-    ///
-    /// @return the seam under test
     protected abstract PolicyExporterUnderTest newSeam();
 
     // --- RetryPolicy attempt counts ------------------------------------------------------------

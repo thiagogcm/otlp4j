@@ -7,30 +7,18 @@ import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
-/// A factory for processors. It creates one typed processor bound to a signal and forwarding to the
-/// next consumer in that signal's pipeline.
+/// Creates processors.
 ///
-/// @param <C> the typed configuration this factory accepts
+/// @param <C> the configuration type
 public interface ProcessorFactory<C extends ComponentConfig> extends ComponentFactory<C> {
 
-    /// Creates one processor for `signal` that forwards to `next`.
+    /// Creates the processor of one pipeline.
     ///
-    /// @param ctx    the create context
-    /// @param config the processor configuration
-    /// @param signal the signal this processor operates on
-    /// @param next   the downstream consumer
-    /// @param <T>    the signal's domain batch type
-    /// @return the processor
+    /// @param next receives what the processor lets through
     <T> Processor<T> create(
             CreateContext ctx, C config, SignalDescriptor<T> signal, SignalConsumer<T> next);
 
-    /// A processor that replaces each batch with what `mapper` returns for it.
-    ///
-    /// @param type   the component type
-    /// @param signal the signal it works on
-    /// @param mapper returns the batch to forward, never null
-    /// @param <M>    the signal's domain batch type
-    /// @return the factory
+    /// A processor that replaces each batch with what `mapper` returns for it, which must not be null.
     static <M> ProcessorFactory<ComponentConfig.None> map(
             String type, SignalDescriptor<M> signal, UnaryOperator<M> mapper) {
         Objects.requireNonNull(mapper, "mapper");
@@ -39,12 +27,6 @@ public interface ProcessorFactory<C extends ComponentConfig> extends ComponentFa
     }
 
     /// A processor that forwards the batches `predicate` accepts. It acknowledges and drops the others.
-    ///
-    /// @param type      the component type
-    /// @param signal    the signal it works on
-    /// @param predicate whether to forward a batch
-    /// @param <M>       the signal's domain batch type
-    /// @return the factory
     static <M> ProcessorFactory<ComponentConfig.None> filter(
             String type, SignalDescriptor<M> signal, Predicate<M> predicate) {
         Objects.requireNonNull(predicate, "predicate");

@@ -9,8 +9,7 @@ import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 
-/// A registered processor, usable in a pipeline's processor chain. Every pipeline that names the
-/// handle gets its own processor instance.
+/// A registered processor. Every pipeline that names it gets an instance of its own.
 public final class ProcessorHandle extends ComponentHandle {
 
     <C extends ComponentConfig> ProcessorHandle(

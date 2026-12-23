@@ -47,7 +47,6 @@ public record ExportObservation(
     /// @param result           the delivery result the stage completed with, or null on a failure
     /// @param failure          the throwable the stage completed with, or null on a returned result
     /// @param retries          the value read from the exporter's retry counter for this export
-    /// @return the observation
     public static ExportObservation of(
             int attempts,
             List<Duration> interAttemptGaps,

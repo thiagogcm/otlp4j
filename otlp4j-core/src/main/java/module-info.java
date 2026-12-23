@@ -1,12 +1,5 @@
-/// The public contract surface of the otlp4j gateway: component identity and kind, pipeline
-/// identity, signal descriptors, consumers and delivery context, delivery results, the neutral
-/// policy vocabulary, the delivery queue and queued-exporter decorator, the component lifecycle and
-/// factory contracts, and the self-observability telemetry SPI. No transport, no third-party wire
-/// library, and no resilience library appears on this module's surface.
-///
-/// The `dev.nthings.otlp4j.model` domain records are re-exported transitively because signal
-/// descriptors name the domain batch types in their signatures. The module depends only on the model
-/// and jspecify: no transport, no wire library, and no logging facade appears on its surface.
+/// The contracts between gateway components: signals and payloads, consumers, delivery results, policies, the
+/// lifecycle and factories, the delivery queue, and self-observability. It names no transport or wire format.
 module dev.nthings.otlp4j.core {
     requires transitive dev.nthings.otlp4j.model;
     requires static transitive org.jspecify;
