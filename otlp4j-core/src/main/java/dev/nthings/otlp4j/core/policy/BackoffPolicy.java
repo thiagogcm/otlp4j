@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.policy;
 
 import java.time.Duration;
+import java.util.concurrent.ThreadLocalRandom;
 
 /// The backoff schedule between retry attempts: an exponential backoff with jitter, capped. The
 /// wait after attempt `n` starts at `initial`, grows by `multiplier` each attempt, is perturbed by
@@ -30,6 +31,17 @@ public record BackoffPolicy(Duration initial, double multiplier, double jitter, 
         if (jitter < 0.0 || jitter > 1.0) {
             throw new IllegalArgumentException("jitter must be in [0, 1], got " + jitter);
         }
+    }
+
+    /// The wait after a failed attempt, with jitter applied. No wait exceeds `max`, jitter included.
+    ///
+    /// @param attempt the number of the attempt that failed, counted from one
+    /// @return the wait before the next attempt, always positive
+    public Duration delay(int attempt) {
+        var cap = (double) max.toNanos();
+        var base = Math.min(cap, initial.toNanos() * Math.pow(multiplier, attempt - 1));
+        var spread = 1.0 - jitter + 2.0 * jitter * ThreadLocalRandom.current().nextDouble();
+        return Duration.ofNanos(Math.max(1L, (long) Math.min(cap, base * spread)));
     }
 
     /// The default backoff: one second initial, `1.5` multiplier, `0.5` jitter, five second cap.
