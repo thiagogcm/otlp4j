@@ -76,13 +76,13 @@ class ExportHeadersTest {
                 .containsOnly(Map.entry("x-tenant", List.of("shared")));
     }
 
-    @DisplayName("the trace of the export replaces the one the client sent")
+    @DisplayName("the trace of the export replaces the one the client sent, with its vendor state")
     @Test
     void theTraceOfTheExportWins() {
-        var config = OtlpExporterConfig.builder().forwardHeaders("traceparent").build();
+        var config = OtlpExporterConfig.builder().forwardHeaders("traceparent", "tracestate").build();
+        var sender = client(Map.of("traceparent", List.of("sender"), "tracestate", List.of("vendor=sender")));
 
-        assertThat(ExportHeaders.resolve(
-                config, client(Map.of("traceparent", List.of("sender"))), Map.of("traceparent", "export")))
+        assertThat(ExportHeaders.resolve(config, sender, Map.of("traceparent", "export")))
                 .containsOnly(Map.entry("traceparent", List.of("export")));
     }
 }
