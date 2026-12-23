@@ -6,14 +6,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/// End-to-end sample canary: runs the demo and asserts what reached the backend.
 @Timeout(30)
 @DisplayName("OTLP end-to-end demo")
 class OtlpE2eDemoTest {
 
     @DisplayName("demo drops a resource, filters spans, derives metrics, enriches the resource, and redacts")
     @Test
-    void demoTraversesTheFullPipeline() throws Exception {
+    void demoTraversesTheFullPipeline() {
         var result = OtlpE2eDemo.run();
 
         assertThat(result.spansAtBackend())

@@ -16,12 +16,9 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/// Primary in-process pipeline example.
+/// An application that submits its own telemetry to a pipeline, which masks user ids and exports over OTLP/gRPC.
 ///
-/// The application owns the pipeline lifecycle and submits immutable model batches directly. The
-/// OTLP exporter is the only transport-specific part of the setup; no generated protobuf type or
-/// codec API is needed by the application. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to point at an OTLP/gRPC
-/// endpoint before running the example (the default is `localhost:4317`).
+/// `OTEL_EXPORTER_OTLP_ENDPOINT` selects the destination, `http://localhost:4317` by default.
 public final class EmbeddedPipelineDemo {
 
     private static final Logger log = LoggerFactory.getLogger(EmbeddedPipelineDemo.class);
