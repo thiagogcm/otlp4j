@@ -11,7 +11,7 @@ Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where th
 | `otlp4j-model` | Immutable telemetry records and common values | Construct and inspect batches |
 | `otlp4j-core` | Typed signals, payloads, contexts, results, policies, the delivery queue, and component contracts | Implement processing and extensions |
 | `otlp4j-service` | Pipeline and gateway builders, validation, and lifecycle | Assemble and own processing runtimes |
-| `otlp4j-transport` | Armeria OTLP receivers and exporters | Exchange telemetry over gRPC or HTTP |
+| `otlp4j-transport` | OTLP receivers and exporters | Exchange telemetry over gRPC or HTTP |
 | `otlp4j-components` | Built-in processors and span-count connector | Add configured processing stages |
 | `otlp4j-opentelemetry` | Adapters for the official Java SDK's exporters and for gateway metrics | Feed local inputs from instrumentation; monitor a gateway |
 | `otlp4j-codec` | Domain/protobuf conversion and wire-payload reuse | Internal implementation dependency |
@@ -47,7 +47,7 @@ flowchart TD
 
 The model and core have no protobuf, network, service, or official SDK dependency. The service depends only on core.
 
-Transport uses Armeria and Netty for network machinery. Virtual threads support lifecycle waits and delivery workers. These implementation dependencies are outside the public configuration and consumer contracts.
+Transport uses grpc-java for OTLP/gRPC and Netty for OTLP/HTTP. Both protocols share the code around the wire: the exporter's request preparation, retries, and time budgets, and the receiver's admission, decoding, and dispatch. Virtual threads run received requests, lifecycle waits, and delivery workers, so a consumer may block without stalling a connection. These implementation dependencies are outside the public configuration and consumer contracts.
 
 ## Composition and execution
 
@@ -82,7 +82,7 @@ Profiles follow the same rules outside the queue, with one more step in each con
 
 ## JPMS encapsulation
 
-The codec package is qualified-exported to the bundled transport. Generated message packages are qualified-exported to codec and transport, with collector-service packages also available to Armeria's gRPC module. These are implementation permissions, not an application-facing protobuf API.
+The codec package is qualified-exported to the bundled transport. Generated message packages are qualified-exported to codec and transport. These are implementation permissions, not an application-facing protobuf API.
 
 The optional SDK bridge exports the official SDK interfaces that appear in its public adapter signatures. Applications that do not use the bridge do not need those SDK dependencies.
 

@@ -17,11 +17,11 @@ import org.junit.jupiter.api.Test;
 /// The reusable exporter policy semantics suite, driven entirely through the [PolicyExporterUnderTest]
 /// seam and the neutral vocabulary in this package. Each case pins one aspect of how the neutral
 /// RetryPolicy, BackoffPolicy, and TimeoutPolicy behave when a real exporter drives a programmed server,
-/// and runs on the consolidated Armeria transport. A concrete runner in otlp4j-conformance subclasses
+/// and runs on the real transport. A concrete runner in otlp4j-conformance subclasses
 /// this and supplies the seam; this class names no transport, client, or config type.
 ///
 /// The exact backoff and folding arithmetic is tested deterministically elsewhere (the
-/// `ArmeriaRetryRulesTest` unit test in the transport module asserts the retry rule and backoff
+/// `RetryRulesTest` unit test in the transport module asserts the retry rule and backoff
 /// translation with tiny base waits). This suite proves the same behaviour is actually wired end to end
 /// over a real transport and a real server: it asserts relative magnitude and ordering, not exact
 /// milliseconds. Every case fixes an explicit, tiny backoff so no case silently runs the one-second

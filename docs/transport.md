@@ -1,6 +1,6 @@
 # OTLP transport
 
-Add `otlp4j-transport` for OTLP receivers and exporters. The bundled implementation uses Armeria for gRPC and HTTP; its public configuration uses otlp4j and JDK types.
+Add `otlp4j-transport` for OTLP receivers and exporters. It serves and speaks OTLP/gRPC with grpc-java, and OTLP/HTTP with Netty. Its public configuration uses otlp4j and JDK types only.
 
 ## Select a protocol
 
@@ -31,7 +31,7 @@ graph.pipeline(PipelineId.of(TRACES), path -> path.from(grpc, http).to(output));
 
 Each transport keeps its settings in one place, its config record. The owned builders take a config with `config(...)` and add only what is not a transport setting: routes, a component id, a clock, and a metrics registry.
 
-Both protocols carry all four signals. HTTP uses `POST` and `application/x-protobuf` with these routes:
+Both protocols carry all four signals. OTLP/HTTP runs over HTTP/1.1, with or without TLS. It uses `POST` and `application/x-protobuf` with these routes:
 
 | Signal   | HTTP path                 |
 | -------- | ------------------------- |
@@ -66,7 +66,9 @@ var config = OtlpExporterConfig.builder()
 
 An endpoint URL's scheme selects plaintext or TLS. A URL sets the port: its own, else `80` for `http` and `443` for `https`, as the OTLP exporter specification requires. The builder's seed port (4317 or 4318) applies when no URL is set. For HTTP, the exporter appends the signal path to the prefix: this example sends traces to `/otlp/v1/traces`. The bundled receiver serves the paths in the table; a prefix is useful when a proxy exposes it under another path.
 
-`export` encodes and compresses the request on the calling thread for both protocols, then hands the bytes to the network threads. Exports from several threads therefore compress in parallel, although they share one connection.
+`export` encodes and compresses the request on the calling thread for both protocols, then hands the bytes to the network threads, so exports from several threads compress in parallel.
+
+The exporter opens a connection for the first export that needs one, reuses it, and closes it after 30 seconds without traffic. OTLP/gRPC sends every export over one connection. OTLP/HTTP uses one connection per concurrent export.
 
 ### Exporter defaults
 
@@ -197,7 +199,7 @@ Leave `fsync` off unless losing the last moments before a machine failure is una
 | `bindHost` | `localhost` | Listen on the local interface |
 | `tls`, `clientAuth` | Disabled, `NONE` | Plaintext without client-certificate authentication |
 | `maxInboundMessageSizeBytes` | 64 MiB | Maximum decoded export request |
-| `maxClientTimeout` | 30 seconds | Longest deadline a gRPC client may request |
+| `maxClientTimeout` | 30 seconds | Longest time one request may take |
 | `maxInFlightRequests` | `0` | Request-count admission cap disabled |
 | `maxInFlightBytes` | `0` | Decoded-byte admission cap disabled |
 | `throttleRetryAfter` | Absent | No server admission retry hint |
@@ -218,9 +220,18 @@ var receiverConfig = OtlpReceiverConfig.builder()
         .build();
 ```
 
-A gRPC client chooses its own deadline through the `grpc-timeout` header, and omitting the header means no deadline. `maxClientTimeout` replaces a longer or absent deadline with the cap, so an untrusted client cannot hold a request open indefinitely, and honours a shorter deadline as sent. The consumer sees the bounded value through `ConsumeContext.deadline()`. OTLP/HTTP clients cannot choose a deadline, so the cap does not apply to them.
-
 Gzip requests are decoded transparently and checked against the decoded-size limit. The exporter selects request compression; receiver response compression is not configurable.
+
+### Receiver time limits
+
+`maxClientTimeout` keeps a client from holding a request open indefinitely:
+
+| Protocol | Limit |
+| --- | --- |
+| gRPC | The client's `grpc-timeout`, or `maxClientTimeout` when that is shorter or the client sends none |
+| HTTP | `maxClientTimeout` for the request to arrive, then again for it to be processed |
+
+The consumer sees the limit on processing through `ConsumeContext.deadline()`. When a request outlasts it, the receiver cancels the context and tells the client to [try again](delivery.md#receiver-responses). It also cancels the context when the client disconnects. An HTTP client whose request takes too long to arrive is disconnected, and so is one that sends nothing for 60 seconds.
 
 ## TLS and client authentication
 
@@ -340,4 +351,4 @@ try (var exporter = OtlpExporter.builder().config(config).build()) {
 
 Owned receivers register typed `route(signal, consumer)` callbacks before build. Set the config's `ephemeralPort()` for tests and read `port()` after startup. Every accepted signal needs a route.
 
-`build()` does not start wire resources. Owned `start()` calls are idempotent after successful startup, and `shutdown(timeout)` preserves its first result. `close()` uses a ten-second budget. Receiver cleanup remains graceful if the caller's wait expires; there is no force-stop API. Graph-owned transports follow the [runtime lifecycle](delivery.md#lifecycle-and-deadlines).
+`build()` does not start wire resources. A started receiver keeps the JVM running until it has shut down; an exporter does not. Owned `start()` calls are idempotent after successful startup, and `shutdown(timeout)` preserves its first result. `close()` uses a ten-second budget. Receiver cleanup remains graceful if the caller's wait expires; there is no force-stop API. Graph-owned transports follow the [runtime lifecycle](delivery.md#lifecycle-and-deadlines).

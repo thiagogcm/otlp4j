@@ -39,7 +39,7 @@ Read related tests before adding cases. Reuse setup and focus assertions on fail
 
 The `otlp4j-testing` module supplies fixtures and reusable conformance suites. `otlp4j-conformance` runs them against the bundled transport through real wire clients. Test TLS fixture maintenance is documented [beside the PEM resources](../otlp4j-testing/src/main/resources/dev/nthings/otlp4j/testing/conformance/tls/README.md).
 
-A receiver's graceful stop takes one to two seconds whatever the test did: a one-second quiet period, plus up to a second to drain an open HTTP/2 connection. Wire tests therefore stop the receivers they start together when the test class finishes, through `WireCleanup` in the transport tests and `Otlp4jGatewayUnderTest.stopClosed()` in the conformance suites. Stop a receiver inside a test only when the test asserts on that shutdown.
+A gRPC receiver's graceful stop takes up to a second, to drain an open HTTP/2 connection. Wire tests therefore stop the receivers they start together when the test class finishes, through `WireCleanup` in the transport tests and `Otlp4jGatewayUnderTest.stopClosed()` in the conformance suites. Stop a receiver inside a test only when the test asserts on that shutdown.
 
 Coverage reports support inspection without imposing a percentage gate. The aggregate report is written to `otlp4j-coverage/target/site/jacoco-aggregate/index.html`.
 
@@ -91,9 +91,9 @@ Without `just`, the native conformance run is:
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-A native image can build and still fail when it runs, because it has no reflection, resources, or generated classes beyond what the build could see. Run the conformance tests natively after upgrading Armeria, Netty, gRPC, protobuf, or the OpenTelemetry SDK, and after changing how the transport or the OpenTelemetry adapters use them. The `Native image` workflow does so for pull requests that touch those parts, on the latest GraalVM 25 release.
+A native image can build and still fail when it runs, because it has no reflection, resources, or generated classes beyond what the build could see. Run the conformance tests natively after upgrading gRPC, Netty, protobuf, or the OpenTelemetry SDK, and after changing how the transport or the OpenTelemetry adapters use them. The `Native image` workflow does so for pull requests that touch those parts, on the latest GraalVM 25 release.
 
-When a native test fails and its JVM counterpart passes, prefer a direct call over reflection. Where a dependency leaves no such choice, add reachability metadata under the module's `META-INF/native-image/`, or a substitution such as `UnframedGrpcErrorHandlerSubstitution`.
+When a native test fails and its JVM counterpart passes, prefer a direct call over reflection. Where a dependency leaves no such choice, add reachability metadata under the module's `META-INF/native-image/`.
 
 ## Maintain the guides
 

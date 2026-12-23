@@ -9,10 +9,9 @@ import java.util.zip.GZIPOutputStream;
 /// Turns an encoded OTLP export request into the exact bytes one wire request carries, on the calling
 /// thread.
 ///
-/// Armeria serializes and compresses a gRPC message on the connection's event loop, and every export to
-/// an endpoint shares one connection, so leaving that work to it would run all of an endpoint's gzip on
-/// a single thread and stall the connection's other requests meanwhile. Doing it here lets exports
-/// prepare their requests in parallel, on the caller or on a delivery queue's worker.
+/// Exports prepare their requests in parallel this way, on the caller or on a delivery queue's worker,
+/// and never on a connection's event loop, where the work would stall the connection's other requests.
+/// The bytes are prepared once: every retry sends them again as they are.
 final class RequestEncoder {
 
     private static final int GZIP_BUFFER_BYTES = 8 * 1024;

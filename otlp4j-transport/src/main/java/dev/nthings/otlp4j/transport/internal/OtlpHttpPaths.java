@@ -1,18 +1,27 @@
 package dev.nthings.otlp4j.transport.internal;
 
-/// Shared OTLP/HTTP wire constants: the binary-protobuf content type and the per-signal request
-/// paths, used by the Armeria HTTP server routes and the Armeria HTTP client. Keeping these constants
-/// shared ensures both sides address the same OTLP endpoints.
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import java.util.Map;
+
+/// The media type of OTLP/HTTP with binary protobuf and the request path of each signal.
 final class OtlpHttpPaths {
+
+    static final String CONTENT_TYPE = "application/x-protobuf";
+
+    private static final Map<SignalDescriptor<?>, String> PATHS = Map.of(
+            SignalDescriptor.TRACES, "/v1/traces",
+            SignalDescriptor.METRICS, "/v1/metrics",
+            SignalDescriptor.LOGS, "/v1/logs",
+            SignalDescriptor.PROFILES, "/v1development/profiles");
 
     private OtlpHttpPaths() {}
 
-    /// The OTLP/HTTP binary-protobuf media type.
-    static final String CONTENT_TYPE = "application/x-protobuf";
+    static String of(SignalDescriptor<?> signal) {
+        return PATHS.get(signal);
+    }
 
-    static final String TRACES_PATH = "/v1/traces";
-    static final String METRICS_PATH = "/v1/metrics";
-    static final String LOGS_PATH = "/v1/logs";
-    /// Profiles are a development signal; the path follows the `v1development` convention.
-    static final String PROFILES_PATH = "/v1development/profiles";
+    /// Whether `mimeType`, a content type without its parameters, is binary protobuf.
+    static boolean isProtobuf(CharSequence mimeType) {
+        return CONTENT_TYPE.equalsIgnoreCase(mimeType.toString().strip());
+    }
 }

@@ -9,7 +9,7 @@ module dev.nthings.otlp4j.samples {
     // The service graph runtime the demo boots the gateway and the backend through.
     requires dev.nthings.otlp4j.service;
     // The owned OTLP receiver and exporter runtimes, configs, and graph factories from the
-    // consolidated Armeria transport.
+    // transport module.
     requires dev.nthings.otlp4j.transport;
     // The built-in filter and span-count connector the demo gateway pipeline wires.
     requires dev.nthings.otlp4j.components;

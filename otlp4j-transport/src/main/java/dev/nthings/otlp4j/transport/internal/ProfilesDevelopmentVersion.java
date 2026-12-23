@@ -1,13 +1,5 @@
 package dev.nthings.otlp4j.transport.internal;
 
-import com.linecorp.armeria.common.HttpStatus;
-import com.linecorp.armeria.server.HttpService;
-import com.linecorp.armeria.server.ServiceRequestContext;
-import io.grpc.Metadata;
-import io.grpc.ServerCall;
-import io.grpc.ServerCallHandler;
-import io.grpc.ServerInterceptor;
-import io.grpc.Status;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -34,32 +26,5 @@ final class ProfilesDevelopmentVersion {
         return values.isEmpty() || values.equals(List.of(SUPPORTED))
                 ? null
                 : "this server reads " + HEADER + " " + SUPPORTED + ", not " + values;
-    }
-
-    /// Refuses with `400` what [#rejection] refuses, before the request body is read.
-    static HttpService guard(HttpService next) {
-        return next.decorate((delegate, ctx, req) -> {
-            var rejection = rejection(req.headers().getAll(HEADER));
-            return rejection == null
-                    ? delegate.serve(ctx, req)
-                    : HttpProtocolMapping.text(HttpStatus.BAD_REQUEST, rejection);
-        });
-    }
-
-    /// Closes a gRPC call that [#rejection] refuses with `INVALID_ARGUMENT`. Armeria releases the
-    /// message of a closed call undecoded.
-    static ServerInterceptor grpcInterceptor() {
-        return new ServerInterceptor() {
-            @Override
-            public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(
-                    ServerCall<ReqT, RespT> call, Metadata headers, ServerCallHandler<ReqT, RespT> next) {
-                var rejection = rejection(ServiceRequestContext.current().request().headers().getAll(HEADER));
-                if (rejection == null) {
-                    return next.startCall(call, headers);
-                }
-                call.close(Status.INVALID_ARGUMENT.withDescription(rejection), new Metadata());
-                return new ServerCall.Listener<>() {};
-            }
-        };
     }
 }

@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 /// decoded request size, the longest deadline a gRPC client may request, the optional global admission
 /// caps on in-flight requests and decoded bytes, and the optional throttle retry-after hint. No
 /// third-party type appears on it. The wire server
-/// ([dev.nthings.otlp4j.transport.internal.ArmeriaOtlpServer]) consumes it directly.
+/// ([dev.nthings.otlp4j.transport.internal.OtlpServer]) consumes it directly.
 ///
 /// A receiver serves one protocol. A port left unset is the protocol's own: `4317` for gRPC and `4318`
 /// for HTTP.
@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
 /// @param tls                        the server TLS mode
 /// @param clientAuth                 how the server treats a client certificate (enforced mutual TLS)
 /// @param maxInboundMessageSizeBytes the cap on a single decoded export request
-/// @param maxClientTimeout           the longest deadline a gRPC client may request through `grpc-timeout`
+/// @param maxClientTimeout           the longest time one request may take
 /// @param maxInFlightRequests        the global in-flight request cap (`0` disables it)
 /// @param maxInFlightBytes           the global in-flight decoded-byte cap (`0` disables it)
 /// @param throttleRetryAfter         the hint attached to at-capacity rejections, may be null
@@ -46,8 +46,8 @@ public record OtlpReceiverConfig(
     /// Default decoded request cap (64 MiB); used when the builder is left untouched.
     public static final int DEFAULT_MAX_INBOUND_MESSAGE_SIZE_BYTES = 64 * 1024 * 1024;
 
-    /// Default cap on a client-requested gRPC deadline (30 seconds); used when the builder is left
-    /// untouched. It is also the budget granted when no request timeout is known.
+    /// Default cap on the time one request may take (30 seconds); used when the builder is left
+    /// untouched.
     public static final Duration DEFAULT_MAX_CLIENT_TIMEOUT = Duration.ofSeconds(30);
 
     /// Validates the components and the hardening limits.
@@ -211,10 +211,11 @@ public record OtlpReceiverConfig(
             return this;
         }
 
-        /// Caps the deadline a gRPC client may request through `grpc-timeout` (default 30 seconds); a
-        /// longer or absent client deadline is replaced by this cap.
+        /// Caps the time one request may take (default 30 seconds). It replaces an absent or longer
+        /// `grpc-timeout` of a gRPC client. Over OTLP/HTTP, which has no such header, it bounds how long
+        /// a request may take to arrive and then how long it may take to be processed.
         ///
-        /// @param timeout the client-timeout cap
+        /// @param timeout the cap
         /// @return this builder
         public Builder maxClientTimeout(Duration timeout) {
             this.maxClientTimeout = timeout;

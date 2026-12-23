@@ -13,14 +13,14 @@ import org.junit.jupiter.api.Timeout;
 
 /// Client shutdown and incomplete mutual-TLS material.
 @Timeout(60)
-@DisplayName("ArmeriaOtlpClient and ArmeriaTls")
-class ArmeriaOtlpClientLifecycleTest {
+@DisplayName("OtlpClient lifecycle")
+class OtlpClientLifecycleTest {
 
     private static OtlpExporterConfig config(Tls tls) {
         return OtlpExporterConfig.builder().endpoint("localhost", 4317).tls(tls).build();
     }
 
-    private static void startAndShutdown(ArmeriaOtlpClient client) {
+    private static void startAndShutdown(OtlpClient client) {
         client.start();
         client.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
     }
@@ -28,7 +28,7 @@ class ArmeriaOtlpClientLifecycleTest {
     @DisplayName("a plaintext gRPC client builds and drains")
     @Test
     void plaintextGrpcDrains() {
-        var client = new ArmeriaOtlpClient(config(Tls.disabled()), ExporterMetrics.noop());
+        var client = new OtlpClient(config(Tls.disabled()), ExporterMetrics.noop());
         assertThatCode(() -> startAndShutdown(client)).doesNotThrowAnyException();
         assertThatThrownBy(client::start).isInstanceOf(IllegalStateException.class);
         assertThatCode(() -> client.shutdown(Duration.ZERO).toCompletableFuture().join())
@@ -40,7 +40,7 @@ class ArmeriaOtlpClientLifecycleTest {
     void incompleteMutualRejected() {
         var tls = Tls.custom(TlsTestMaterial.clientCertPem(), (byte[]) null, TlsTestMaterial.caPem());
         assertThatThrownBy(() -> {
-            var client = new ArmeriaOtlpClient(config(tls), ExporterMetrics.noop());
+            var client = new OtlpClient(config(tls), ExporterMetrics.noop());
             client.start();
         })
                 .isInstanceOf(IllegalArgumentException.class)

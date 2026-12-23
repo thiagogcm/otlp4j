@@ -84,8 +84,7 @@ public final class ExporterMetrics {
         }
     }
 
-    /// Records the attempts beyond the first that one export took. Called from the wire client once the
-    /// export's request log completes.
+    /// Records attempts beyond the first. Called from the wire client as it starts each of them.
     ///
     /// @param signal  the signal exported
     /// @param retries the number of retries

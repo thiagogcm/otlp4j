@@ -1,8 +1,9 @@
-/// The consolidated OTLP transport on Armeria: [dev.nthings.otlp4j.transport.OtlpExporter] and
-/// [dev.nthings.otlp4j.transport.OtlpReceiver] (standalone entry points), and
-/// [dev.nthings.otlp4j.transport.OtlpExporterFactory] / [dev.nthings.otlp4j.transport.OtlpReceiverFactory]
-/// (the graph component factories). One Armeria plus Netty runtime serves and speaks both OTLP/gRPC and
-/// OTLP/HTTP. The Armeria, Netty, and proto types stay confined to the unexported `internal` package.
+/// The OTLP transport: [dev.nthings.otlp4j.transport.OtlpExporter] and
+/// [dev.nthings.otlp4j.transport.OtlpReceiver] are the standalone entry points, and
+/// [dev.nthings.otlp4j.transport.OtlpExporterFactory] and
+/// [dev.nthings.otlp4j.transport.OtlpReceiverFactory] the graph component factories. OTLP/gRPC runs on
+/// grpc-java and OTLP/HTTP directly on Netty, the network library that grpc-java also uses. Their types
+/// and the protobuf ones stay confined to the unexported `internal` package.
 @SuppressWarnings("module")
 module dev.nthings.otlp4j.transport {
     requires dev.nthings.otlp4j.model;
@@ -12,29 +13,21 @@ module dev.nthings.otlp4j.transport {
     // and graph adapters name core component, consumer, result, and signal types directly, so read core
     // transitively.
     requires transitive dev.nthings.otlp4j.core;
-    // Generated OTLP proto message and service stub types the wire client and server marshal.
+    // The names of the OTLP/gRPC services.
     requires dev.nthings.otlp4j.proto;
-    // Request sizing for admission control (MessageLite.getSerializedSize) and proto request types.
     requires com.google.protobuf;
-    // Status and Metadata for the gRPC status mapping.
     requires io.grpc;
-    // Generated OTLP service stubs and StreamObserver.
-    requires io.grpc.stub;
-    // com.google.rpc.Status / RetryInfo for decoding and encoding the grpc-status-details-bin trailer.
-    // This jar declares no Automatic-Module-Name, so its module name is filename-derived.
+    requires io.grpc.netty;
+    // com.google.rpc.Status and RetryInfo for gRPC pushback and OTLP/HTTP error bodies. This jar declares
+    // no Automatic-Module-Name, so its module name is filename-derived.
     requires proto.google.common.protos;
-    // The consolidated transport runtime: one Armeria server and client for both protocols.
-    requires com.linecorp.armeria;
-    requires com.linecorp.armeria.grpc;
-    requires com.linecorp.armeria.grpc.protocol;
-    // Netty SslContextBuilder / ClientAuth for the TLS mapping.
-    requires io.netty.handler;
-    // Netty EventLoopGroup for the server's accept loop.
-    requires io.netty.transport;
+    requires io.netty.buffer;
+    requires io.netty.codec;
+    requires io.netty.codec.http;
     requires io.netty.common;
+    requires io.netty.handler;
+    requires io.netty.transport;
     requires org.slf4j;
-    // Compile-time annotations for the GraalVM native-image substitution.
-    requires static org.graalvm.nativeimage;
 
     exports dev.nthings.otlp4j.transport;
 }
