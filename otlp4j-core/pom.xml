@@ -12,16 +12,10 @@
 
     <artifactId>otlp4j-core</artifactId>
     <name>otlp4j-core</name>
-    <description>The public contract surface of the otlp4j gateway: component identity and kind,
-        pipeline identity, signal descriptors, consumers and delivery context, delivery results, the
-        neutral policy vocabulary, and the component lifecycle and factory contracts. JPMS module
-        dev.nthings.otlp4j.core - no transport, no third-party wire or resilience library. This
-        module ships the full component, consumer, pipeline, policy, result, and signal contract set
-        the rest of the gateway builds on.</description>
+    <description>The contracts of the otlp4j gateway: components and their factories, signals, consumers, delivery
+        results, policies, and the telemetry of the gateway itself.</description>
 
     <dependencies>
-        <!-- Signal descriptors name the domain batch types, and delegate merge/count/empty to the
-             model Signal; re-exported transitively by this module. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-model</artifactId>
@@ -30,7 +24,6 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
-        <!-- Nullness contracts are part of the public API; keep them visible to consumers. -->
         <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>

@@ -12,42 +12,32 @@
 
     <artifactId>otlp4j-components</artifactId>
     <name>otlp4j-components</name>
-    <description>The built-in gateway components: the memory limiter, the filter processor, and the
-        span metrics connector. JPMS module dev.nthings.otlp4j.components, depending only on
-        otlp4j-core, so no transport, wire, or graph library appears on its surface.</description>
+    <description>The built-in gateway components: a memory limiter, a filter processor, and a span metrics
+        connector.</description>
 
     <dependencies>
-        <!-- The component, consumer, signal, result, and policy contracts every built-in component
-             implements, plus the relocated SignalSupport and the config-binding SPI. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-core</artifactId>
         </dependency>
-        <!-- Reached transitively through core, but declared for clarity: the domain batch records the
-             signal descriptors merge and split. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-model</artifactId>
         </dependency>
-        <!-- Logging facade only; no backend bound here. -->
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
-        <!-- Nullness contracts on the internal delivery-queue types; compile-only. -->
         <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>
         </dependency>
 
-        <!-- Shared domain test-data factories (Fixtures). -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-testing</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The graph runtime the later graph-integration harness drives a built-in component through;
-             no production surface names it. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-service</artifactId>

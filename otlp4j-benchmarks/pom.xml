@@ -12,26 +12,17 @@
 
     <artifactId>otlp4j-benchmarks</artifactId>
     <name>otlp4j-benchmarks</name>
-    <description>JMH harness that captures receive-forward-export throughput and allocation
-        baselines. It is built only under the `bench` profile and never by the default
-        reactor, so `./mvnw verify` stays fast. The module shades its dependencies into a
-        self-contained benchmarks.jar whose main class is org.openjdk.jmh.Main. It is kept
-        non-modular (no module-info.java) so the harness reaches otlp4j-proto's qualified-exported
-        packages on the classpath, exactly like otlp4j-conformance.</description>
+    <description>JMH benchmarks of throughput and allocation, packaged with their dependencies as benchmarks.jar.
+        Built only under the `bench` profile.</description>
 
     <properties>
-        <!-- Pinned locally: the shade plugin is used only by this module, so it does not belong in
-             the shared parent pluginManagement. -->
         <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
-        <!-- Benchmark harness, not a published API: no javadoc jar is produced or linted. -->
         <maven.javadoc.skip>true</maven.javadoc.skip>
     </properties>
 
-    <!-- Compile-scoped so the shaded benchmarks.jar is self-contained: the harness boots real
-         OTLP/gRPC and OTLP/HTTP receivers and exporters, marshals through the codec, and builds
-         domain payloads with the model builders and the otlp4j-testing fixtures. -->
+    <!-- No module-info.java: the benchmarks read the generated OTLP classes, which otlp4j-proto exports only to
+         the codec and the transport. -->
     <dependencies>
-        <!-- The bundled transport, which the benchmark boots both hops through. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-transport</artifactId>
@@ -48,12 +39,10 @@
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-model</artifactId>
         </dependency>
-        <!-- The core component, signal, policy, and result contracts the graph benchmark names. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-core</artifactId>
         </dependency>
-        <!-- The service graph runtime the benchmark boots the gateway and the backend through. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-service</artifactId>
@@ -66,14 +55,10 @@
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java</artifactId>
         </dependency>
-        <!-- Supplies the gRPC NameResolver/LoadBalancer providers the exporter channel needs at run
-             time for a host:port target. Their META-INF/services files collide with grpc-core's,
-             which is why the shade ServicesResourceTransformer below is mandatory. -->
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-netty</artifactId>
         </dependency>
-        <!-- The JMH runtime harness. -->
         <dependency>
             <groupId>org.openjdk.jmh</groupId>
             <artifactId>jmh-core</artifactId>
@@ -81,16 +66,10 @@
     </dependencies>
 
     <build>
-        <!-- The shaded uber jar is named benchmarks.jar so the documented
-             `java -jar otlp4j-benchmarks/target/benchmarks.jar` recipe is stable. -->
         <finalName>benchmarks</finalName>
         <plugins>
-            <!-- The JMH annotation processor must be wired explicitly through
-                 annotationProcessorPaths. A bare provided-scope dependency on the classpath is not
-                 auto-discovered by javac here, so without this the build produces zero benchmark
-                 stubs and no META-INF/BenchmarkList, and the resulting jar throws
-                 "Unable to find the resource: /META-INF/BenchmarkList" at run time even though
-                 `package` succeeds. -->
+            <!-- javac does not find the JMH processor on the class path. Without it the jar builds, but has no
+                 benchmarks. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
@@ -104,13 +83,6 @@
                 </configuration>
             </plugin>
 
-            <!-- Build the self-contained benchmarks.jar with org.openjdk.jmh.Main as its main
-                 class. Two transformers are required, not one. ManifestResourceTransformer sets the
-                 main class. ServicesResourceTransformer concatenates every jar's
-                 META-INF/services/* entries: grpc-core and grpc-netty both ship providers under the
-                 identical paths io.grpc.NameResolverProvider and io.grpc.LoadBalancerProvider, so
-                 without merging shade keeps only one file and silently drops the other, breaking
-                 gRPC channel construction for a host:port target with ProviderNotFoundException. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
@@ -123,12 +95,7 @@
                             <goal>shade</goal>
                         </goals>
                         <configuration>
-                            <!-- This module only ever produces a shaded fat jar and is never
-                                 installed or deployed, so the reduced POM serves no purpose. Leaving
-                                 the plugin default on would write dependency-reduced-pom.xml into the
-                                 module basedir (outside target/, so mvn clean never removes it), and
-                                 that path is not covered by .gitignore, so it would be swept into a
-                                 commit. Suppressing it keeps the working tree clean. -->
+                            <!-- The file would land outside target/, and nothing uses it. -->
                             <createDependencyReducedPom>false</createDependencyReducedPom>
                             <transformers>
                                 <transformer
@@ -138,7 +105,7 @@
                                 <transformer
                                     implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                             </transformers>
-                            <!-- Drop signed-jar signature files so the uber jar loads. -->
+                            <!-- Signatures that no longer match the merged jar. -->
                             <filters>
                                 <filter>
                                     <artifact>*:*</artifact>
@@ -157,6 +124,4 @@
         </plugins>
     </build>
 
-    <!-- Benchmark harness code has no public API, so Javadoc lint is skipped.
-         This module is outside the default reactor and aggregate coverage report. -->
 </project>

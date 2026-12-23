@@ -12,11 +12,8 @@
 
     <artifactId>otlp4j-service</artifactId>
     <name>otlp4j-service</name>
-    <description>The otlp4j graph runtime: the typed in-process Pipeline API, the declarative gateway
-        configuration model, the service graph builder, validation diagnostics, and the
-        started gateway runtime. JPMS module dev.nthings.otlp4j.service - depends only on otlp4j-core;
-        no transport module is a dependency and none depends on this module. This module ships the
-        complete component registry, service graph, gateway builder, and started gateway runtime.</description>
+    <description>The otlp4j gateway runtime: the Pipeline API, the gateway builder and its validation, and the
+        running gateway.</description>
 
     <dependencies>
         <dependency>
@@ -27,7 +24,6 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
-        <!-- Nullness contracts are part of the public API; keep them visible to consumers. -->
         <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>
