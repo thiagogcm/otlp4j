@@ -13,23 +13,17 @@
     <artifactId>otlp4j-coverage</artifactId>
     <packaging>pom</packaging>
     <name>otlp4j-coverage</name>
-    <description>Aggregates the per-module JaCoCo exec data into a single project-wide coverage
-        report. Builds last so every other module's tests have already run; produces no
-        artifact of its own.</description>
+    <description>Merges the coverage data of all modules into one report. Has no artifact.</description>
 
     <properties>
-        <!-- Build-only aggregator: no artifact, so nothing to publish/flatten/document/install.
-             install is skipped alongside flatten so an unresolved ${revision} can't reach the POM. -->
         <maven.javadoc.skip>true</maven.javadoc.skip>
         <maven.deploy.skip>true</maven.deploy.skip>
         <maven.install.skip>true</maven.install.skip>
         <flatten.skip>true</flatten.skip>
     </properties>
 
-    <!-- Depending on the modules under test is what lets report-aggregate find their
-         classes, sources and exec data. otlp4j-model's records are also exercised by the codec and
-         transport suites, so it is included to attribute that coverage. otlp4j-proto is
-         intentionally omitted: it is generated code with no tests. -->
+    <!-- The report covers these modules. The build runs this one after them. otlp4j-proto is left out because it
+         is generated. -->
     <dependencies>
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
@@ -63,14 +57,9 @@
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-samples</artifactId>
         </dependency>
-        <!-- Include wire-driven execution data and the reusable harness in the aggregate. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-conformance</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>dev.nthings.otlp4j</groupId>
-            <artifactId>otlp4j-testing</artifactId>
         </dependency>
     </dependencies>
 
@@ -80,8 +69,6 @@
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <executions>
-                    <!-- This module has no code of its own; suppress the inherited
-                         prepare-agent / per-module report bindings. -->
                     <execution>
                         <id>prepare-agent</id>
                         <phase>none</phase>
@@ -90,8 +77,6 @@
                         <id>report</id>
                         <phase>none</phase>
                     </execution>
-                    <!-- Merge every module's exec data into one report under
-                         target/site/jacoco-aggregate. -->
                     <execution>
                         <id>aggregate-report</id>
                         <phase>verify</phase>

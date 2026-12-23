@@ -12,12 +12,10 @@
 
     <artifactId>otlp4j-proto</artifactId>
     <name>otlp4j-proto</name>
-    <description>Generated OpenTelemetry Protocol message and gRPC service code. JPMS module
-        dev.nthings.otlp4j.proto — its packages are exported only to the codec and transport modules.</description>
+    <description>The OTLP messages and gRPC services, generated from opentelemetry-proto. Internal to otlp4j: only
+        its codec and transport can read the packages.</description>
 
     <properties>
-        <!-- Generated code: not part of the hand-written API surface, so it is excluded
-             from the Javadoc lint. -->
         <maven.javadoc.skip>true</maven.javadoc.skip>
     </properties>
 
@@ -39,8 +37,7 @@
     <build>
         <plugins>
             <plugin>
-                <!-- Generated code is not hand-written API surface: opt out of the
-                     project-wide doclint pass inherited from the parent POM. -->
+                <!-- The parent checks the doc comments, which generated code does not pass. -->
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>

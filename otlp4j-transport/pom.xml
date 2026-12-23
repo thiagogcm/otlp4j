@@ -12,45 +12,33 @@
 
     <artifactId>otlp4j-transport</artifactId>
     <name>otlp4j-transport</name>
-    <description>The OTLP transport: OtlpExporter and OtlpReceiver (standalone entry points) and the
-        OtlpExporterFactory / OtlpReceiverFactory graph factories, serving and speaking OTLP/gRPC and
-        OTLP/HTTP on grpc-java and Netty. JPMS module dev.nthings.otlp4j.transport; the gRPC, Netty,
-        and proto internals stay confined to the unexported internal package.</description>
+    <description>The OTLP exporter and receiver, over OTLP/gRPC with grpc-java and over OTLP/HTTP with Netty.</description>
 
     <dependencies>
-        <!-- The domain batch records the receiver tap and the exporter convenience export carry. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-model</artifactId>
         </dependency>
-        <!-- The graph factories, runtimes, and config records name core component, consumer, result,
-             signal, and policy types directly. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-core</artifactId>
         </dependency>
-        <!-- Encodes and decodes the export requests and responses. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-codec</artifactId>
         </dependency>
-        <!-- The names of the OTLP/gRPC services, from the generated code. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-proto</artifactId>
         </dependency>
-        <!-- Encodes the com.google.rpc messages of the error responses. -->
         <dependency>
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java</artifactId>
         </dependency>
-        <!-- com.google.rpc.Status / RetryInfo for the grpc-status-details-bin RetryInfo trailer. Arrives
-             transitively through grpc-protobuf, declared directly because the code names it. -->
         <dependency>
             <groupId>com.google.api.grpc</groupId>
             <artifactId>proto-google-common-protos</artifactId>
         </dependency>
-        <!-- OTLP/gRPC: the calls themselves, and the server and channel that carry them. -->
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-api</artifactId>
@@ -59,7 +47,6 @@
             <groupId>io.grpc</groupId>
             <artifactId>grpc-netty</artifactId>
         </dependency>
-        <!-- OTLP/HTTP: a server and a client written directly on Netty. -->
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-buffer</artifactId>
@@ -103,19 +90,16 @@
             <artifactId>netty-transport-native-unix-common</artifactId>
             <scope>runtime</scope>
         </dependency>
-        <!-- Logging facade only; no backend bound here. -->
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
 
-        <!-- Shared OTLP test fixtures (Fixtures, TransportFixtures). -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-testing</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The receiver and exporter factories are tested through a real service graph runtime. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-service</artifactId>

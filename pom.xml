@@ -28,12 +28,10 @@
     </modules>
 
     <properties>
-        <!-- Single source of truth for the version (Maven CI-friendly versions). The
-             flatten-maven-plugin inlines it into every published POM, so consumers never see
-             the ${revision} placeholder; override per build with -Drevision=… (e.g. releases). -->
+        <!-- The version of every module. flatten-maven-plugin writes it into the published POMs, and a release
+             overrides it with -Drevision. -->
         <revision>0.1.0-SNAPSHOT</revision>
-        <!-- Reproducible-build anchor: pins archive entry timestamps for byte-for-byte stable
-             artifacts. Bump at each release (or override with -Dproject.build.outputTimestamp). -->
+        <!-- The timestamp of archive entries, fixed so that builds are reproducible. Change it with each release. -->
         <project.build.outputTimestamp>2026-06-21T00:00:00Z</project.build.outputTimestamp>
 
         <maven.compiler.release>25</maven.compiler.release>
@@ -41,11 +39,9 @@
 
         <protobuf.version>4.37.1</protobuf.version>
         <grpc.version>1.86.0</grpc.version>
-        <!-- com.google.rpc.Status / RetryInfo are used directly by the consolidated transport for
-             the grpc-status-details-bin RetryInfo trailer. This artifact is not managed by grpc-bom,
-             so keep its version explicit. -->
+        <!-- Not managed by grpc-bom. -->
         <proto-google-common-protos.version>2.85.0</proto-google-common-protos.version>
-        <!-- Keep all Netty artifacts on one current patch line across the transport and gRPC. -->
+        <!-- Newer than the version that grpc-netty asks for. -->
         <netty.version>4.2.22.Final</netty.version>
         <jackson.version>3.3.1</jackson.version>
         <slf4j.version>2.0.20</slf4j.version>
@@ -54,9 +50,6 @@
         <junit.version>6.1.3</junit.version>
         <assertj.version>3.27.7</assertj.version>
         <awaitility.version>4.4.1</awaitility.version>
-        <!-- JMH is used only by the otlp4j-benchmarks module, which builds solely under the
-             `bench` profile and never in the default reactor. Pinned here so the module POM
-             stays version-free. -->
         <jmh.version>1.37</jmh.version>
 
         <protobuf-maven-plugin.version>5.1.13</protobuf-maven-plugin.version>
@@ -79,7 +72,6 @@
 
     <dependencyManagement>
         <dependencies>
-            <!-- Reactor modules -->
             <dependency>
                 <groupId>dev.nthings.otlp4j</groupId>
                 <artifactId>otlp4j-model</artifactId>
@@ -136,7 +128,6 @@
                 <version>${project.version}</version>
             </dependency>
 
-            <!-- Third-party BOMs -->
             <dependency>
                 <groupId>com.google.protobuf</groupId>
                 <artifactId>protobuf-bom</artifactId>
@@ -151,7 +142,6 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
-            <!-- Not part of grpc-bom; this is used directly by the transport's status mapping. -->
             <dependency>
                 <groupId>com.google.api.grpc</groupId>
                 <artifactId>proto-google-common-protos</artifactId>
@@ -162,7 +152,6 @@
                 <artifactId>jackson-core</artifactId>
                 <version>${jackson.version}</version>
             </dependency>
-            <!-- Newer than the Netty that grpc-netty asks for; the transport uses Netty directly as well. -->
             <dependency>
                 <groupId>io.netty</groupId>
                 <artifactId>netty-bom</artifactId>
@@ -220,10 +209,6 @@
                 <version>${logback.version}</version>
             </dependency>
 
-            <!-- JMH artifacts for the benchmarks module. jmh-core is the harness runtime and
-                 jmh-generator-annprocess is the annotation processor that emits the benchmark
-                 stubs and META-INF/BenchmarkList at compile time. Only otlp4j-benchmarks, built
-                 under the `bench` profile, consumes them. -->
             <dependency>
                 <groupId>org.openjdk.jmh</groupId>
                 <artifactId>jmh-core</artifactId>
@@ -273,11 +258,9 @@
                     <artifactId>maven-compiler-plugin</artifactId>
                     <version>${maven-compiler-plugin.version}</version>
                     <configuration>
-                        <!-- Keep method parameter names in bytecode (reflection, IDE hints). -->
                         <parameters>true</parameters>
-                        <!-- Lint Markdown doc comments in every compiled source — including
-                             non-exported packages, module-info and tests — and promote doclint
-                             warnings to build failures. Modules of generated code opt out. -->
+                        <!-- Checks the doc comments of all code, tests included, but does not ask for missing ones. Modules
+                             of generated code opt out. -->
                         <failOnWarning>true</failOnWarning>
                         <compilerArgs>
                             <arg>-Xdoclint:all,-missing</arg>
@@ -340,14 +323,12 @@
                     <artifactId>jacoco-maven-plugin</artifactId>
                     <version>${jacoco-maven-plugin.version}</version>
                     <executions>
-                        <!-- Attach the coverage agent to the Surefire JVM. -->
                         <execution>
                             <id>prepare-agent</id>
                             <goals>
                                 <goal>prepare-agent</goal>
                             </goals>
                         </execution>
-                        <!-- Per-module HTML/XML report from this module's exec data. -->
                         <execution>
                             <id>report</id>
                             <phase>test</phase>
@@ -362,8 +343,6 @@
                     <artifactId>maven-javadoc-plugin</artifactId>
                     <version>${maven-javadoc-plugin.version}</version>
                     <configuration>
-                        <!-- Lint syntax/HTML/references/accessibility of every comment,
-                             but do not require a doc comment on every public member. -->
                         <doclint>all,-missing</doclint>
                         <failOnWarnings>true</failOnWarnings>
                     </configuration>
@@ -381,8 +360,6 @@
         </pluginManagement>
 
         <plugins>
-            <!-- Fail fast if the build is run on an unsupported JDK or Maven version,
-                 instead of producing subtly wrong bytecode. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
@@ -406,8 +383,6 @@
                 </executions>
             </plugin>
 
-            <!-- Publish a resolved POM: ${project.version} reactor references and other
-                 build-time properties are inlined so consumers see concrete coordinates. -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>flatten-maven-plugin</artifactId>
@@ -432,15 +407,11 @@
                 </executions>
             </plugin>
 
-            <!-- Lint every module's Javadoc at verify; modules that export no packages
-                 set maven.javadoc.skip=true and are no-ops here. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-javadoc-plugin</artifactId>
             </plugin>
 
-            <!-- Instrument every module's tests; report-aggregate in otlp4j-coverage
-                 merges the per-module exec data into a single project-wide report. -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
@@ -449,12 +420,7 @@
     </build>
 
     <profiles>
-        <!-- The JMH benchmark module is deliberately kept out of the default reactor so the
-             everyday `./mvnw verify` stays fast and never compiles or shades the heavyweight
-             benchmark uber jar. It is contributed only when this profile is active, for example
-             `./mvnw -B -Pbench -pl otlp4j-benchmarks -am package`. Because otlp4j-benchmarks sits
-             below the transports in the dependency graph and nothing depends on it, it introduces
-             no reactor cycle. -->
+        <!-- Adds the benchmarks to the build. -->
         <profile>
             <id>bench</id>
             <modules>

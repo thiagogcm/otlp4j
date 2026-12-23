@@ -12,13 +12,11 @@
 
     <artifactId>otlp4j-codec</artifactId>
     <name>otlp4j-codec</name>
-    <description>Marshalling between the otlp4j domain model and the generated OTLP protobuf
-        messages. JPMS module dev.nthings.otlp4j.codec - shared by the consolidated OTLP transport
-        and free of any gRPC dependency in code (it touches only protobuf messages, never the service
-        stubs). Its package is exported only to the bundled implementation modules.</description>
+    <description>Conversion between the otlp4j domain model and the generated OTLP protobuf messages. Internal to
+        otlp4j: only its own modules can read the package.</description>
 
     <properties>
-        <!-- Internal module: no exported packages, so no Javadoc report (compiler doclint still runs). -->
+        <!-- No package that applications can read, so no Javadoc. -->
         <maven.javadoc.skip>true</maven.javadoc.skip>
     </properties>
 
@@ -31,24 +29,21 @@
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-proto</artifactId>
         </dependency>
-        <!-- The DeliveryResult type the response mapping is built around. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-core</artifactId>
         </dependency>
-        <!-- Reads and writes the JSON of OTLP/JSON. -->
         <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-core</artifactId>
         </dependency>
 
-        <!-- Protobuf's own JSON printer writes the requests that the OTLP/JSON tests read. -->
+        <!-- Writes the JSON that the OTLP/JSON tests read. -->
         <dependency>
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java-util</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Shared OTLP test fixtures (Fixtures, TransportFixtures). -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-testing</artifactId>
