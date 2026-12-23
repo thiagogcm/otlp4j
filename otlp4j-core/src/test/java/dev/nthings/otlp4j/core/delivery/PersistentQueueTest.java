@@ -12,6 +12,8 @@ import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
+import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.delivery.storage.DiskStorage;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
@@ -251,9 +253,9 @@ class PersistentQueueTest {
         var acme = new ClientMetadata(
                 Map.of("x-tenant", List.of("acme", "é"), "x-empty", List.of(), "authorization", List.of("secret")));
         var other = new ClientMetadata(Map.of("x-tenant", List.of("other")));
-        queue.offer(acme, named("a1"));
-        queue.offer(other, named("o1"));
-        queue.offer(acme, named("a2"));
+        queue.offer(ConsumeContext.of(acme, Deadline.never()), named("a1"));
+        queue.offer(ConsumeContext.of(other, Deadline.never()), named("o1"));
+        queue.offer(ConsumeContext.of(acme, Deadline.never()), named("a2"));
 
         var crashed = crash();
         var up = Destination.up();

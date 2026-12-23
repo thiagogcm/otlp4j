@@ -35,7 +35,6 @@ import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
 import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
-import java.time.Clock;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -81,8 +80,8 @@ class GatewayMetricsTest {
                 try (var meterProvider = SdkMeterProvider.builder()
                                 .registerMetricReader(PeriodicMetricReader.create(SdkExporters.metrics(ownMetrics)))
                                 .build();
-                        var gateway = builder.build(new ComponentContext(
-                                OpenTelemetryGatewayMetrics.create(meterProvider), Clock.systemUTC()))) {
+                        var gateway = builder.build(ComponentContext.defaults()
+                                .withMetrics(OpenTelemetryGatewayMetrics.create(meterProvider)))) {
                     gateway.start();
                     sendThreeSpansAndTwoLogRecords(protocol, gateway.boundPort(id("otlp/in")).orElseThrow());
                 }

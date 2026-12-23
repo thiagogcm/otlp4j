@@ -15,7 +15,6 @@ import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
@@ -87,7 +86,7 @@ class FactoryErgonomicsTest {
     }
 
     private static ComponentContext base() {
-        return new ComponentContext(dev.nthings.otlp4j.core.telemetry.GatewayMetrics.noop(), Clock.systemUTC());
+        return ComponentContext.defaults();
     }
 
     private static <M> SignalConsumer<M> sink(

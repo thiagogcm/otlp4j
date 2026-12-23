@@ -10,6 +10,7 @@ import dev.nthings.otlp4j.transport.internal.client.Wire.Outcome;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,7 +24,7 @@ final class ExportDelivery {
 
     private final Wire wire;
     private final OtlpExporterConfig config;
-    private final Runnable onRetry;
+    private final Consumer<String> onRetry;
     private final Provenance provenance;
     private final TimeBudget budget;
     private final CompletableFuture<DeliveryResult> settled = new CompletableFuture<>();
@@ -31,9 +32,10 @@ final class ExportDelivery {
     /// The attempt or the wait under way, which has no purpose once the delivery has settled.
     private volatile @Nullable CompletableFuture<?> step;
 
-    /// @param onRetry    told of each attempt after the first
+    /// @param onRetry    told of each attempt after the first, with why the one before it failed
     /// @param provenance the exporter and signal the result is attributed to
-    ExportDelivery(Wire wire, OtlpExporterConfig config, Runnable onRetry, Provenance provenance, TimeBudget budget) {
+    ExportDelivery(Wire wire, OtlpExporterConfig config, Consumer<String> onRetry, Provenance provenance,
+            TimeBudget budget) {
         this.wire = wire;
         this.config = config;
         this.onRetry = onRetry;
@@ -92,7 +94,7 @@ final class ExportDelivery {
         var waiting = new CompletableFuture<Void>().completeOnTimeout(null, wait.toNanos(), TimeUnit.NANOSECONDS);
         enter(waiting);
         waiting.thenRun(() -> {
-            onRetry.run();
+            onRetry.accept(failure.message());
             attempt(request, failed + 1);
         });
     }

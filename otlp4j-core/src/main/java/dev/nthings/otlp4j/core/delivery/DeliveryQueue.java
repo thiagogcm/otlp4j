@@ -2,7 +2,9 @@ package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.storage.QueueStorage;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
@@ -143,7 +145,7 @@ final class DeliveryQueue<T> {
         try {
             var now = System.nanoTime();
             for (var entry : recovered) {
-                backlog.add(entry.payload(), partitionOf(entry.metadata()), now);
+                backlog.add(entry.payload(), partitionOf(entry.metadata()), List.of(), now);
             }
         } finally {
             lock.unlock();
@@ -159,11 +161,11 @@ final class DeliveryQueue<T> {
     /// One that cannot be weighed, or is larger than the whole capacity, is refused permanently whatever
     /// the overflow policy.
     ///
-    /// @param metadata the metadata of the client that sent the payload
-    /// @param payload  the payload to queue
+    /// @param context the request that brought the payload, of which the queue keeps the client's metadata and the
+    ///                origins
     /// @return an acceptance when the payload is in the queue, as durably as its storage promises, or was
     ///         discarded by a drop policy; else a refusal
-    DeliveryResult offer(ClientMetadata metadata, Payload<T> payload) {
+    DeliveryResult offer(ConsumeContext context, Payload<T> payload) {
         List<WeighedPayload<T>> parts;
         try {
             parts = splitter.split(WeighedPayload.of(payload, sizer));
@@ -179,7 +181,7 @@ final class DeliveryQueue<T> {
             return DeliveryResult.permanent("a payload of " + bytes + " bytes exceeds the delivery queue capacity of "
                     + policy.capacityBytes() + " bytes", provenance);
         }
-        var partition = partitionOf(metadata);
+        var partition = partitionOf(context.metadata());
         QueueStorage.Prepared<T> prepared;
         try {
             prepared = storage.prepare(parts, partition);
@@ -187,7 +189,7 @@ final class DeliveryQueue<T> {
             return DeliveryResult.permanentFrom("failed to store the payload", unusable, provenance);
         }
         try {
-            return admit(prepared, partition, parts, bytes);
+            return admit(prepared, partition, context.origins(), parts, bytes);
         } catch (IOException unstorable) {
             return DeliveryResult.retryable(
                     "the delivery queue could not store the payload: " + unstorable, unstorable, provenance);
@@ -195,8 +197,8 @@ final class DeliveryQueue<T> {
     }
 
     private DeliveryResult admit(
-            QueueStorage.Prepared<T> prepared, ClientMetadata partition, List<WeighedPayload<T>> parts, long bytes)
-            throws IOException {
+            QueueStorage.Prepared<T> prepared, ClientMetadata partition, List<TraceContext> origins,
+            List<WeighedPayload<T>> parts, long bytes) throws IOException {
         @Nullable List<? extends StoredPayload<T>> stored = null;
         var evictedItems = 0L;
         lock.lock();
@@ -211,7 +213,7 @@ final class DeliveryQueue<T> {
                 // Before the eviction, so that a payload that cannot be stored costs no other its place.
                 stored = prepared.store();
                 evictedItems = evictFor(bytes);
-                enqueue(stored, partition);
+                enqueue(stored, partition, origins);
             } else if (policy.overflow() == OverflowPolicy.FAIL) {
                 return DeliveryResult.throttled(FULL_QUEUE_RETRY_AFTER, "delivery queue full", provenance);
             } else {
@@ -251,10 +253,11 @@ final class DeliveryQueue<T> {
     }
 
     /// Called with the lock held.
-    private void enqueue(List<? extends StoredPayload<T>> parts, ClientMetadata partition) {
+    private void enqueue(
+            List<? extends StoredPayload<T>> parts, ClientMetadata partition, List<TraceContext> origins) {
         var now = System.nanoTime();
         for (var part : parts) {
-            if (backlog.add(part, partition, now)) {
+            if (backlog.add(part, partition, origins, now)) {
                 work.signal();
             }
         }
@@ -359,7 +362,7 @@ final class DeliveryQueue<T> {
 
     private void abandonWaiting(Throwable cause, String reason) {
         var abandoned = takeWaiting();
-        losses.failed(abandoned.stream().map(batch -> BatchDelivery.items(batch.parts())).toList(), cause, reason);
+        losses.failed(abandoned.stream().map(Batch::items).toList(), cause, reason);
         finish(abandoned);
     }
 

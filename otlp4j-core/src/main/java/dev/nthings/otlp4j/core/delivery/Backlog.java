@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
 import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
@@ -100,14 +101,15 @@ final class Backlog<T> {
 
     /// Adds a payload that has been found to fit.
     ///
+    /// @param origins the spans it comes from
     /// @return whether an idle worker has something new to do: a batch became ready, or one started
     ///     filling with no other filling batch for a worker to be timing already
-    boolean add(StoredPayload<T> part, ClientMetadata metadata, long now) {
+    boolean add(StoredPayload<T> part, ClientMetadata metadata, List<TraceContext> origins, long now) {
         heldBytes += part.bytes();
         waitingBytes += part.bytes();
-        lastSequence++;
+        var arrival = new Batch.Arrival<>(++lastSequence, part, origins);
         if (policy == null) {
-            ready.add(newBatch(part, metadata, now));
+            ready.add(newBatch(arrival, metadata, now));
             return true;
         }
         var readied = false;
@@ -120,11 +122,11 @@ final class Backlog<T> {
         var untimed = false;
         if (batch == null) {
             untimed = filling.isEmpty();
-            batch = newBatch(part, metadata, now);
+            batch = newBatch(arrival, metadata, now);
             open.put(metadata, batch);
             filling.add(batch);
         } else {
-            batch.add(lastSequence, part);
+            batch.add(arrival);
         }
         if (batch.bytes() >= policy.minBytes()) {
             readied |= markReady(batch);
@@ -132,9 +134,9 @@ final class Backlog<T> {
         return readied || untimed;
     }
 
-    private Batch<T> newBatch(StoredPayload<T> first, ClientMetadata metadata, long now) {
+    private Batch<T> newBatch(Batch.Arrival<T> first, ClientMetadata metadata, long now) {
         var batch = new Batch<T>(metadata, now);
-        batch.add(lastSequence, first);
+        batch.add(first);
         waiting.put(batch.sequence(), batch);
         return batch;
     }

@@ -4,6 +4,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.codec.ExportResponses;
 import dev.nthings.otlp4j.codec.WireEncoding;
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.RequestContext;
@@ -12,6 +13,7 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
 import dev.nthings.otlp4j.core.telemetry.LogThrottle;
 import java.time.Clock;
 import java.time.Duration;
@@ -55,18 +57,20 @@ final class ExportEndpoint<T> {
     private final SignalSource<T> source;
     private final AdmissionControl admission;
     private final Clock clock;
+    private final GatewayTracing tracing;
     private final GatewayMetrics.LongCounter malformedRequests;
     private final LogThrottle atCapacity = new LogThrottle();
     private final LogThrottle malformed = new LogThrottle();
     private final LogThrottle refused = new LogThrottle();
 
-    ExportEndpoint(SignalDescriptor<T> signal, SignalSource<T> source, AdmissionControl admission, Clock clock,
-            GatewayMetrics metrics) {
+    ExportEndpoint(SignalDescriptor<T> signal, SignalSource<T> source, AdmissionControl admission,
+            ComponentContext context) {
         this.signal = signal;
         this.source = source;
         this.admission = admission;
-        this.clock = clock;
-        this.malformedRequests = metrics.counter("otlp4j.receiver.request.malformed", "{request}",
+        this.clock = context.clock();
+        this.tracing = context.tracing();
+        this.malformedRequests = context.metrics().counter("otlp4j.receiver.request.malformed", "{request}",
                 "requests a receiver could not decode", GatewayMetrics.attributes(source.receiver(), signal));
     }
 
@@ -94,36 +98,45 @@ final class ExportEndpoint<T> {
             Duration budget, CompletionStage<?> cancelledBy) {
         var permit = admission.tryAcquire(body.length);
         if (permit == null) {
-            atCapacity.warn(log).log("receiver {} is at capacity with {} requests and {} bytes in flight, and refused a"
-                    + " {} request", source.receiver(), admission.inFlightRequests(), admission.inFlightBytes(), signal);
+            atCapacity.warn(log).log(
+                    "receiver {} is at capacity with {} requests and {} bytes in flight, and refused a {} request",
+                    source.receiver(), admission.inFlightRequests(), admission.inFlightBytes(), signal);
             return CompletableFuture.completedStage(new Reply.AtCapacity(admission.retryAfter()));
         }
+        var span = tracing.receive(source.receiver(), signal, headers);
         Payload<T> payload;
         try {
             payload = ExportRequests.decode(signal, body, encoding);
+            span.carries(payload, body.length);
         } catch (InvalidProtocolBufferException e) {
             permit.close();
             malformedRequests.add(1);
             malformed.warn(log).log("receiver {} could not decode a {} request: {}",
                     source.receiver(), signal, e.getMessage());
-            return CompletableFuture.completedStage(new Reply.Malformed("malformed request: " + e.getMessage()));
+            var message = "malformed request: " + e.getMessage();
+            span.fail(message);
+            return CompletableFuture.completedStage(new Reply.Malformed(message));
         } catch (RuntimeException | Error failure) {
             // Not the sender's fault: for example, there was no memory left for the request.
             permit.close();
-            return CompletableFuture.completedStage(reply(source.rejection(failure), encoding));
+            var rejection = source.rejection(failure);
+            span.end(rejection);
+            return CompletableFuture.completedStage(reply(rejection, encoding));
         }
-        var context = RequestContext.open(
-                new ClientMetadata(headers), Deadline.after(budget, clock), clock, cancelledBy);
+        var context = RequestContext.open(new ClientMetadata(headers), Deadline.after(budget, clock), clock,
+                cancelledBy, span.context().stream().toList());
         CompletionStage<DeliveryResult> dispatched;
         try {
             dispatched = source.dispatch(context, payload);
         } catch (Throwable failure) {
             dispatched = CompletableFuture.failedStage(failure);
         }
-        return dispatched.handle((result, failure) -> {
+        return dispatched.handle((delivered, failure) -> {
             context.close();
             permit.close();
-            return reply(failure == null ? result : source.rejection(failure), encoding);
+            var result = failure == null ? delivered : source.rejection(failure);
+            span.end(result);
+            return reply(result, encoding);
         });
     }
 

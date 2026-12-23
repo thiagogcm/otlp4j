@@ -28,8 +28,7 @@ public final class OtlpReceiverFactory implements ReceiverFactory<OtlpReceiverCo
 
     @Override
     public Receiver create(CreateContext ctx, OtlpReceiverConfig config, SignalConsumers consumers) {
-        return new Component(
-                new OtlpReceiver(ctx.id(), config, consumers, ctx.base().metrics(), ctx.base().clock()));
+        return new Component(new OtlpReceiver(ctx.id(), config, consumers, ctx.base()));
     }
 
     private record Component(OtlpReceiver receiver) implements Receiver, NetworkBound {

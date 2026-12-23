@@ -12,11 +12,13 @@ public final class ExportHeaders {
 
     private ExportHeaders() {}
 
-    /// The headers of one export by lower-case name, from three sources: the headers of the configuration, its
-    /// supplier, which wins over them, and the forwarded headers of `client`, which win over both.
+    /// The headers of one export by lower-case name. Of the sources that name the same header, the last wins: the
+    /// headers of the configuration, its supplier, the forwarded headers of `client`, and `trace`.
     ///
+    /// @param trace the headers that carry the trace of the export
     /// @throws IllegalArgumentException when a supplied or forwarded header cannot be sent
-    static Map<String, List<String>> resolve(OtlpExporterConfig config, ClientMetadata client) {
+    static Map<String, List<String>> resolve(
+            OtlpExporterConfig config, ClientMetadata client, Map<String, String> trace) {
         var resolved = new HashMap<String, List<String>>();
         config.headers().forEach((name, value) -> resolved.put(name, List.of(value)));
         var supplier = config.headerSupplier();
@@ -25,6 +27,7 @@ public final class ExportHeaders {
                     .forEach((name, value) -> resolved.put(name.toLowerCase(Locale.ROOT), List.of(value)));
         }
         resolved.putAll(forwarded(config.forwardedHeaders(), client));
+        trace.forEach((name, value) -> resolved.put(name, List.of(value)));
         return resolved;
     }
 

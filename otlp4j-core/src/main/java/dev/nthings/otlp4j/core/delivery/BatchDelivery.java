@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
+import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.storage.QueueStorage;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
@@ -26,8 +27,13 @@ final class BatchDelivery<T> {
 
     private static final Logger log = LoggerFactory.getLogger(BatchDelivery.class);
 
-    /// A stored payload and what it holds, read once for however many groups its batch is divided into.
-    private record Loaded<T>(StoredPayload<T> stored, Payload<T> payload) {}
+    /// A payload of the batch and what it holds, read once for however many groups the batch is divided into.
+    private record Loaded<T>(Batch.Arrival<T> arrival, Payload<T> payload) {
+
+        StoredPayload<T> stored() {
+            return arrival.part();
+        }
+    }
 
     private final RequestDelivery<T> requests;
     private final PayloadSplitter splitter;
@@ -54,10 +60,9 @@ final class BatchDelivery<T> {
     ///
     /// @throws Error when the destination failed fatally; what was not delivered is then lost, or kept
     void deliver(Batch<T> batch) {
-        var context = ConsumeContext.of(batch.metadata(), Deadline.never());
         var groups = new ArrayDeque<List<Loaded<T>>>();
         try {
-            var loaded = load(batch.parts());
+            var loaded = load(batch.arrivals());
             if (!loaded.isEmpty()) {
                 groups.push(loaded);
             }
@@ -68,9 +73,12 @@ final class BatchDelivery<T> {
                     groups.pop();
                     groups.push(group.subList(group.size() / 2, group.size()));
                     groups.push(group.subList(0, group.size() / 2));
-                } else if (merged.stream().allMatch(request -> requests.deliver(request, context))) {
-                    storage.remove(stored(group));
-                    groups.pop();
+                } else {
+                    var context = ConsumeContext.of(batch.metadata(), Deadline.never(), origins(group));
+                    if (merged.stream().allMatch(request -> requests.deliver(request, context))) {
+                        storage.remove(stored(group));
+                        groups.pop();
+                    }
                 }
             }
         } catch (Error fatal) {
@@ -87,11 +95,12 @@ final class BatchDelivery<T> {
     }
 
     /// Reads the payloads of a batch. One that cannot be read back is lost without the others.
-    private List<Loaded<T>> load(List<StoredPayload<T>> parts) {
-        var loaded = new ArrayList<Loaded<T>>(parts.size());
-        for (var part : parts) {
+    private List<Loaded<T>> load(List<Batch.Arrival<T>> arrivals) {
+        var loaded = new ArrayList<Loaded<T>>(arrivals.size());
+        for (var arrival : arrivals) {
+            var part = arrival.part();
             try {
-                loaded.add(new Loaded<>(part, part.load()));
+                loaded.add(new Loaded<>(arrival, part.load()));
             } catch (IOException | RuntimeException unreadable) {
                 if (keepsTheRest()) {
                     // The storage may have been closed under a worker that outlived the shutdown.
@@ -135,6 +144,11 @@ final class BatchDelivery<T> {
 
     private static <T> List<StoredPayload<T>> stored(List<Loaded<T>> group) {
         return group.stream().map(Loaded::stored).toList();
+    }
+
+    /// The spans a group comes from. The parts of one payload share theirs.
+    private static <T> List<TraceContext> origins(List<Loaded<T>> group) {
+        return group.stream().flatMap(loaded -> loaded.arrival().origins().stream()).distinct().toList();
     }
 
     static long items(List<? extends StoredPayload<?>> payloads) {

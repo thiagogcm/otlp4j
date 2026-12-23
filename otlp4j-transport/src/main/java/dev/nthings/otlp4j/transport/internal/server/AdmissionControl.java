@@ -22,17 +22,17 @@ final class AdmissionControl implements AutoCloseable {
     private int requests;
     private long bytes;
 
-    AdmissionControl(OtlpReceiverConfig config, GatewayMetrics telemetry, ComponentId receiver) {
+    AdmissionControl(OtlpReceiverConfig config, GatewayMetrics metrics, ComponentId receiver) {
         this.maxRequests = config.maxInFlightRequests();
         this.maxBytes = config.maxInFlightBytes();
         this.retryAfter = config.throttleRetryAfter();
         var attributes = GatewayMetrics.attributes(receiver);
-        this.rejected = telemetry.counter("otlp4j.receiver.admission.rejected", "{request}",
+        this.rejected = metrics.counter("otlp4j.receiver.admission.rejected", "{request}",
                 "requests rejected at admission because the receiver was at capacity", attributes);
         this.gauges = List.of(
-                telemetry.gauge("otlp4j.receiver.admission.in_flight.requests", "{request}",
+                metrics.gauge("otlp4j.receiver.admission.in_flight.requests", "{request}",
                         "decoded export requests currently admitted and in flight", attributes, this::inFlightRequests),
-                telemetry.gauge("otlp4j.receiver.admission.in_flight.bytes", "By",
+                metrics.gauge("otlp4j.receiver.admission.in_flight.bytes", "By",
                         "decoded request bytes currently admitted and in flight", attributes, this::inFlightBytes));
     }
 

@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.core.delivery;
 
-import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,13 +31,13 @@ class BacklogTest {
     }
 
     private static List<Long> weights(Batch<TracesData> batch) {
-        return batch.parts().stream().map(StoredPayload::bytes).toList();
+        return batch.arrivals().stream().map(Batch.Arrival::part).map(StoredPayload::bytes).toList();
     }
 
     @Test
     void aBatchBelowTheMinimumWaitsForItsOwnTimeout() {
-        backlog.add(weighing(4), tenant("a"), 0);
-        backlog.add(weighing(5), tenant("b"), 60);
+        backlog.add(weighing(4), tenant("a"), List.of(), 0);
+        backlog.add(weighing(5), tenant("b"), List.of(), 60);
 
         assertThat(backlog.take(99)).isNull();
         assertThat(backlog.nanosUntilReady(99)).hasValue(1);
@@ -52,9 +51,9 @@ class BacklogTest {
 
     @Test
     void aReadyBatchGrowsToTheCapWhileNoWorkerTakesIt() {
-        backlog.add(weighing(10), ANYONE, 0);
-        backlog.add(weighing(6), ANYONE, 0);
-        backlog.add(weighing(5), ANYONE, 0);
+        backlog.add(weighing(10), ClientMetadata.empty(), List.of(), 0);
+        backlog.add(weighing(6), ClientMetadata.empty(), List.of(), 0);
+        backlog.add(weighing(5), ClientMetadata.empty(), List.of(), 0);
 
         assertThat(weights(backlog.take(0))).containsExactly(10L, 6L);
         // The payload that did not fit started a batch of its own, which is still filling.
@@ -64,11 +63,11 @@ class BacklogTest {
 
     @Test
     void aBatchThatIsTakenOrClosedAcceptsNothingMore() {
-        backlog.add(weighing(10), ANYONE, 0);
+        backlog.add(weighing(10), ClientMetadata.empty(), List.of(), 0);
         var taken = backlog.take(0);
-        backlog.add(weighing(3), ANYONE, 0);
+        backlog.add(weighing(3), ClientMetadata.empty(), List.of(), 0);
         backlog.closeAll();
-        backlog.add(weighing(4), ANYONE, 0);
+        backlog.add(weighing(4), ClientMetadata.empty(), List.of(), 0);
 
         assertThat(weights(taken)).containsExactly(10L);
         assertThat(weights(backlog.take(0))).containsExactly(3L);
@@ -77,13 +76,13 @@ class BacklogTest {
 
     @Test
     void makingRoomEvictsPayloadsInTheOrderTheyArrivedWhateverTheirBatch() {
-        backlog.add(weighing(10), tenant("a"), 0);
+        backlog.add(weighing(10), tenant("a"), List.of(), 0);
         var inDelivery = backlog.take(0);
-        backlog.add(weighing(8), tenant("a"), 0);
-        backlog.add(weighing(9), tenant("b"), 0);
+        backlog.add(weighing(8), tenant("a"), List.of(), 0);
+        backlog.add(weighing(9), tenant("b"), List.of(), 0);
         // Tenant c is ready before the older batches of a and b.
-        backlog.add(weighing(18), tenant("c"), 0);
-        backlog.add(weighing(7), tenant("a"), 0);
+        backlog.add(weighing(18), tenant("c"), List.of(), 0);
+        backlog.add(weighing(7), tenant("a"), List.of(), 0);
 
         var evicted = backlog.makeRoomFor(20);
 
@@ -98,13 +97,13 @@ class BacklogTest {
 
     @Test
     void aBatchThatLostItsOldestPayloadStillHoldsBackTheBarrier() {
-        backlog.add(weighing(4), ANYONE, 0);
-        backlog.add(weighing(5), ANYONE, 0);
+        backlog.add(weighing(4), ClientMetadata.empty(), List.of(), 0);
+        backlog.add(weighing(5), ClientMetadata.empty(), List.of(), 0);
         backlog.closeAll();
         var barrier = backlog.lastSequence();
 
         backlog.makeRoomFor(55);
-        backlog.add(weighing(20), ANYONE, 0);
+        backlog.add(weighing(20), ClientMetadata.empty(), List.of(), 0);
 
         assertThat(backlog.isFinishedThrough(barrier)).isFalse();
         var remaining = backlog.take(0);
@@ -116,7 +115,7 @@ class BacklogTest {
 
     @Test
     void anEvictedBatchDoesNotHoldBackTheBarrier() {
-        backlog.add(weighing(20), ANYONE, 0);
+        backlog.add(weighing(20), ClientMetadata.empty(), List.of(), 0);
         var barrier = backlog.lastSequence();
         assertThat(backlog.isFinishedThrough(barrier)).isFalse();
 

@@ -31,29 +31,32 @@ public final class RequestContext implements ConsumeContext, AutoCloseable {
     private final ClientMetadata metadata;
     private final Deadline deadline;
     private final Clock clock;
+    private final List<TraceContext> origins;
     private final Object lock = new Object();
     private final List<Runnable> callbacks = new ArrayList<>();
     private volatile boolean cancelled;
     private boolean closed;
     private @Nullable ScheduledFuture<?> deadlineTask;
 
-    private RequestContext(ClientMetadata metadata, Deadline deadline, Clock clock) {
+    private RequestContext(ClientMetadata metadata, Deadline deadline, Clock clock, List<TraceContext> origins) {
         this.metadata = Objects.requireNonNull(metadata, "metadata");
         this.deadline = Objects.requireNonNull(deadline, "deadline");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.origins = List.copyOf(origins);
     }
 
     /// @param clock       the clock the deadline is measured on
     /// @param cancelledBy completes when the source cancels the request
-    public static RequestContext open(
-            ClientMetadata metadata, Deadline deadline, Clock clock, CompletionStage<?> cancelledBy) {
-        var context = new RequestContext(metadata, deadline, clock);
+    /// @param origins     the spans the request comes from
+    public static RequestContext open(ClientMetadata metadata, Deadline deadline, Clock clock,
+            CompletionStage<?> cancelledBy, List<TraceContext> origins) {
+        var context = new RequestContext(metadata, deadline, clock, origins);
         cancelledBy.whenComplete((_, _) -> context.cancelAsynchronously());
         return context;
     }
 
-    static RequestContext of(ClientMetadata metadata, Deadline deadline) {
-        return new RequestContext(metadata, deadline, Clock.systemUTC());
+    static RequestContext of(ClientMetadata metadata, Deadline deadline, List<TraceContext> origins) {
+        return new RequestContext(metadata, deadline, Clock.systemUTC(), origins);
     }
 
     @Override
@@ -64,6 +67,11 @@ public final class RequestContext implements ConsumeContext, AutoCloseable {
     @Override
     public Deadline deadline() {
         return deadline;
+    }
+
+    @Override
+    public List<TraceContext> origins() {
+        return origins;
     }
 
     @Override

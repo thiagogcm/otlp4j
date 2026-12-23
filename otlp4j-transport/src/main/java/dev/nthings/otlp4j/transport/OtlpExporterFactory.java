@@ -28,12 +28,11 @@ public final class OtlpExporterFactory implements ExporterFactory<OtlpExporterCo
 
     @Override
     public <T> Exporter<T> create(CreateContext ctx, OtlpExporterConfig config, SignalDescriptor<T> signal) {
-        var telemetry = ctx.base().metrics();
         SharedExporter shared = ctx.sharedComponents().computeIfAbsent(ctx.id(), () ->
-                new SharedExporter(new OtlpExporter(config, ctx.id(), telemetry)));
+                new SharedExporter(new OtlpExporter(config, ctx.id(), ctx.base())));
         var exporter = shared.forSignal(signal);
         return config.queue() == null
                 ? exporter
-                : ExporterQueue.inFrontOf(exporter, config.queue(), ctx.id(), signal, config, telemetry);
+                : ExporterQueue.inFrontOf(exporter, config.queue(), ctx.id(), signal, config, ctx.base().metrics());
     }
 }

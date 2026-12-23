@@ -20,7 +20,6 @@ import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
-import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,7 @@ class FilterProcessorTest {
     private final RecordingConsumer<TracesData> next = new RecordingConsumer<>();
     private final RecordingGatewayMetrics metrics = new RecordingGatewayMetrics();
     private final CreateContext context =
-            new CreateContext(ComponentId.parse("filter"), new ComponentContext(metrics, Clock.systemUTC()));
+            new CreateContext(ComponentId.parse("filter"), ComponentContext.defaults().withMetrics(metrics));
 
     @Test
     void keepsAPayloadThatMatchesIncludeAndDoesNotMatchExclude() {

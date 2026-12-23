@@ -45,7 +45,7 @@ final class DeliverySupport {
             new Provenance(ComponentId.parse("queue"), ComponentKind.EXPORTER, SignalDescriptor.TRACES);
     static final ConsumeContext CTX = ConsumeContext.of(
             ClientMetadata.empty(), Deadline.after(Duration.ofSeconds(30), Clock.systemUTC()));
-    static final ClientMetadata ANYONE = ClientMetadata.empty();
+    static final ConsumeContext ANYONE = ConsumeContext.defaults();
     static final Duration FIVE_SECONDS = Duration.ofSeconds(5);
 
     /// Weighs a payload at one byte per span, so a test reads capacities and batch sizes in spans.
