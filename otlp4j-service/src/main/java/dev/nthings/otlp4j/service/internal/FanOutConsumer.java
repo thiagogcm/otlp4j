@@ -43,10 +43,12 @@ public final class FanOutConsumer<T> implements SignalConsumer<T> {
 
     @Override
     public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
-        var deliveries = elsewhere.stream()
-                .map(peer -> new FutureTask<>(() -> peer.consume(context, data)))
-                .toList();
-        deliveries.forEach(Thread.ofVirtual().name("otlp4j-fan-out")::start);
+        var deliveries = new ArrayList<FutureTask<DeliveryResult>>(elsewhere.size());
+        for (var peer : elsewhere) {
+            var delivery = new FutureTask<>(() -> peer.consume(context, data));
+            Thread.ofVirtual().name("otlp4j-fan-out").start(delivery);
+            deliveries.add(delivery);
+        }
         try {
             var results = new ArrayList<DeliveryResult>(peers.size());
             for (var peer : here) {
