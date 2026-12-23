@@ -1,6 +1,6 @@
 # Gateway logs
 
-otlp4j logs through [SLF4J](https://www.slf4j.org/). Use this guide to choose the levels and to read the messages when you investigate a problem. Add an SLF4J provider, such as Logback, to see them.
+otlp4j logs through [SLF4J](https://www.slf4j.org/). Add an SLF4J provider, such as Logback, to see the messages. Use this guide to choose the levels. To decide when to read the logs, see [Observe a gateway](observability.md#investigate-a-problem).
 
 ## Levels
 
@@ -15,7 +15,7 @@ Every message names the component id, and the signal where there is one, as the 
 
 ## Repeated warnings
 
-A failure that affects every request would fill the log. A warning of the same kind from the same component is therefore logged at most once in 30 seconds, and at debug level in between. To count failures, use the [metrics](metrics.md#read-the-metrics).
+A failure that affects every request would fill the log. A warning of the same kind from the same component is therefore logged at most once in 30 seconds, and at debug level in between. To count failures, use the [metrics](metrics.md#instruments).
 
 An exporter that cannot reach its destination warns with the number of failures in a row. It logs one info message when an outage of 30 seconds or more ends, with the length of the outage and the number of failed exports.
 

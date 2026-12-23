@@ -2,7 +2,7 @@
 
 Add `otlp4j-opentelemetry` when OpenTelemetry Java instrumentation should feed an otlp4j input directly. The adapters implement the SDK's exporter interfaces and snapshot SDK data into immutable domain batches. This avoids a local encode, network, and decode hop.
 
-To send a gateway's own metrics and spans to OpenTelemetry instead, see [Gateway metrics](metrics.md) and [Gateway tracing](tracing.md).
+To send a gateway's own metrics and spans to OpenTelemetry instead, see [Observe a gateway](observability.md).
 
 The bridge targets the SDK version pinned by the build, currently `1.69.1`. The model, core, service, and transport do not depend on the official SDK. Continue using the SDK for instrumentation, propagation, sampling, and metric aggregation.
 
@@ -46,7 +46,7 @@ try (var traces = Pipeline.builder(TRACES)
 }
 ```
 
-`SimpleSpanProcessor` keeps the example small. Select SDK processing and export scheduling according to your application requirements. The bridge itself adds no buffer; an OTLP exporter behind it [batches in its queue](delivery.md#batching).
+`SimpleSpanProcessor` keeps the example small. Select SDK processing and export scheduling according to your application requirements. The bridge itself adds no buffer; an OTLP exporter behind it [batches in its queue](queues.md#batching).
 
 ## Configure metric temporality
 
@@ -75,7 +75,7 @@ The adapter borrows its `TelemetryInput`. It neither starts nor closes that inpu
 | `flush()` | Flush the input with a ten-second budget; fail if the report is unsuccessful |
 | `shutdown()` | Stop accepting exports, then flush, which waits for the outstanding ones |
 
-Shutdown is idempotent and preserves its result. The adapter flushes on a virtual thread, so neither call blocks the SDK. A custom input must implement the `flush(timeout)` contract: wait for the batches submitted before the call, and return or throw within the timeout. An exporter queue acknowledges on admission, so SDK export reports success at that point and input flush reports later losses. The [OTLP exporter queues by default](delivery.md#exporter-queues).
+Shutdown is idempotent and preserves its result. The adapter flushes on a virtual thread, so neither call blocks the SDK. A custom input must implement the `flush(timeout)` contract: wait for the batches submitted before the call, and return or throw within the timeout. An exporter queue acknowledges on admission, so SDK export reports success at that point and input flush reports later losses. The [OTLP exporter queues by default](queues.md).
 
 The direct adapter callback maps partial success to SDK success to avoid replaying accepted items. See [Delivery and lifecycle](delivery.md) for the detailed domain outcomes.
 

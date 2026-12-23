@@ -81,9 +81,9 @@ Use these operations inside a pipeline's `map` stage; see [Transform immutable b
 
 ## Payload views
 
-Components exchange `Payload<T>`, which associates data with its descriptor, item count, and `RoutingMetadata`. Application code can create a domain-backed payload with `Payload.of(signal, batch)`.
+Components exchange `Payload<T>`, which associates a batch with its descriptor, its item count, and the attributes of its resources. Application code can create a domain-backed payload with `Payload.of(signal, batch)`.
 
-`data()` exposes the domain batch. On a received OTLP payload, the implementation can construct this view lazily. Item counts and resource routing checks do not require a full domain conversion. `withData(replacement)` returns a payload for the replacement and updates its derived metadata. `mergedWith(others)` returns one payload carrying the resource groups of several, in order.
+`data()` exposes the domain batch. On a received OTLP payload, the implementation can construct this view lazily. Item counts and resource routing checks do not require a full domain conversion. `withData(replacement)` returns a payload for the replacement. `mergedWith(others)` returns one payload carrying the resource groups of several, in order.
 
 `Payload.resourceAttributes()` lists the attributes of each resource group, in wire order, without decoding the batch's items. A mixed-resource batch has one entry per group, and the built-in [filter](components.md#filtering-and-routing) decides each group separately.
 
@@ -149,11 +149,11 @@ A `Sample` records its observations in `values`, `timestamps`, or both. When bot
 
 | Situation | Behavior |
 | --- | --- |
-| Reference outside its dictionary table | `data()` throws `UndecodablePayloadException` rather than change what a profile says, and the receiver answers with [an invalid-request status](delivery.md#receiver-responses) |
+| Reference outside its dictionary table | `data()` throws `UndecodablePayloadException` rather than change what a profile says, and the receiver answers with [an invalid-request status](receiving.md#responses) |
 | Attribute table values that string references expand past four times the dictionary's size, or 64 KiB if that is larger | Decoding fails the same way, because consumers read these values inline and encoding must write each reference out in full |
 | Malformed dictionary entry that nothing references | Ignored and not carried forward |
 | Duplicate attribute keys on one sample | The last wins; OTLP forbids them |
 | Payload forwarded without a change | Keeps its received request, including dictionary order |
 | Batch encoded from the domain | Equivalent profiles in a new dictionary, without duplicate or unreferenced entries, which OTLP states is unobservable. Resource and scope attribute keys and strings are written as dictionary references, as the Collector writes them |
 
-Because each encoded batch gets its own dictionary, `SignalDescriptor.PROFILES.split(...)` output carries only what each part references, and a [request size limit](delivery.md#batching) measures that. An item is a whole profile, which batching cannot divide.
+Because each encoded batch gets its own dictionary, `SignalDescriptor.PROFILES.split(...)` output carries only what each part references, and a [request size limit](queues.md#batching) measures that. An item is a whole profile, which batching cannot divide.
