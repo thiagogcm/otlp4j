@@ -14,7 +14,6 @@ import dev.nthings.otlp4j.core.result.LossLedger;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Metric.AggregationTemporality;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.TracesData;
@@ -22,9 +21,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -48,11 +44,9 @@ final class SpanMetricsConnector implements Connector<TracesData> {
 
     private static final Logger log = LoggerFactory.getLogger(SpanMetricsConnector.class);
 
-    private static final List<String> SERVICE = List.of(SeriesKey.SERVICE_NAMESPACE, SeriesKey.SERVICE_NAME);
-
     private final Provenance provenance;
     private final SpanMetricsConnectorConfig config;
-    private final long[] boundsNanos;
+    private final SpanAggregation aggregation;
     private final SignalConsumer<MetricsData> next;
     private final Clock clock;
     private final ScheduledExecutorService timer;
@@ -66,7 +60,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
     SpanMetricsConnector(CreateContext ctx, SpanMetricsConnectorConfig config, SignalConsumer<MetricsData> next) {
         this.provenance = new Provenance(ctx.id(), ComponentKind.CONNECTOR, SignalDescriptor.TRACES);
         this.config = config;
-        this.boundsNanos = config.durationBounds().stream().mapToLong(Duration::toNanos).toArray();
+        this.aggregation = new SpanAggregation(config);
         this.next = SignalConsumer.guarded(next, provenance);
         this.clock = ctx.base().clock();
         this.series = new SeriesTable(config, UUID.randomUUID().toString(), now());
@@ -76,7 +70,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
 
     @Override
     public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<TracesData> data) {
-        var arrived = aggregate(data.data());
+        var arrived = aggregation.of(data.data());
         synchronized (series) {
             if (closed) {
                 return CompletableFuture.completedFuture(
@@ -85,39 +79,6 @@ final class SpanMetricsConnector implements Connector<TracesData> {
             series.add(arrived, now());
         }
         return DeliveryResult.acceptedStage(provenance);
-    }
-
-    private Map<SeriesKey, Durations> aggregate(TracesData traces) {
-        var durations = new HashMap<SeriesKey, Durations>();
-        for (var group : traces.resourceSpans()) {
-            var resource = group.resource().attributes();
-            var service = select(SERVICE, resource, Attributes.empty());
-            for (var scope : group.scopeSpans()) {
-                for (var span : scope.spans()) {
-                    var key = new SeriesKey.Operation(service, span.name(), span.kind(), span.status().code(),
-                            select(config.dimensions(), span.attributes(), resource));
-                    // A clock that was set back during the span can put its end before its start.
-                    var nanos = Math.max(0, span.endEpochNanos() - span.startEpochNanos());
-                    durations.computeIfAbsent(key, ignored -> new Durations(boundsNanos)).record(nanos);
-                }
-            }
-        }
-        return durations;
-    }
-
-    /// The attributes named `keys`, each from `first` or else from `second`.
-    private static Attributes select(List<String> keys, Attributes first, Attributes second) {
-        if (keys.isEmpty()) {
-            return Attributes.empty();
-        }
-        var selected = Attributes.builder();
-        for (var key : keys) {
-            var value = first.contains(key) ? first.get(key) : second.get(key);
-            if (value != null) {
-                selected.put(key, value);
-            }
-        }
-        return selected.build();
     }
 
     @Override

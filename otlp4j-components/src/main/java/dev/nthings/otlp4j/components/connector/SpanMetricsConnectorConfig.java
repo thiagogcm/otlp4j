@@ -36,12 +36,10 @@ public record SpanMetricsConnectorConfig(
 
     /// Validates the components.
     public SpanMetricsConnectorConfig {
-        Objects.requireNonNull(interval, "interval");
         Objects.requireNonNull(temporality, "temporality");
-        Objects.requireNonNull(seriesExpiration, "seriesExpiration");
         dimensions = dimensions.stream().distinct().toList();
         durationBounds = List.copyOf(durationBounds);
-        if (interval.isZero() || interval.isNegative()) {
+        if (!interval.isPositive()) {
             throw new IllegalArgumentException("interval must be positive, got " + interval);
         }
         if (temporality == AggregationTemporality.UNSPECIFIED) {
@@ -63,7 +61,7 @@ public record SpanMetricsConnectorConfig(
         if (maxSeries < 1) {
             throw new IllegalArgumentException("maxSeries must be >= 1, got " + maxSeries);
         }
-        if (seriesExpiration.isZero() || seriesExpiration.isNegative()) {
+        if (!seriesExpiration.isPositive()) {
             throw new IllegalArgumentException("seriesExpiration must be positive, got " + seriesExpiration);
         }
     }
@@ -93,9 +91,6 @@ public record SpanMetricsConnectorConfig(
         private Builder() {}
 
         /// Sets how often the metrics are emitted.
-        ///
-        /// @param interval the emission interval
-        /// @return this builder
         public Builder interval(Duration interval) {
             this.interval = interval;
             return this;
@@ -103,9 +98,6 @@ public record SpanMetricsConnectorConfig(
 
         /// Selects cumulative or delta points. Prometheus and the systems built on it expect cumulative
         /// ones.
-        ///
-        /// @param temporality the temporality of both metrics
-        /// @return this builder
         public Builder temporality(AggregationTemporality temporality) {
             this.temporality = temporality;
             return this;
@@ -113,36 +105,24 @@ public record SpanMetricsConnectorConfig(
 
         /// Sets the attributes that tell series apart besides the built-in ones, such as `http.route` or
         /// `deployment.environment.name`. Every distinct combination of values is a series.
-        ///
-        /// @param dimensions the span or resource attribute keys
-        /// @return this builder
         public Builder dimensions(String... dimensions) {
             this.dimensions = List.of(dimensions);
             return this;
         }
 
         /// Sets the upper bounds of the duration histogram's buckets.
-        ///
-        /// @param bounds the bounds, positive and increasing
-        /// @return this builder
         public Builder durationBounds(Duration... bounds) {
             this.durationBounds = List.of(bounds);
             return this;
         }
 
         /// Sets the most series kept apart.
-        ///
-        /// @param maxSeries the series limit
-        /// @return this builder
         public Builder maxSeries(int maxSeries) {
             this.maxSeries = maxSeries;
             return this;
         }
 
         /// Sets how long a cumulative series is still emitted after its last span.
-        ///
-        /// @param expiration the time without spans after which a series ends
-        /// @return this builder
         public Builder seriesExpiration(Duration expiration) {
             this.seriesExpiration = expiration;
             return this;

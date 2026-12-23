@@ -30,8 +30,7 @@ public final class SpanMetricsConnectorFactory implements ConnectorFactory<SpanM
     private static final Set<SignalPair<?, ?>> PAIRS = Set.of(new SignalPair<>(TRACES, METRICS));
 
     /// Creates a span metrics connector factory.
-    public SpanMetricsConnectorFactory() {
-    }
+    public SpanMetricsConnectorFactory() {}
 
     @Override
     public String type() {

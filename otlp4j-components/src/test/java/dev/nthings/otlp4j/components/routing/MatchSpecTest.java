@@ -20,12 +20,12 @@ class MatchSpecTest {
 
     @Test
     void emptySpecMatchesNothing() {
-        assertThat(MatchSpec.none().resourceMatcher(traces(1), CTX).test(CHECKOUT)).isFalse();
+        assertThat(MatchSpec.none().matcher(traces(1), CTX).test(CHECKOUT)).isFalse();
     }
 
     @Test
     void matchAllSpecMatchesEverything() {
-        var matcher = MatchSpec.of(MatchRule.matchAll()).resourceMatcher(traces(1), CTX);
+        var matcher = MatchSpec.of(MatchRule.matchAll()).matcher(traces(1), CTX);
 
         assertThat(matcher.test(CHECKOUT)).isTrue();
         assertThat(matcher.test(Attributes.empty())).isTrue();
@@ -35,19 +35,19 @@ class MatchSpecTest {
     void specMatchesAGroupWhenAnyOneOfSeveralAlternativeRulesMatchesIt() {
         var spec = MatchSpec.of(serviceRule("billing"), serviceRule("checkout"));
 
-        assertThat(spec.resourceMatcher(traces(1), CTX).test(CHECKOUT)).isTrue();
+        assertThat(spec.matcher(traces(1), CTX).test(CHECKOUT)).isTrue();
     }
 
     @Test
     void specMatchesNothingWhenNoAlternativeRuleMatches() {
         var spec = MatchSpec.of(serviceRule("billing"), serviceRule("payments"));
 
-        assertThat(spec.resourceMatcher(traces(1), CTX).test(CHECKOUT)).isFalse();
+        assertThat(spec.matcher(traces(1), CTX).test(CHECKOUT)).isFalse();
     }
 
     @Test
     void oneMatcherDecidesEachResourceGroupOnItsOwnAttributes() {
-        var matcher = MatchSpec.of(serviceRule("billing")).resourceMatcher(traces(1), CTX);
+        var matcher = MatchSpec.of(serviceRule("billing")).matcher(traces(1), CTX);
 
         assertThat(matcher.test(CHECKOUT)).isFalse();
         assertThat(matcher.test(BILLING)).isTrue();
@@ -57,7 +57,7 @@ class MatchSpecTest {
     @Test
     void aNonStringAttributeDoesNotSatisfyAResourceCondition() {
         var numeric = Attributes.builder().put("service.name", AttributeValue.of(7L)).build();
-        var matcher = MatchSpec.of(serviceRule("7")).resourceMatcher(traces(1), CTX);
+        var matcher = MatchSpec.of(serviceRule("7")).matcher(traces(1), CTX);
 
         assertThat(matcher.test(numeric)).isFalse();
     }
@@ -72,7 +72,7 @@ class MatchSpecTest {
                     return ((TracesData) batch).spanCount() == 1;
                 })
                 .build();
-        var matcher = MatchSpec.of(rule).resourceMatcher(traces(1), CTX);
+        var matcher = MatchSpec.of(rule).matcher(traces(1), CTX);
 
         assertThat(matcher.test(CHECKOUT)).isTrue();
         assertThat(matcher.test(BILLING)).isTrue();
