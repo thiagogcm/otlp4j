@@ -1,6 +1,6 @@
 # Built-in components
 
-Add `otlp4j-components` for reusable processors and the span metrics connector. Register a factory with its default configuration or pass an explicit configuration record through a [pipeline](pipelines.md) or [gateway](gateways.md). Batching is part of the [exporter queue](delivery.md#batching), not a component.
+Add `otlp4j-components` for reusable processors and the span metrics connector. Register a factory with its default configuration or pass an explicit configuration record through a [pipeline](pipelines.md) or [gateway](gateways.md). Batching is part of the [exporter queue](queues.md#batching), not a component.
 
 | Component | Factory | Configuration | Signals |
 | --- | --- | --- | --- |
@@ -137,4 +137,4 @@ The connector reads every span. A request that the gateway would otherwise forwa
 
 - **Only the spans that arrive.** Place the connector before any stage that samples or filters spans, unless the metrics should leave those spans out. Spans that an SDK did not sample are missing from the counts.
 - **Repeated requests count again.** A sender that retries a request sends its spans twice, and the connector does not detect that.
-- **All clients together.** The metrics carry no [client headers](transport.md#forward-client-headers), so the destination cannot tell tenants from them. For metrics per tenant, [filter by header](#filtering-and-routing) into one connector for each tenant.
+- **All clients together.** The metrics carry no [client headers](exporting.md#forward-client-headers), so the destination cannot tell tenants from them. For metrics per tenant, [filter by header](#filtering-and-routing) into one connector for each tenant.

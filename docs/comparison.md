@@ -11,7 +11,7 @@ Use the OpenTelemetry Java SDK to produce application telemetry. Use otlp4j when
 | Typical input | Instrumentation APIs | Domain batches, SDK adapter callbacks, or OTLP | OTLP and other protocols available in the chosen distribution |
 | Assembly | Providers, SDK processors, and exporters | Java pipeline or gateway builders | Collector configuration and available components |
 | Resource boundary | Application | Host JVM | Collector process |
-| Durable buffering | SDK queues use process memory | Exporter queues can be [kept on local disk](delivery.md#persistence) | Persistent sending queues can be configured with storage extensions |
+| Durable buffering | SDK queues use process memory | Exporter queues can be [kept on local disk](queues.md#persistence) | Persistent sending queues can be configured with storage extensions |
 
 The external capabilities in this table are described in the official [Java SDK](https://opentelemetry.io/docs/languages/java/sdk/), [Collector](https://opentelemetry.io/docs/collector/), and [Collector resiliency](https://opentelemetry.io/docs/collector/resiliency/) guides. Collector features depend on its distribution and configuration.
 
@@ -19,7 +19,7 @@ The external capabilities in this table are described in the official [Java SDK]
 
 An otlp4j pipeline can call Java code that enriches resource attributes, masks sensitive fields, or selects telemetry using application-specific rules. This is useful when processing should be configured, tested, and deployed with the host application.
 
-Embedding shares the application's heap and lifecycle. An overloaded processor or unavailable destination consumes the same application's processing budget. Configure [queue limits](delivery.md#exporter-queues), a [memory limiter](components.md#memory-limiting), and [transport budgets](transport.md) for that boundary.
+The pipeline shares the heap, the CPU, and the lifecycle of the application, so an overloaded processor or an unavailable destination costs the application too. Set limits for that case: the [queue capacity](queues.md#capacity), a [memory limiter](components.md#memory-limiting), and the [admission limits](receiving.md#admission-and-size-limits) of receivers.
 
 ## Choose a separate Collector when isolation matters
 

@@ -17,7 +17,7 @@ The builder applies processors in registration order and sends the resulting pay
 | `to(factory)` or `to(factory, config)` | Add a terminal exporter; repeat for fan-out |
 | `service(options)` | Set the graph's lifecycle budgets |
 
-At least one terminal exporter is required; `build()` throws `IllegalStateException` until one is added. The input, `filter`, and `map` stages hold no queue, so buffering comes from the stages and exporters you choose. The bundled OTLP exporter queues each signal and acknowledges on enqueue, so `submit` reports admission to that queue; with `noQueue()` on its config, `submit` reports the destination's answer. See [Delivery](delivery.md#exporter-queues).
+At least one terminal exporter is required; `build()` throws `IllegalStateException` until one is added. The input, `filter`, and `map` stages hold no queue, so buffering comes from the stages and exporters you choose. The bundled OTLP exporter queues each signal and acknowledges on enqueue, so `submit` reports admission to that queue; with `noQueue()` on its config, `submit` reports the destination's answer. See [Exporter queues](queues.md).
 
 This example exports an existing trace `batch` to an OTLP/gRPC destination on localhost. The destination must be running and accept traces.
 
@@ -38,7 +38,7 @@ try (var traces = Pipeline.builder(TRACES)
 }
 ```
 
-Use [Transport](transport.md) to configure a different endpoint, TLS, headers, or retry policy. Handle the result according to [Delivery and lifecycle](delivery.md#submission-results).
+See [Exporting OTLP](exporting.md) to configure a different endpoint, TLS, headers, or retry policy. Handle the result according to [Delivery and lifecycle](delivery.md#submission-results).
 
 ## Transform immutable batches
 
@@ -62,7 +62,7 @@ Transforms run synchronously on the invoking processing path. Use a component wi
 
 ## Check buffered delivery
 
-The OTLP exporter merges submissions in its [queue](delivery.md#batching) and exports them after `submit` has returned. Read both outcomes: the submission result reports admission to the queue, and the flush report exposes later losses.
+The OTLP exporter merges submissions in its [queue](queues.md#batching) and exports them after `submit` has returned. Read both outcomes: the submission result reports admission to the queue, and the flush report exposes later losses.
 
 ```java
 import java.time.Duration;
@@ -76,11 +76,11 @@ if (!report.isSuccess()) {
 }
 ```
 
-Set request sizes, waiting time, and capacity on the [exporter config](transport.md#queue-and-redelivery).
+Set request sizes, waiting time, and capacity on the [exporter config](queues.md#configure-a-queue).
 
 ## Own the runtime
 
-`build()` returns an unstarted pipeline. To [report its metrics](metrics.md), pass a `ComponentContext` to `build(context)`. Call `start()` before submission, then use `flush(timeout)` when you need a drain report and `shutdown(timeout)` or `close()` to release owned components.
+`build()` returns an unstarted pipeline. To [observe it](observability.md), pass a `ComponentContext` to `build(context)`. Call `start()` before submission, then use `flush(timeout)` when you need a drain report and `shutdown(timeout)` or `close()` to release owned components.
 
 A builder freezes its definition after the first build. Further `build()` calls create independent runtimes from that definition. Submissions require a running runtime; a closed pipeline cannot restart.
 

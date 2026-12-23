@@ -6,8 +6,8 @@ The samples demonstrate application code using the public model, service, transp
 | --- | --- | --- |
 | [EmbeddedPipelineDemo](src/main/java/dev/nthings/otlp4j/samples/EmbeddedPipelineDemo.java) | A typed trace pipeline with empty-batch filtering, identifier redaction, and OTLP/gRPC export | Required when running its `main` method |
 | [OtlpE2eDemo](src/main/java/dev/nthings/otlp4j/samples/OtlpE2eDemo.java) | A gateway, resource filtering, fan-out, and a traces-to-metrics connector across two OTLP/gRPC hops | None; the sample starts its own backend |
-| [CollectorDemo](src/main/java/dev/nthings/otlp4j/samples/CollectorDemo.java) | A gateway with continuous traffic of every signal and its own metrics, in front of an OpenTelemetry Collector and ClickHouse | [Docker Compose project](compose/README.md) |
-| [LoggingGatewayMetrics](src/main/java/dev/nthings/otlp4j/samples/LoggingGatewayMetrics.java) | A logging adapter for [gateway metrics](../docs/metrics.md) | None |
+| [CollectorDemo](src/main/java/dev/nthings/otlp4j/samples/CollectorDemo.java) | A gateway with continuous traffic of every signal, and with its own metrics and spans, in front of an OpenTelemetry Collector and ClickHouse | [Docker Compose project](compose/README.md) |
+| [LoggingGatewayMetrics](src/main/java/dev/nthings/otlp4j/samples/LoggingGatewayMetrics.java) | A [metrics adapter](../docs/extending.md#report-to-another-monitoring-system) that logs | None |
 
 For a complete introductory program, use [Getting started](../docs/getting-started.md). For pipeline assembly, use [Typed pipelines](../docs/pipelines.md).
 
@@ -47,7 +47,7 @@ sequenceDiagram
     Gateway-->>Runner: Drained
 ```
 
-The exporter's [batch timeout](../docs/delivery.md#batching) can also start delivery before shutdown. The sequence emphasizes that queued acceptance precedes confirmed downstream delivery; see [Delivery and lifecycle](../docs/delivery.md).
+The exporter's [batch timeout](../docs/queues.md#batching) can also start delivery before shutdown. The sequence emphasizes that queued acceptance precedes confirmed downstream delivery; see [Delivery and lifecycle](../docs/delivery.md).
 
 Both gateway and backend receivers use ephemeral localhost ports. The test checks:
 

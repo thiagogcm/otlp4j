@@ -13,7 +13,7 @@ Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where th
 | `otlp4j-service` | Pipeline and gateway builders, validation, and lifecycle | Assemble and own processing runtimes |
 | `otlp4j-transport` | OTLP receivers and exporters | Exchange telemetry over gRPC or HTTP |
 | `otlp4j-components` | Built-in processors and the span metrics connector | Add configured processing stages |
-| `otlp4j-opentelemetry` | Adapters for the official Java SDK's exporters and for gateway metrics | Feed local inputs from instrumentation; monitor a gateway |
+| `otlp4j-opentelemetry` | Adapters for the official Java SDK's exporters, and for the metrics and spans of a gateway | Feed local inputs from instrumentation; [observe a gateway](observability.md) |
 | `otlp4j-codec` | Domain/protobuf conversion, OTLP/JSON decoding, and wire-payload reuse | Internal implementation dependency |
 | `otlp4j-proto` | Generated protobuf messages and gRPC services | Internal implementation dependency |
 | `otlp4j-samples` | Runnable examples and their tests | Learn and exercise complete flows |
@@ -47,8 +47,6 @@ flowchart TD
 
 The model and core have no protobuf, network, service, or official SDK dependency. The service depends only on core. Every module that runs components logs through SLF4J, the one third-party library that core and service need at run time.
 
-Transport uses grpc-java for OTLP/gRPC and Netty for OTLP/HTTP. Both protocols share the code around the wire: the exporter's request preparation, retries, and time budgets, and the receiver's admission, decoding, and dispatch. Virtual threads run received requests, lifecycle waits, and delivery workers, so a consumer may block without stalling a connection. These implementation dependencies are outside the public configuration and consumer contracts.
-
 ## Composition and execution
 
 `Pipeline<T>` creates a typed application input and an ordered processor chain terminating in one or more exporters. It is a one-pipeline gateway and owns that gateway's runtime.
@@ -60,6 +58,48 @@ Every pipeline is a chain from its sources, through its processors, to its sinks
 Factory registrations create signal-specific consumers. A processor receives its downstream consumer at creation; a receiver is attached to its downstream route. Shared transports can expose several signal facets backed by one wire owner.
 
 For wiring examples, use [Pipelines](pipelines.md) and [Gateways](gateways.md). For ordering, rollback, and ownership, use [Delivery and lifecycle](delivery.md).
+
+## The path of a request
+
+This diagram follows a request through a gateway that receives and exports OTLP. The names are those of the classes that do each step:
+
+```mermaid
+sequenceDiagram
+    participant Sender
+    participant Server as GrpcServer or HttpServer
+    participant Endpoint as ExportEndpoint
+    participant Chain as Processors
+    participant Queue as QueuedExporter
+    participant Client as OtlpClient
+    participant Destination
+    Sender->>Server: Encoded request
+    Server->>Endpoint: Headers and body
+    Endpoint->>Endpoint: Admit and decode
+    Endpoint->>Chain: consume(context, payload)
+    Chain->>Queue: consume(context, payload)
+    Queue-->>Sender: Accepted, once queued
+    Queue->>Client: Merged request, from a worker
+    loop Until settled or out of time
+        Client->>Destination: Attempt
+        Destination-->>Client: Answer
+    end
+    Client-->>Queue: DeliveryResult
+```
+
+Each step belongs to one package, which knows nothing of the steps around it but their contracts:
+
+| Step | Package | Starting point |
+| --- | --- | --- |
+| Speak the protocol to senders | `transport.internal.server` | `WireServer`, with one implementation per protocol |
+| Admit, decode, and answer | `transport.internal.server` | `ExportEndpoint`, which both protocols share |
+| Convert between protobuf or JSON and the model | `codec` | `ExportRequests` |
+| Validate the graph, create its components, and run them | `service` | `GraphValidator`, `GraphAssembler`, `GatewayRuntime` |
+| Queue, batch, and redeliver | `core.delivery` | `DeliveryQueue`, which coordinates the other classes of the package |
+| Keep queued payloads in memory or on disk | `core.delivery.storage` | `QueueStorage` |
+| Encode a payload before it is queued | `transport.internal.queue` | `EncodingExporter` |
+| Send, and retry on the wire | `transport.internal.client` | `OtlpClient`, over a `Wire` per protocol |
+
+Transport uses grpc-java for OTLP/gRPC and Netty for OTLP/HTTP. Neither appears in the public configuration or the consumer contracts. Virtual threads run received requests, lifecycle calls, and delivery workers, so a consumer may block without stalling a connection.
 
 ## Payloads and wire fidelity
 
@@ -90,8 +130,8 @@ Some implementation dependencies are automatic modules, including dependencies o
 
 ## Extension and visibility boundaries
 
-New receiver, processor, exporter, and connector factories implement the core contracts. The gateway builder assembles them without requiring a transport-specific implementation. Configuration belongs to the component and uses `ComponentConfig`; delivery outcomes use core result types.
+New receiver, processor, exporter, and connector factories implement the core contracts. The gateway builder assembles them without requiring a transport-specific implementation. Configuration belongs to the component and uses `ComponentConfig`; delivery outcomes use core result types. To write one, see [Extending otlp4j](extending.md).
 
-An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Delivery](delivery.md#exporter-queues). The owner supplies a sizer that weighs payloads and a codec that encodes them for the disk, which keeps core free of protobuf.
+An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Exporter queues](queues.md). The owner supplies a sizer that weighs payloads and a codec that encodes them for the disk, which keeps core free of protobuf.
 
-`GatewayMetrics` and `GatewayTracing` let components report on themselves without choosing a monitoring backend, and do nothing by default. The `otlp4j-opentelemetry` module implements both with the OpenTelemetry API, so core and transport do not depend on it. A `TraceContext` travels in the `ConsumeContext` and through the queue, which is how the span of an export finds the requests it carries. See [Gateway metrics](metrics.md) and [Gateway tracing](tracing.md).
+`GatewayMetrics` and `GatewayTracing` let components report on themselves without choosing a monitoring backend, and do nothing by default. The `otlp4j-opentelemetry` module implements both with the OpenTelemetry API, so core and transport do not depend on it. A `TraceContext` travels in the `ConsumeContext` and through the queue, which is how the span of an export finds the requests it carries.

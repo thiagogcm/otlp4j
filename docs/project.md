@@ -18,7 +18,7 @@ Use otlp4j when telemetry processing benefits from sharing the JVM's code, confi
 - Build test receivers and capturing exporters without deploying a collector.
 - Adapt OpenTelemetry Java SDK exporter callbacks to local processing.
 
-Embedding also shares heap, CPU, and failure boundaries with the host application. If standard SDK export already meets the need, another local processing runtime may add little value. If telemetry infrastructure needs independent scaling or upgrades, evaluate a separate collector. The [comparison guide](comparison.md) explains these choices.
+If the export of the OpenTelemetry SDK already meets the need, another runtime adds little value. If telemetry infrastructure must scale or be upgraded on its own, use a separate Collector. The [comparison guide](comparison.md) explains these choices.
 
 ## Composition choices
 
@@ -42,14 +42,14 @@ The repository includes unit, property, integration, wire-conformance, and lifec
 | Area | Supported scope | Boundary |
 | --- | --- | --- |
 | Signals | Traces, metrics, logs, and profiles | Profiles use the experimental `v1development` schema; see [Domain model](model.md#profiles) |
-| Wire delivery | OTLP/gRPC and OTLP/HTTP, with [OTLP/JSON](transport.md#otlpjson) on receivers | Exporters send binary protobuf only. Other ingestion protocols are not implemented |
-| Processing | Java transforms, built-in processors, [metrics derived from spans](components.md#span-metrics), and connector contracts | A single item, such as a whole profile, is not divided to fit a request limit; see [Batching](delivery.md#batching) |
+| Wire delivery | OTLP/gRPC and OTLP/HTTP, with [OTLP/JSON](receiving.md#otlpjson) on receivers | Exporters send binary protobuf only. Other ingestion protocols are not implemented |
+| Processing | Java transforms, built-in processors, [metrics derived from spans](components.md#span-metrics), and connector contracts | A single item, such as a whole profile, is not divided to fit a request limit; see [Batching](queues.md#batching) |
 | Configuration | Java builders and immutable configuration records | No bundled YAML loader or configuration-reload service |
-| Buffering | Exporter queues bounded in bytes, with batching and redelivery, in memory or on [local disk](delivery.md#persistence) | No replicated or remote queue storage |
+| Buffering | Exporter queues bounded in bytes, with batching and redelivery, in memory or on [local disk](queues.md#persistence) | No replicated or remote queue storage |
 | Security | TLS, client certificates, and outgoing headers | No bundled application authentication or authorization subsystem; see [Transport](transport.md#tls-and-client-authentication) |
-| Operational visibility | Optional [metrics](metrics.md) and [spans](tracing.md) of the gateway, with an OpenTelemetry adapter, and [logs](logs.md) through SLF4J | No built-in storage, query engine, or telemetry UI |
-| Extensibility | Receiver, processor, exporter, and connector factories | No extension host or plugin-discovery service |
+| Operational visibility | Metrics, spans, and logs of the [gateway itself](observability.md) | No built-in storage, query engine, or telemetry UI |
+| Extensibility | [Factories](extending.md) of receivers, processors, exporters, and connectors | No extension host or plugin-discovery service |
 
 Wire receivers require an explicit downstream route for each signal the application intends to accept. An unwired signal is refused retryably.
 
-For configuration defaults and their practical meaning, use the [queue limits](delivery.md#exporter-queues) and [transport limits](transport.md#receiver-admission-and-size-limits). For delivery guarantees, use [Delivery and lifecycle](delivery.md).
+For delivery guarantees, see [Delivery and lifecycle](delivery.md). For the limits that protect the process, see [Exporter queues](queues.md#configure-a-queue) and [Receiving OTLP](receiving.md#configure-a-receiver).
