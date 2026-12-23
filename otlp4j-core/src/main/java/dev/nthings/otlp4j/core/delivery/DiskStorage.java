@@ -116,10 +116,6 @@ final class DiskStorage<T> implements QueueStorage<T> {
     }
 
     private void createDirectory() throws IOException {
-        var missing = new ArrayList<Path>();
-        for (var path = directory.toAbsolutePath(); path != null && !Files.exists(path); path = path.getParent()) {
-            missing.add(path);
-        }
         if (directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
             // Telemetry and the client headers stored with it are nobody else's to read.
             Files.createDirectories(directory,
@@ -127,10 +123,21 @@ final class DiskStorage<T> implements QueueStorage<T> {
         } else {
             Files.createDirectories(directory);
         }
-        if (fsync) {
-            for (var created : missing) {
-                forceEntries(created.getParent());
-            }
+        if (fsync && directory.getFileSystem().supportedFileAttributeViews().contains("unix")) {
+            forceAncestors();
+        }
+    }
+
+    /// Puts the way to the queue's directory on the device: the entries of every directory above it, up to
+    /// the mount point. Those that existed count too, because an earlier start may have created them and
+    /// ended before this.
+    private void forceAncestors() throws IOException {
+        var path = directory.toRealPath();
+        var device = Files.getAttribute(path, "unix:dev");
+        for (var parent = path.getParent();
+                parent != null && Files.getAttribute(parent, "unix:dev").equals(device);
+                parent = parent.getParent()) {
+            forceEntries(parent);
         }
     }
 
@@ -208,12 +215,19 @@ final class DiskStorage<T> implements QueueStorage<T> {
             retire(active);
         }
         if (active == null) {
-            active = Segment.create(directory.resolve(SEGMENT.formatted(nextSegment)));
+            var created = Segment.create(directory.resolve(SEGMENT.formatted(nextSegment)));
             nextSegment++;
-            segments.add(active);
             if (fsync) {
-                forceEntries(directory);
+                try {
+                    forceEntries(directory);
+                } catch (IOException failure) {
+                    // Nothing in it could be made durable. It is empty, so sealing it deletes it.
+                    closeQuietly(created::seal);
+                    throw failure;
+                }
             }
+            segments.add(created);
+            active = created;
         }
         return active;
     }
