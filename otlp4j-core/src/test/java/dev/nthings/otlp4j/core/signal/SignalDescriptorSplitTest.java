@@ -31,8 +31,8 @@ class SignalDescriptorSplitTest {
         var batch = traces(5);
         assertThat(SignalDescriptor.TRACES.split(batch, 5)).containsExactly(batch);
         assertThat(SignalDescriptor.TRACES.split(batch, 8)).containsExactly(batch);
-        assertThat(SignalDescriptor.TRACES.split(SignalDescriptor.TRACES.empty(), 4))
-                .containsExactly(SignalDescriptor.TRACES.empty());
+        assertThat(SignalDescriptor.TRACES.split(new TracesData(List.of()), 4))
+                .containsExactly(new TracesData(List.of()));
     }
 
     @Test

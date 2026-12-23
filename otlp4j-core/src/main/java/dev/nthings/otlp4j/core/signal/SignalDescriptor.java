@@ -1,84 +1,87 @@
 package dev.nthings.otlp4j.core.signal;
 
-import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.LogsData;
-import dev.nthings.otlp4j.model.Metric;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.TracesData;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
 
-/// The core-side key for one of the four OTLP signals, parameterised by its domain batch type `T`.
-/// The value set is closed: four `public static final` constants and a private constructor, so a
-/// descriptor behaves like a generic enum.
-///
-/// A descriptor owns the signal name, the domain batch type, and the batch-level operations `merge`,
-/// `split`, `itemCount`, `empty`, `routingMetadata`, and `filterResources`. Merge, split, and item counting are implemented
-/// here directly over the immutable model records, so the batch policy is core behaviour rather than
-/// model behaviour.
+/// One of the four OTLP signals, typed by its domain batch, with the operations that work on any batch.
+/// The four constants are the only instances, so descriptors compare by identity.
 ///
 /// @param <T> the domain batch type this signal identifies
 public final class SignalDescriptor<T> {
 
     /// Traces, carrying `TracesData`.
-    public static final SignalDescriptor<TracesData> TRACES = new SignalDescriptor<>(
-            "traces", TracesData.class, SignalDescriptor::mergeTraces, SignalDescriptor::splitTraces,
-            TracesData::spanCount,
-            resourceAttributes(TracesData::resourceSpans, TracesData.ResourceSpans::resource),
-            TracesData::filterResources, () -> new TracesData(List.of()));
+    public static final SignalDescriptor<TracesData> TRACES = of(
+            "traces", TracesData.class, TracesData::resourceSpans, TracesData::new,
+            TracesData.ResourceSpans::resource, TracesData::spanCount, TracesData::filterResources,
+            BatchSplitter::traces);
 
     /// Metrics, carrying `MetricsData`.
-    public static final SignalDescriptor<MetricsData> METRICS = new SignalDescriptor<>(
-            "metrics", MetricsData.class, SignalDescriptor::mergeMetrics, SignalDescriptor::splitMetrics,
-            MetricsData::dataPointCount,
-            resourceAttributes(MetricsData::resourceMetrics, MetricsData.ResourceMetrics::resource),
-            MetricsData::filterResources, () -> new MetricsData(List.of()));
+    public static final SignalDescriptor<MetricsData> METRICS = of(
+            "metrics", MetricsData.class, MetricsData::resourceMetrics, MetricsData::new,
+            MetricsData.ResourceMetrics::resource, MetricsData::dataPointCount, MetricsData::filterResources,
+            BatchSplitter::metrics);
 
     /// Logs, carrying `LogsData`.
-    public static final SignalDescriptor<LogsData> LOGS = new SignalDescriptor<>(
-            "logs", LogsData.class, SignalDescriptor::mergeLogs, SignalDescriptor::splitLogs,
-            LogsData::logRecordCount,
-            resourceAttributes(LogsData::resourceLogs, LogsData.ResourceLogs::resource),
-            LogsData::filterResources, () -> new LogsData(List.of()));
+    public static final SignalDescriptor<LogsData> LOGS = of(
+            "logs", LogsData.class, LogsData::resourceLogs, LogsData::new,
+            LogsData.ResourceLogs::resource, LogsData::logRecordCount, LogsData::filterResources,
+            BatchSplitter::logs);
 
     /// Profiles, carrying `ProfilesData`.
-    public static final SignalDescriptor<ProfilesData> PROFILES = new SignalDescriptor<>(
-            "profiles", ProfilesData.class, SignalDescriptor::mergeProfiles, SignalDescriptor::splitProfiles,
-            ProfilesData::profileCount,
-            resourceAttributes(ProfilesData::resourceProfiles, ProfilesData.ResourceProfiles::resource),
-            ProfilesData::filterResources, () -> new ProfilesData(List.of()));
+    public static final SignalDescriptor<ProfilesData> PROFILES = of(
+            "profiles", ProfilesData.class, ProfilesData::resourceProfiles, ProfilesData::new,
+            ProfilesData.ResourceProfiles::resource, ProfilesData::profileCount, ProfilesData::filterResources,
+            BatchSplitter::profiles);
 
     private static final List<SignalDescriptor<?>> VALUES = List.of(TRACES, METRICS, LOGS, PROFILES);
 
+    /// Cuts a batch that holds more than `maxItems` items.
+    @FunctionalInterface
+    private interface Splitter<T> {
+        List<T> split(T batch, long maxItems);
+    }
+
     private final String signalName;
     private final Class<T> batchType;
-    private final Merger<T> merger;
-    private final Splitter<T> splitter;
+    private final Function<List<T>, T> merger;
+    private final Function<T, RoutingMetadata> routing;
     private final ToLongFunction<T> itemCounter;
-    private final Function<T, List<Attributes>> resourceAttributes;
     private final BiFunction<T, Predicate<? super Resource>, T> resourceFilter;
-    private final Supplier<T> empty;
+    private final Splitter<T> splitter;
 
-    private SignalDescriptor(String signalName, Class<T> batchType, Merger<T> merger,
-                             Splitter<T> splitter, ToLongFunction<T> itemCounter,
-                             Function<T, List<Attributes>> resourceAttributes,
-                             BiFunction<T, Predicate<? super Resource>, T> resourceFilter,
-                             Supplier<T> empty) {
+    private SignalDescriptor(
+            String signalName, Class<T> batchType, Function<List<T>, T> merger,
+            Function<T, RoutingMetadata> routing, ToLongFunction<T> itemCounter,
+            BiFunction<T, Predicate<? super Resource>, T> resourceFilter, Splitter<T> splitter) {
         this.signalName = signalName;
         this.batchType = batchType;
         this.merger = merger;
-        this.splitter = splitter;
+        this.routing = routing;
         this.itemCounter = itemCounter;
-        this.resourceAttributes = resourceAttributes;
         this.resourceFilter = resourceFilter;
-        this.empty = empty;
+        this.splitter = splitter;
+    }
+
+    /// @param <G> the type of the batch's resource groups
+    private static <T, G> SignalDescriptor<T> of(
+            String signalName, Class<T> batchType, Function<T, List<G>> groups, Function<List<G>, T> batch,
+            Function<G, Resource> resource, ToLongFunction<T> itemCounter,
+            BiFunction<T, Predicate<? super Resource>, T> resourceFilter, Splitter<T> splitter) {
+        return new SignalDescriptor<>(
+                signalName, batchType,
+                batches -> batch.apply(batches.stream().flatMap(each -> groups.apply(each).stream()).toList()),
+                each -> RoutingMetadata.of(
+                        groups.apply(each).stream().map(group -> resource.apply(group).attributes()).toList()),
+                itemCounter, resourceFilter, splitter);
     }
 
     /// The lowercase signal name (`traces`/`metrics`/`logs`/`profiles`), for logs and diagnostics.
@@ -95,40 +98,29 @@ public final class SignalDescriptor<T> {
         return batchType;
     }
 
-    /// Merges a snapshot of batches into one downstream batch, keeping each batch's resource groups in
-    /// order.
+    /// Concatenates the resource groups of `batches`, in order.
     ///
     /// @param batches the batches to merge
     /// @return the merged batch
     public T merge(List<T> batches) {
-        return merger.merge(batches);
+        return merger.apply(batches);
     }
 
-    /// Partitions one batch into sub-batches, each holding no more than `maxItems` OTLP items (spans,
-    /// data points, log records, or profiles), the inverse of [#merge(List)]. The partition is
-    /// item-count based and preserves each item's resource and scope grouping, so resource-level
-    /// attributes survive on every sub-batch. Items are emitted in wire order, and the item totals
-    /// across the returned sub-batches equal the input's item count.
+    /// Cuts a batch into batches of at most `maxItems` items (spans, data points, log records, or
+    /// profiles), in wire order. Every part keeps the resource and scope of its items. A batch within the
+    /// cap is returned as it is.
     ///
-    /// A batch already at or under the cap is returned as a singleton list of that same batch, with no
-    /// copy. This is the generic mechanism a delivery queue uses to cut a payload down to its request
-    /// size without a per-signal switch.
-    ///
-    /// @param batch    the batch to partition
-    /// @param maxItems the maximum item count per sub-batch, which must be positive
-    /// @return the sub-batches, in wire order, each with at most `maxItems` items
+    /// @param batch    the batch to cut
+    /// @param maxItems the most items per part, at least one
+    /// @return the parts, which together hold every item of `batch`
     public List<T> split(T batch, long maxItems) {
         if (maxItems <= 0) {
             throw new IllegalArgumentException("maxItems must be positive, was " + maxItems);
         }
-        if (itemCount(batch) <= maxItems) {
-            return List.of(batch);
-        }
-        return splitter.split(batch, maxItems);
+        return itemCount(batch) <= maxItems ? List.of(batch) : splitter.split(batch, maxItems);
     }
 
-    /// The number of OTLP items (spans / data points / log records / profiles) in one batch, used for
-    /// partial-success accounting.
+    /// The number of items (spans, data points, log records, or profiles) in a batch.
     ///
     /// @param batch the batch to count
     /// @return the item count
@@ -136,34 +128,22 @@ public final class SignalDescriptor<T> {
         return itemCounter.applyAsLong(batch);
     }
 
-    /// The resource-level routing metadata of `batch`, as exposed by a [Payload] carrying it. This
-    /// operation only walks resource wrappers and never walks signal items.
+    /// The routing metadata of a batch, with one entry per resource group. It reads no items.
     ///
     /// @param batch the domain batch
-    /// @return the batch's routing metadata, one resource entry per resource group in wire order
+    /// @return the routing metadata, in wire order
     public RoutingMetadata routingMetadata(T batch) {
-        if (batch == null) {
-            throw new IllegalArgumentException("batch must be non-null");
-        }
-        return RoutingMetadata.of(resourceAttributes.apply(batch));
+        return routing.apply(Objects.requireNonNull(batch, "batch"));
     }
 
-    /// Returns `batch` with only the resource groups whose resource `keep` accepts, each with all its
-    /// items. This is the signal-generic form of the batch types' own `filterResources`, so it returns
-    /// the same instance when `keep` accepts every resource.
+    /// Returns `batch` with only the resource groups whose resource `keep` accepts, or the same instance
+    /// when it accepts them all.
     ///
     /// @param batch the batch to select from
     /// @param keep  the test a resource must pass for its group to stay
     /// @return the batch holding the accepted resource groups
     public T filterResources(T batch, Predicate<? super Resource> keep) {
         return resourceFilter.apply(batch, keep);
-    }
-
-    /// An empty batch of this signal.
-    ///
-    /// @return an empty batch
-    public T empty() {
-        return empty.get();
     }
 
     /// The four signal descriptors, in wire order (traces, metrics, logs, profiles).
@@ -176,188 +156,5 @@ public final class SignalDescriptor<T> {
     @Override
     public String toString() {
         return signalName;
-    }
-
-    /// Merge strategy over one signal's batches; an implementation detail of [SignalDescriptor].
-    @FunctionalInterface
-    private interface Merger<T> {
-        T merge(List<T> batches);
-    }
-
-    /// Split strategy over one signal's batch; an implementation detail of [SignalDescriptor]. Only
-    /// invoked for a batch strictly larger than the cap, so the singleton short-circuit is handled by
-    /// [#split(Object, long)] before this is reached.
-    @FunctionalInterface
-    private interface Splitter<T> {
-        List<T> split(T batch, long maxItems);
-    }
-
-    // --- resource attributes behind routing metadata ---
-
-    /// Reads one [Attributes] per resource group of a batch, in wire order.
-    private static <T, G> Function<T, List<Attributes>> resourceAttributes(
-            Function<T, List<G>> groups, Function<G, Resource> resource) {
-        return batch -> groups.apply(batch).stream().map(group -> resource.apply(group).attributes()).toList();
-    }
-
-    // --- per-signal merge bodies, batch policy owned by core ---
-
-    private static TracesData mergeTraces(List<TracesData> snapshot) {
-        var combined = new ArrayList<TracesData.ResourceSpans>();
-        snapshot.forEach(t -> combined.addAll(t.resourceSpans()));
-        return new TracesData(combined);
-    }
-
-    private static MetricsData mergeMetrics(List<MetricsData> snapshot) {
-        var combined = new ArrayList<MetricsData.ResourceMetrics>();
-        snapshot.forEach(m -> combined.addAll(m.resourceMetrics()));
-        return new MetricsData(combined);
-    }
-
-    private static LogsData mergeLogs(List<LogsData> snapshot) {
-        var combined = new ArrayList<LogsData.ResourceLogs>();
-        snapshot.forEach(l -> combined.addAll(l.resourceLogs()));
-        return new LogsData(combined);
-    }
-
-    private static ProfilesData mergeProfiles(List<ProfilesData> snapshot) {
-        var combined = new ArrayList<ProfilesData.ResourceProfiles>();
-        snapshot.forEach(p -> combined.addAll(p.resourceProfiles()));
-        return new ProfilesData(combined);
-    }
-
-    // --- per-signal split bodies, item-count based, resource and scope grouping preserved ---
-
-    /// A run of `size` items sharing one resource and scope. `slice` re-wraps any range of the run as
-    /// a resource group holding only that range.
-    private record Run<G>(int size, Slice<G> slice) {}
-
-    @FunctionalInterface
-    private interface Slice<G> {
-        G of(int from, int to);
-    }
-
-    /// Rebuilds a resource group around one scope's replacement items.
-    @FunctionalInterface
-    private interface Regroup<R, S, I> {
-        R of(R resource, S scope, List<I> items);
-    }
-
-    /// Cuts `runs` into batches of at most `maxItems` items, in wire order. A run without items is
-    /// emitted once and counts nothing, which keeps a metric that has no data points.
-    private static <T, G> List<T> chunk(List<Run<G>> runs, long maxItems, Function<List<G>, T> batch) {
-        var result = new ArrayList<T>();
-        var current = new ArrayList<G>();
-        long count = 0;
-        for (var run : runs) {
-            if (run.size() == 0) {
-                current.add(run.slice().of(0, 0));
-                continue;
-            }
-            var i = 0;
-            while (i < run.size()) {
-                var take = (int) Math.min(maxItems - count, run.size() - i);
-                current.add(run.slice().of(i, i + take));
-                count += take;
-                i += take;
-                if (count == maxItems) {
-                    result.add(batch.apply(current));
-                    current = new ArrayList<>();
-                    count = 0;
-                }
-            }
-        }
-        if (!current.isEmpty()) {
-            result.add(batch.apply(current));
-        }
-        return List.copyOf(result);
-    }
-
-    /// The runs of a batch whose items sit directly in its scope groups: one run per scope that has
-    /// items.
-    private static <R, S, I> List<Run<R>> scopeRuns(
-            List<R> resources, Function<R, List<S>> scopes, Function<S, List<I>> items,
-            Regroup<R, S, I> regroup) {
-        var runs = new ArrayList<Run<R>>();
-        for (var resource : resources) {
-            for (var scope : scopes.apply(resource)) {
-                var scopeItems = items.apply(scope);
-                if (!scopeItems.isEmpty()) {
-                    runs.add(new Run<>(scopeItems.size(),
-                            (from, to) -> regroup.of(resource, scope, scopeItems.subList(from, to))));
-                }
-            }
-        }
-        return runs;
-    }
-
-    private static List<TracesData> splitTraces(TracesData batch, long maxItems) {
-        var runs = scopeRuns(
-                batch.resourceSpans(), TracesData.ResourceSpans::scopeSpans, TracesData.ScopeSpans::spans,
-                (rs, ss, spans) -> new TracesData.ResourceSpans(rs.resource(), rs.schemaUrl(),
-                        List.of(new TracesData.ScopeSpans(ss.scope(), ss.schemaUrl(), spans))));
-        return chunk(runs, maxItems, TracesData::new);
-    }
-
-    private static List<LogsData> splitLogs(LogsData batch, long maxItems) {
-        var runs = scopeRuns(
-                batch.resourceLogs(), LogsData.ResourceLogs::scopeLogs, LogsData.ScopeLogs::logRecords,
-                (rl, sl, records) -> new LogsData.ResourceLogs(rl.resource(), rl.schemaUrl(),
-                        List.of(new LogsData.ScopeLogs(sl.scope(), sl.schemaUrl(), records))));
-        return chunk(runs, maxItems, LogsData::new);
-    }
-
-    private static List<ProfilesData> splitProfiles(ProfilesData batch, long maxItems) {
-        var runs = scopeRuns(
-                batch.resourceProfiles(), ProfilesData.ResourceProfiles::scopeProfiles,
-                ProfilesData.ScopeProfiles::profiles,
-                (rp, sp, profiles) -> new ProfilesData.ResourceProfiles(rp.resource(), rp.schemaUrl(),
-                        List.of(new ProfilesData.ScopeProfiles(sp.scope(), sp.schemaUrl(), profiles))));
-        return chunk(runs, maxItems, ProfilesData::new);
-    }
-
-    /// Metrics count data points, so each metric is its own run and a slice keeps a range of its
-    /// points.
-    private static List<MetricsData> splitMetrics(MetricsData batch, long maxItems) {
-        var runs = new ArrayList<Run<MetricsData.ResourceMetrics>>();
-        for (var rm : batch.resourceMetrics()) {
-            for (var sm : rm.scopeMetrics()) {
-                for (var metric : sm.metrics()) {
-                    runs.add(new Run<>(metricPointCount(metric),
-                            (from, to) -> wrapMetric(rm, sm, sliceMetric(metric, from, to))));
-                }
-            }
-        }
-        return chunk(runs, maxItems, MetricsData::new);
-    }
-
-    private static MetricsData.ResourceMetrics wrapMetric(
-            MetricsData.ResourceMetrics rm, MetricsData.ScopeMetrics sm, Metric metric) {
-        return new MetricsData.ResourceMetrics(rm.resource(), rm.schemaUrl(),
-                List.of(new MetricsData.ScopeMetrics(sm.scope(), sm.schemaUrl(), List.of(metric))));
-    }
-
-    private static int metricPointCount(Metric metric) {
-        return switch (metric.data()) {
-            case Metric.NoData ignored -> 0;
-            case Metric.Gauge g -> g.points().size();
-            case Metric.Sum s -> s.points().size();
-            case Metric.Histogram h -> h.points().size();
-            case Metric.ExponentialHistogram e -> e.points().size();
-            case Metric.Summary s -> s.points().size();
-        };
-    }
-
-    private static Metric sliceMetric(Metric metric, int from, int to) {
-        Metric.Data data = switch (metric.data()) {
-            case Metric.NoData n -> n;
-            case Metric.Gauge g -> new Metric.Gauge(g.points().subList(from, to));
-            case Metric.Sum s -> new Metric.Sum(s.points().subList(from, to), s.temporality(), s.monotonic());
-            case Metric.Histogram h -> new Metric.Histogram(h.points().subList(from, to), h.temporality());
-            case Metric.ExponentialHistogram e ->
-                    new Metric.ExponentialHistogram(e.points().subList(from, to), e.temporality());
-            case Metric.Summary s -> new Metric.Summary(s.points().subList(from, to));
-        };
-        return new Metric(metric.name(), metric.description(), metric.unit(), data, metric.metadata());
     }
 }
