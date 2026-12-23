@@ -27,6 +27,10 @@ module dev.nthings.otlp4j.transport {
     requires io.netty.common;
     requires io.netty.handler;
     requires io.netty.transport;
+    // grpc-netty needs these two but has no module descriptor to say so. Without them OTLP/gRPC does not
+    // start in an application that runs on the module path.
+    requires io.netty.codec.http2;
+    requires io.netty.handler.proxy;
     requires org.slf4j;
 
     exports dev.nthings.otlp4j.transport;
