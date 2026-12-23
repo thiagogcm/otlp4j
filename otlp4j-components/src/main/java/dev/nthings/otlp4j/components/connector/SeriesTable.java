@@ -53,8 +53,8 @@ final class SeriesTable {
         arrived.forEach((key, durations) -> add(key, new Series(durations, windowStart, now)));
     }
 
-    /// Ends the window at `now`. Cumulative series carry on, except those without a span for longer than
-    /// the expiration, whose last values are in this emission. Delta series start over.
+    /// Ends the window at `now`. Cumulative series carry on, and delta series start over. The caller
+    /// reports the outcome of the emission with [#delivered] or, for a retryable refusal, [#restore].
     Emission emit(long now) {
         var end = Math.max(windowStart, now);
         var payload = Payload.of(METRICS, metrics(end));
@@ -62,13 +62,20 @@ final class SeriesTable {
         if (temporality == AggregationTemporality.DELTA) {
             var ended = series;
             series = new HashMap<>();
-            return new Emission(payload, ended);
+            return new Emission(payload, end, ended);
         }
-        series.values().removeIf(current -> end - current.lastArrival >= expirationNanos);
-        return new Emission(payload, Map.of());
+        return new Emission(payload, end, Map.of());
     }
 
-    /// Takes back an emission that was not delivered, so that the next one includes it.
+    /// Removes the cumulative series that had expired when the delivered emission was made. They stay
+    /// until then, because no other emission may have delivered their last values.
+    void delivered(Emission emission) {
+        if (temporality == AggregationTemporality.CUMULATIVE) {
+            series.values().removeIf(current -> emission.end() - current.lastArrival >= expirationNanos);
+        }
+    }
+
+    /// Takes back an emission that was refused, so that the next one includes it.
     void restore(Emission emission) {
         emission.ended().forEach(this::add);
     }
@@ -101,9 +108,10 @@ final class SeriesTable {
     /// The metrics of one window.
     ///
     /// @param payload the metrics to deliver
+    /// @param end     the end of the window, in epoch nanoseconds
     /// @param ended   the series that ended with the window, needed to [#restore] it. Empty for cumulative
     ///                series, whose next emission covers this one anyway
-    record Emission(Payload<MetricsData> payload, Map<SeriesKey, Series> ended) {}
+    record Emission(Payload<MetricsData> payload, long end, Map<SeriesKey, Series> ended) {}
 
     /// One series: the durations of its spans, when it started, and when its last span arrived.
     static final class Series {
