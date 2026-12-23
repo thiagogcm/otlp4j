@@ -1,0 +1,31 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+exporters:
+  # Creates the database and one table per signal, or per metric type, when the Collector starts.
+  clickhouse:
+    endpoint: tcp://clickhouse:9000
+    database: otel
+    username: otel
+    password: otel
+    ttl: 72h
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [clickhouse]
+    metrics:
+      receivers: [otlp]
+      exporters: [clickhouse]
+    logs:
+      receivers: [otlp]
+      exporters: [clickhouse]
+    profiles:
+      receivers: [otlp]
+      exporters: [clickhouse]

@@ -29,7 +29,7 @@ The project is experimental (`0.1.0-SNAPSHOT`). See [project scope and limits](d
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-The sample redacts a user identifier, enriches resource attributes, filters spans, and exports traces and a derived metric. See [sample scenarios](otlp4j-samples/README.md) for the expected output.
+The sample redacts a user identifier, enriches resource attributes, filters spans, and exports traces and a derived metric. See [sample scenarios](otlp4j-samples/README.md) for the expected output. To run a gateway in front of an OpenTelemetry Collector and query the stored signals, use the [Docker Compose project](otlp4j-samples/compose/README.md).
 
 ## Find the guide you need
 

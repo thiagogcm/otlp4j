@@ -13,6 +13,8 @@ module dev.nthings.otlp4j.samples {
     requires dev.nthings.otlp4j.transport;
     // The built-in filter and span-count connector the demo gateway pipeline wires.
     requires dev.nthings.otlp4j.components;
+    // The adapters that report a gateway's own metrics through the OpenTelemetry SDK.
+    requires dev.nthings.otlp4j.opentelemetry;
     // The domain batch records the demo builds and inspects.
     requires dev.nthings.otlp4j.model;
     // The logback backend is an automatic module bound at runtime via ServiceLoader,
