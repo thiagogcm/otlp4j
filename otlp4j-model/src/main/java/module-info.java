@@ -1,6 +1,4 @@
-/// Pure typed OTLP domain records.
-///
-/// This module has no dependency on generated proto code, wire transport, or pipeline APIs.
+/// The telemetry of OTLP as immutable records. It depends on nothing else.
 module dev.nthings.otlp4j.model {
     requires static transitive org.jspecify;
 
