@@ -49,7 +49,6 @@ public final class MemoryLimiterProcessor<T> implements Processor<T> {
 
     /// Builds a memory limiter processor over the shared limiter core.
     ///
-    /// @param id            the component identity
     /// @param signal        the signal this processor forwards, used only to stamp provenance
     /// @param limiter       the shared limiter core reading the used-memory gauge
     /// @param checkInterval how often the gauge is sampled and the collection throttle resets

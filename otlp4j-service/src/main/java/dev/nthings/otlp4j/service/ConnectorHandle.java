@@ -10,8 +10,7 @@ import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.signal.SignalPair;
 import java.util.Set;
 
-/// A registered connector: a pipeline target in the signal it consumes and a pipeline source in the
-/// signal it emits.
+/// A registered connector, which ends pipelines of one signal and feeds pipelines of another.
 public final class ConnectorHandle extends ComponentHandle implements PipelineSource, PipelineTarget {
 
     <C extends ComponentConfig> ConnectorHandle(

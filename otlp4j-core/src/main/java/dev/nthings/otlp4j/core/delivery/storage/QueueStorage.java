@@ -11,7 +11,7 @@ import java.util.List;
 /// that needs no lock, and [Prepared#store] what is left.
 public interface QueueStorage<T> {
 
-    /// A payload an earlier run admitted and did not finish, and the metadata it was stored with.
+    /// A payload an earlier run admitted and did not finish.
     record Recovered<T>(StoredPayload<T> payload, ClientMetadata metadata) {}
 
     /// The parts of one submission, ready to be stored.

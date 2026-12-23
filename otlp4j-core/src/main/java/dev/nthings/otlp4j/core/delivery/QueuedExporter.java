@@ -22,30 +22,19 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 
-/// Puts a queue in front of any exporter, giving it its own batching and, optionally, its own
-/// redelivery. This is the per-destination queue the OTLP specification asks of a client that exports
-/// to several destinations, and the upstream Collector's exporter queue: a payload is acknowledged once
-/// it is in the queue, merged with others waiting there, delivered by a bounded set of workers, and
-/// redelivered on a retryable failure until the [RedeliveryPolicy] runs out. A destination that is down
-/// therefore stalls only its own queue, never another destination's, and the sender that was
-/// acknowledged does not retry and duplicate the payload at the destinations that already took it.
+/// Puts a queue in front of an exporter. The queue acknowledges a payload once it holds it, merges it with others,
+/// delivers it, and delivers it again after a retryable failure until the [RedeliveryPolicy] runs out. A
+/// destination that is down therefore holds up only its own queue, and no sender repeats a payload that other
+/// destinations already have.
 ///
-/// The queue is bounded in bytes, as the [PayloadSizer] weighs each payload. A full queue under `FAIL`
-/// returns a retryable refusal to the caller and records nothing: the sender owns that retry. Data lost
-/// after the acknowledgement is reported to the [QueueObserver] and is part of the flush report and of
-/// the failure [#shutdown] ends with.
+/// A payload the queue refuses is the sender's to repeat. One it loses after the acknowledgement is reported to the
+/// [QueueObserver], in the flush report, and by the failure [#shutdown] ends with.
 ///
-/// With a [dev.nthings.otlp4j.core.policy.PersistencePolicy] the queue keeps its payloads on disk. It
-/// then acknowledges a payload once it is written, starts by delivering what an earlier run left, and on
-/// shutdown leaves what is not delivered to the next start instead of losing it. Flush first to deliver
-/// everything before stopping.
+/// With a [dev.nthings.otlp4j.core.policy.PersistencePolicy] the payloads are on disk, and a shutdown leaves what is
+/// not delivered to the next start. Flush first to deliver everything.
 ///
-/// The wrapped exporter's lifecycle is driven from here: it is started before the queue's workers, and
-/// shut down after the queue has drained, within whatever remains of the shutdown budget even when the
-/// drain failed or ran out of time. The exporter declares no capability the graph reads beyond being an
-/// [Exporter], so there is nothing to pass through.
-///
-/// @param <T> the signal's domain batch type
+/// The queue drives the lifecycle of the exporter: it starts it before delivering anything and shuts it down last,
+/// whatever fails before.
 public final class QueuedExporter<T> implements Exporter<T> {
 
     private final Exporter<T> delegate;
@@ -56,17 +45,11 @@ public final class QueuedExporter<T> implements Exporter<T> {
 
     private volatile GatewayMetrics.@Nullable Registration size;
 
-    /// Wraps `delegate` in a queue of its own.
-    ///
-    /// @param delegate   the exporter that delivers each request the queue makes
-    /// @param policy     the queue capacity, consumer count, overflow behaviour, batching and persistence
-    /// @param redelivery how a retryable failure is redelivered, or null to attempt each request once
-    /// @param sizer      weighs payloads against the capacity and the batch sizes; it runs on the caller
-    ///                   for an arriving payload and on a worker for a merged one
-    /// @param codec      encodes payloads for the disk; required with a persistence policy, unused without
-    /// @param provenance the component identity stamped on results the queue produces, which also names the
-    ///                   queue's directory
-    /// @param observer   told of losses, refusals, restarts and the queue size
+    /// @param delegate   delivers the requests the queue makes
+    /// @param redelivery how a request that failed retryably is repeated, or null to attempt each once
+    /// @param sizer      weighs payloads against the limits of `policy`
+    /// @param codec      encodes payloads for the disk, or null for a queue in memory
+    /// @param provenance the exporter and signal the results name, and the name of the queue on disk
     public QueuedExporter(
             Exporter<T> delegate,
             DeliveryQueuePolicy policy,
@@ -94,8 +77,7 @@ public final class QueuedExporter<T> implements Exporter<T> {
                 Objects.requireNonNull(codec, "a persistent queue needs a codec"));
     }
 
-    /// Offers the payload to the queue and acknowledges it on admission. Ownership transfers at the
-    /// acknowledgement, so the submission's deadline and cancellation end there, while the queued
+    /// Queues the payload. The deadline and the cancellation of `context` end with the acknowledgement; the
     /// delivery goes on.
     @Override
     public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
@@ -122,19 +104,12 @@ public final class QueuedExporter<T> implements Exporter<T> {
         size = observer.size(queue::heldBytes);
     }
 
-    /// Flushes the queue, then the wrapped exporter, and combines their reports. The order matters: the
-    /// wrapped exporter has nothing to flush for a payload until the queue has delivered it.
     @Override
     public FlushReport flush(TimeBudget budget) throws Exception {
         return queue.flush(budget).plus(delegate.flush(budget));
     }
 
-    /// Drains the queue, or leaves what it holds on disk when it is persistent, then shuts the wrapped
-    /// exporter down with what remains of the budget, even when the drain failed or ran out of time, so
-    /// the destination is always released.
-    ///
-    /// @throws Exception when the drain failed, anything acknowledged was lost, or the wrapped exporter
-    ///                   could not shut down
+    /// @throws Exception when anything acknowledged was lost or the exporter could not shut down
     @Override
     public void shutdown(TimeBudget budget) throws Exception {
         if (!stopping.compareAndSet(false, true)) {

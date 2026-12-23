@@ -84,7 +84,8 @@ final class GraphAssembler {
     }
 
     /// One processor per handle and pipeline.
-    private <T> SignalConsumer<T> processor(ProcessorHandle handle, SignalDescriptor<T> signal, SignalConsumer<?> next) {
+    private <T> SignalConsumer<T> processor(
+            ProcessorHandle handle, SignalDescriptor<T> signal, SignalConsumer<?> next) {
         return register(handle, handle.create(context(handle), signal, GraphAssembler.<T>typed(next)), signal);
     }
 

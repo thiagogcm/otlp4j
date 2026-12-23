@@ -48,7 +48,6 @@ public final class MatchSpec {
     ///
     /// @param payload the payload whose resource groups will be tested
     /// @param context the request context supplying client headers
-    /// @return the per-resource test
     Predicate<Attributes> resourceMatcher(Payload<?> payload, ConsumeContext context) {
         Objects.requireNonNull(payload, "payload");
         Objects.requireNonNull(context, "context");

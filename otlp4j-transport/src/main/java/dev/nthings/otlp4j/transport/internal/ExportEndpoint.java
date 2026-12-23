@@ -27,7 +27,6 @@ import org.slf4j.LoggerFactory;
 /// dispatch under a request context. The outcome is a [Reply], which each protocol renders in its own
 /// terms.
 ///
-/// @param <T>    the domain batch type
 /// @param <REQ>  the export request message
 /// @param <RESP> the export response message
 final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite> {

@@ -6,9 +6,6 @@ package dev.nthings.otlp4j.core.signal;
 @FunctionalInterface
 public interface PayloadSizer {
 
-    /// The weight of `payload` in bytes.
-    ///
-    /// @param payload the payload to weigh
-    /// @return the weight, zero only for a payload without content
+    /// @return the weight in bytes, zero only for a payload without content
     long sizeOf(Payload<?> payload);
 }

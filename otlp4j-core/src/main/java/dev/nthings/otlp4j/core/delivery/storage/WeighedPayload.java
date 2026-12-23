@@ -5,7 +5,6 @@ import dev.nthings.otlp4j.core.signal.PayloadSizer;
 
 /// A payload in memory with the weight the queue charges for it, so nothing is weighed twice.
 ///
-/// @param payload the payload
 /// @param bytes   its weight, zero only when it holds no items
 public record WeighedPayload<T>(Payload<T> payload, long bytes) implements StoredPayload<T> {
 

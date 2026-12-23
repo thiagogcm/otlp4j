@@ -49,8 +49,6 @@ public abstract sealed class ProgrammedOtlpServer implements AutoCloseable
     /// Records the arrival of the current attempt and returns the behaviour to answer it with. Beyond
     /// the scripted length this records the arrival and returns a default retryable
     /// [ProgrammedResponse.Unavailable], so a straggler cannot corrupt the count or stall the server.
-    ///
-    /// @return the behaviour to answer this attempt with
     protected final ProgrammedResponse recordAndNext() {
         long now = System.nanoTime();
         int index = cursor.getAndIncrement();
@@ -68,8 +66,6 @@ public abstract sealed class ProgrammedOtlpServer implements AutoCloseable
     }
 
     /// The gaps between consecutive attempt arrivals, one fewer than [#attempts()].
-    ///
-    /// @return the inter-attempt gaps
     public final List<Duration> interAttemptGaps() {
         synchronized (arrivalNanos) {
             var gaps = new ArrayList<Duration>(Math.max(0, arrivalNanos.size() - 1));
@@ -81,8 +77,6 @@ public abstract sealed class ProgrammedOtlpServer implements AutoCloseable
     }
 
     /// The bound ephemeral port.
-    ///
-    /// @return the port
     public abstract int port();
 
     @Override

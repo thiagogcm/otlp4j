@@ -54,7 +54,6 @@ public final class GrpcWireClient implements AutoCloseable {
 
     /// Drives the export service for the signal with a minimal valid request.
     ///
-    /// @param signal the signal to export
     /// @return the captured response
     public WireResponse export(ConformanceSignal signal) {
         return call(signal, false, 0);
@@ -63,7 +62,6 @@ public final class GrpcWireClient implements AutoCloseable {
     /// Drives the export service without blocking the calling thread, so an admission test can hold
     /// the first request open while it sends a second.
     ///
-    /// @param signal the signal to export
     /// @return a future completing with the captured response
     public CompletableFuture<WireResponse> exportAsync(ConformanceSignal signal) {
         return CompletableFuture.supplyAsync(() -> call(signal, false, 0));
@@ -71,7 +69,6 @@ public final class GrpcWireClient implements AutoCloseable {
 
     /// Drives the export service with the request gzip-compressed.
     ///
-    /// @param signal the signal to export
     /// @return the captured response
     public WireResponse exportGzip(ConformanceSignal signal) {
         return call(signal, true, 0);
@@ -79,7 +76,6 @@ public final class GrpcWireClient implements AutoCloseable {
 
     /// Drives the export service with a request padded past `minBytes`, for the oversized case.
     ///
-    /// @param signal the signal to export
     /// @param minBytes the minimum serialized size the request must exceed
     /// @return the captured response
     public WireResponse exportLarge(ConformanceSignal signal, int minBytes) {
@@ -88,8 +84,6 @@ public final class GrpcWireClient implements AutoCloseable {
 
     /// Drives the export service with one `key` metadata entry per entry of `values`.
     ///
-    /// @param signal the signal to export
-    /// @param key the metadata key
     /// @param values the metadata values, sent as separate entries
     /// @return the captured response
     public WireResponse exportWithMetadata(ConformanceSignal signal, String key, String... values) {

@@ -138,15 +138,11 @@ public record OtlpExporterConfig(
     /// The default exporter config: OTLP/gRPC to `localhost:4317`, plaintext, no headers, no
     /// compression, the default retry policy, a per-attempt and total timeout of ten seconds, and the
     /// default queue and redelivery.
-    ///
-    /// @return the default config
     public static OtlpExporterConfig defaults() {
         return builder().build();
     }
 
     /// A builder seeded with the [#defaults()].
-    ///
-    /// @return a fresh builder
     public static Builder builder() {
         return new Builder();
     }
@@ -297,7 +293,6 @@ public record OtlpExporterConfig(
 
         /// Sets the OTLP transport. An endpoint without an explicit port uses its default port.
         ///
-        /// @param protocol the protocol
         /// @return this builder
         public Builder protocol(OtlpProtocol protocol) {
             this.protocol = Objects.requireNonNull(protocol, "protocol");
@@ -321,8 +316,6 @@ public record OtlpExporterConfig(
 
         /// Sets the endpoint host and port.
         ///
-        /// @param host the endpoint host
-        /// @param port the endpoint port
         /// @return this builder
         public Builder endpoint(String host, int port) {
             this.host = host;
@@ -362,7 +355,6 @@ public record OtlpExporterConfig(
         /// also the total budget, reproducing the single-deadline behaviour.
         ///
         /// @param timeout the per-attempt deadline
-        /// @return this builder
         public Builder timeout(Duration timeout) {
             this.perAttempt = timeout;
             return this;
@@ -380,7 +372,6 @@ public record OtlpExporterConfig(
 
         /// Sets both the per-attempt and total timeout from a [TimeoutPolicy].
         ///
-        /// @param timeout the timeout policy
         /// @return this builder
         public Builder timeoutPolicy(TimeoutPolicy timeout) {
             this.perAttempt = timeout.perAttempt();
@@ -400,7 +391,6 @@ public record OtlpExporterConfig(
         /// Adds one request header (e.g. `authorization`), overwriting any existing value for the key.
         ///
         /// @param key   the header name
-        /// @param value the header value
         /// @return this builder
         public Builder addHeader(String key, String value) {
             this.headers.put(lowerCase(key), value);
@@ -479,7 +469,6 @@ public record OtlpExporterConfig(
 
         /// Sets the neutral retry policy.
         ///
-        /// @param retry the retry policy
         /// @return this builder
         public Builder retryPolicy(RetryPolicy retry) {
             this.retry = retry;
@@ -489,7 +478,6 @@ public record OtlpExporterConfig(
         /// Sets the per-signal queue a graph exporter acknowledges into and batches in. Replaces the
         /// default ([DeliveryQueuePolicy#defaults()]); has no effect on a standalone [OtlpExporter].
         ///
-        /// @param queue the queue policy
         /// @return this builder
         public Builder queue(DeliveryQueuePolicy queue) {
             this.queue = Objects.requireNonNull(queue, "queue");
@@ -508,7 +496,6 @@ public record OtlpExporterConfig(
         /// Sets how the queue redelivers a retryable failure. Replaces the default
         /// ([RedeliveryPolicy#defaults()]); unused without a queue.
         ///
-        /// @param redelivery the redelivery policy
         /// @return this builder
         public Builder redelivery(RedeliveryPolicy redelivery) {
             this.redelivery = Objects.requireNonNull(redelivery, "redelivery");
@@ -549,8 +536,6 @@ public record OtlpExporterConfig(
         }
 
         /// Builds the config.
-        ///
-        /// @return the config
         public OtlpExporterConfig build() {
             if (env != null) {
                 OtlpEnv.applyTo(this, env);

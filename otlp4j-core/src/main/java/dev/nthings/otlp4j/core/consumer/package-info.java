@@ -1,7 +1,4 @@
-/// The signal consumer contract and the per-invocation delivery context. `SignalConsumer` is the
-/// typed consume interface, and `ConsumeContext` carries receiver-captured client metadata, the
-/// deadline, and the cancellation signal that appear in every consume call. `TelemetryInput` is the
-/// application-facing typed ingress for submitting domain batches into an in-process pipeline.
+/// How telemetry is handed on: consumers, the context of a request, and the input applications submit through.
 @NullMarked
 package dev.nthings.otlp4j.core.consumer;
 

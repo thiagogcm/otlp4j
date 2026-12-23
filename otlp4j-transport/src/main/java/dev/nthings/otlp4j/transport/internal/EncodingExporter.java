@@ -27,8 +27,6 @@ import java.util.concurrent.CompletionStage;
 /// The queue also never holds a client header that has no use in it. A batching queue keeps the headers it
 /// partitions by, and one that does not batch is given only the headers to forward, so a sender's
 /// credentials do not wait in it with the telemetry.
-///
-/// @param <T> the signal's domain batch type
 public final class EncodingExporter<T> implements Exporter<T> {
 
     private final Exporter<T> delegate;

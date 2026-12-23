@@ -3,9 +3,6 @@ package dev.nthings.otlp4j.core.telemetry;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
-/// The shared no-op [GatewayMetrics]: every instrument does nothing, so the default self-observability
-/// posture costs a method call and no allocation. A component that is handed this registry allocates
-/// no per-instrument state and its instrument calls resolve to shared singletons.
 final class NoopGatewayMetrics implements GatewayMetrics {
 
     static final NoopGatewayMetrics INSTANCE = new NoopGatewayMetrics();

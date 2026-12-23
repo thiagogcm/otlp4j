@@ -6,7 +6,6 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
-/// The consumer [SignalConsumer#guarded] returns.
 record GuardedConsumer<T>(SignalConsumer<T> delegate, Provenance provenance) implements SignalConsumer<T> {
 
     @Override

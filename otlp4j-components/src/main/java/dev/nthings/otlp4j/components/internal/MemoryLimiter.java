@@ -91,22 +91,16 @@ public final class MemoryLimiter {
     }
 
     /// The most recently sampled state, read without sampling.
-    ///
-    /// @return the current state
     public State state() {
         return state;
     }
 
     /// The soft threshold, in bytes.
-    ///
-    /// @return the soft threshold
     public long softLimitBytes() {
         return softLimitBytes;
     }
 
     /// The hard threshold, in bytes.
-    ///
-    /// @return the hard threshold
     public long hardLimitBytes() {
         return hardLimitBytes;
     }

@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.core.signal;
 
 import java.util.Objects;
 
-/// Package-private immutable implementation behind [Payload#of].
 final class DomainPayload<T> implements Payload<T> {
 
     private final SignalDescriptor<T> signal;

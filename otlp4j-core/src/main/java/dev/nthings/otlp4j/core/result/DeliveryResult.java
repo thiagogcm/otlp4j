@@ -14,16 +14,12 @@ import org.jspecify.annotations.Nullable;
 public sealed interface DeliveryResult {
 
     /// The component that produced this result, and the signal it is for.
-    ///
-    /// @return the provenance
     Provenance provenance();
 
     /// Every item was accepted.
-    ///
-    /// @param provenance the producing component
     record Accepted(Provenance provenance) implements DeliveryResult {
 
-        /// Validates the components.
+        /// Rejects nulls and values that contradict each other.
         public Accepted {
             Objects.requireNonNull(provenance, "provenance");
         }
@@ -33,11 +29,9 @@ public sealed interface DeliveryResult {
     /// accepted and the message is a warning.
     ///
     /// @param rejectedItems the number of rejected items
-    /// @param message       the explanation
-    /// @param provenance    the producing component
     record Partial(long rejectedItems, String message, Provenance provenance) implements DeliveryResult {
 
-        /// Validates the components.
+        /// Rejects nulls and values that contradict each other.
         public Partial {
             if (rejectedItems < 0) {
                 throw new IllegalArgumentException("rejectedItems must be non-negative, got " + rejectedItems);
@@ -51,10 +45,8 @@ public sealed interface DeliveryResult {
     ///
     /// @param disposition whether the sender may send it again
     /// @param reason      the kind of failure
-    /// @param message     the explanation
     /// @param cause       the failure behind the rejection, or null for none
     /// @param retryAfter  how long the sender should wait, or null for no hint; only on a retryable rejection
-    /// @param provenance  the producing component
     record Rejected(
             Disposition disposition,
             DeliveryReason reason,
@@ -63,7 +55,7 @@ public sealed interface DeliveryResult {
             @Nullable Duration retryAfter,
             Provenance provenance) implements DeliveryResult {
 
-        /// Validates the components.
+        /// Rejects nulls and values that contradict each other.
         public Rejected {
             Objects.requireNonNull(disposition, "disposition");
             Objects.requireNonNull(reason, "reason");
@@ -78,25 +70,17 @@ public sealed interface DeliveryResult {
         }
 
         /// Whether the sender may send the payload again.
-        ///
-        /// @return true when the disposition is retryable
         public boolean isRetryable() {
             return disposition == Disposition.RETRYABLE;
         }
     }
 
     /// A full success.
-    ///
-    /// @param provenance the producing component
-    /// @return the result
     static DeliveryResult accepted(Provenance provenance) {
         return new Accepted(provenance);
     }
 
     /// A completed stage carrying an [#accepted(Provenance)] result.
-    ///
-    /// @param provenance the producing component
-    /// @return the completed stage
     static CompletionStage<DeliveryResult> acceptedStage(Provenance provenance) {
         return CompletableFuture.completedFuture(accepted(provenance));
     }
@@ -104,28 +88,18 @@ public sealed interface DeliveryResult {
     /// A partial success.
     ///
     /// @param rejectedItems the number of rejected items
-    /// @param message       the explanation
-    /// @param provenance    the producing component
-    /// @return the result
     static DeliveryResult partial(long rejectedItems, String message, Provenance provenance) {
         return new Partial(rejectedItems, message, provenance);
     }
 
     /// A rejection the sender may retry, for a failure of the producing component.
-    ///
-    /// @param message    the explanation
-    /// @param provenance the producing component
-    /// @return the rejection
     static Rejected retryable(String message, Provenance provenance) {
         return retryable(message, null, provenance);
     }
 
     /// A rejection the sender may retry, for a failure of the producing component.
     ///
-    /// @param message    the explanation
     /// @param cause      the failure behind it, or null
-    /// @param provenance the producing component
-    /// @return the rejection
     static Rejected retryable(String message, @Nullable Throwable cause, Provenance provenance) {
         return new Rejected(Disposition.RETRYABLE, DeliveryReason.LOCAL_FAILURE, message, cause, null, provenance);
     }
@@ -133,47 +107,29 @@ public sealed interface DeliveryResult {
     /// A rejection the sender may retry after `retryAfter`, because the producing component is overloaded.
     ///
     /// @param retryAfter how long the sender should wait
-    /// @param message    the explanation
-    /// @param provenance the producing component
-    /// @return the rejection
     static Rejected throttled(Duration retryAfter, String message, Provenance provenance) {
         return new Rejected(
                 Disposition.RETRYABLE, DeliveryReason.LOCAL_FAILURE, message, null, retryAfter, provenance);
     }
 
     /// A retryable rejection because the operation ran out of time.
-    ///
-    /// @param message    the explanation
-    /// @param provenance the producing component
-    /// @return the rejection
     static Rejected timedOut(String message, Provenance provenance) {
         return new Rejected(Disposition.RETRYABLE, DeliveryReason.TIMEOUT, message, null, null, provenance);
     }
 
     /// A retryable rejection because the producing component is shutting down.
-    ///
-    /// @param message    the explanation
-    /// @param provenance the producing component
-    /// @return the rejection
     static Rejected shuttingDown(String message, Provenance provenance) {
         return new Rejected(Disposition.RETRYABLE, DeliveryReason.SHUTDOWN, message, null, null, provenance);
     }
 
     /// A rejection the sender must not retry, for a failure of the producing component.
-    ///
-    /// @param message    the explanation
-    /// @param provenance the producing component
-    /// @return the rejection
     static Rejected permanent(String message, Provenance provenance) {
         return permanent(message, null, provenance);
     }
 
     /// A rejection the sender must not retry, for a failure of the producing component.
     ///
-    /// @param message    the explanation
     /// @param cause      the failure behind it, or null
-    /// @param provenance the producing component
-    /// @return the rejection
     static Rejected permanent(String message, @Nullable Throwable cause, Provenance provenance) {
         return new Rejected(Disposition.PERMANENT, DeliveryReason.LOCAL_FAILURE, message, cause, null, provenance);
     }
@@ -186,9 +142,6 @@ public sealed interface DeliveryResult {
     /// the thread's interrupt flag.
     ///
     /// @param prefix     names the step that failed
-    /// @param failure    the failure
-    /// @param provenance the producing component
-    /// @return the rejection
     static Rejected fromFailure(String prefix, Throwable failure, Provenance provenance) {
         var cause = unwrap(failure);
         if (cause instanceof UndecodablePayloadException) {
@@ -202,9 +155,6 @@ public sealed interface DeliveryResult {
     /// the same way. It treats the failure as [#fromFailure] does.
     ///
     /// @param prefix     names the step that failed
-    /// @param failure    the failure
-    /// @param provenance the producing component
-    /// @return the rejection
     static Rejected permanentFrom(String prefix, Throwable failure, Provenance provenance) {
         var cause = unwrap(failure);
         var reason = cause instanceof UndecodablePayloadException

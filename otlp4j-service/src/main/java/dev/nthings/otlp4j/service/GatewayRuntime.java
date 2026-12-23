@@ -96,7 +96,6 @@ public final class GatewayRuntime implements AutoCloseable {
     /// since the last report.
     ///
     /// @param timeout how long to wait
-    /// @return the losses since the last report
     /// @throws GatewayLifecycleException when a component failed or ran out of time; the losses stay for the
     ///                                   next flush or the shutdown
     public FlushReport flush(Duration timeout) {
@@ -189,7 +188,6 @@ public final class GatewayRuntime implements AutoCloseable {
     /// The input an application submits telemetry through.
     ///
     /// @param handle a handle from the builder this gateway was built with
-    /// @return the live input
     @SuppressWarnings("unchecked")
     public <T> TelemetryInput<T> input(InputHandle<T> handle) {
         Objects.requireNonNull(handle, "handle");
@@ -230,8 +228,6 @@ public final class GatewayRuntime implements AutoCloseable {
     /// The live component of a kind and id, for inspection: the gateway drives its lifecycle. An exporter
     /// that carries several signals resolves to its part for one of them.
     ///
-    /// @param kind the component kind
-    /// @param id   the component id
     /// @return the component, or empty when the gateway has none
     public Optional<Component> component(ComponentKind kind, ComponentId id) {
         return Optional.ofNullable(byKey.get(new ComponentKey(kind, id)));
@@ -240,7 +236,6 @@ public final class GatewayRuntime implements AutoCloseable {
     /// The live component of an id that only one kind of component uses. A receiver and an exporter may
     /// share an id; [#component(ComponentKind, ComponentId)] tells them apart.
     ///
-    /// @param id the component id
     /// @return the component, or empty when the gateway has none
     /// @throws IllegalArgumentException when components of several kinds have the id
     public Optional<Component> component(ComponentId id) {

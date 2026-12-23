@@ -12,18 +12,11 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 
-/// The [ConsumeContext] of one request: cancelled when its deadline passes or when the source of the
-/// request cancels it, until its owner closes it.
+/// The [ConsumeContext] of one request, which its deadline or its source cancels until its owner closes it.
 ///
-/// The deadline is watched only while someone waits for cancellation: no timer exists until the first
-/// [#onCancel] registration, and [#close] cancels it. A receiver opens one context per request, passes
-/// the request's own cancellation signal as `cancelledBy`, and closes the context when the response is
-/// settled, so a finished request leaves no timer behind. [ConsumeContext#of] and
-/// [ConsumeContext#defaults] return contexts of this kind with no external cancellation source.
-///
-/// Callbacks run at most once each. A callback registered after cancellation runs immediately on the
-/// registering thread; one triggered by the deadline timer or by `cancelledBy` runs on a virtual
-/// thread, so a blocked callback cannot delay other contexts or the source's thread.
+/// A timer exists only while someone waits for the cancellation and the context is open, so a finished request
+/// leaves none behind. Callbacks run once. A cancellation that comes from the timer or the source runs them on a
+/// virtual thread, so that a slow one cannot hold up either.
 public final class RequestContext implements ConsumeContext, AutoCloseable {
 
     private static final ScheduledExecutorService DEADLINE_EXECUTOR = deadlineExecutor();
@@ -50,18 +43,12 @@ public final class RequestContext implements ConsumeContext, AutoCloseable {
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
-    /// Opens a context cancelled by its deadline, measured on `clock`, or by the completion of
-    /// `cancelledBy`, whichever comes first.
-    ///
-    /// @param metadata    the request's client metadata
-    /// @param deadline    the request's deadline
     /// @param clock       the clock the deadline is measured on
-    /// @param cancelledBy a stage that completes when the request's source cancels it
-    /// @return the open context
+    /// @param cancelledBy completes when the source cancels the request
     public static RequestContext open(
             ClientMetadata metadata, Deadline deadline, Clock clock, CompletionStage<?> cancelledBy) {
         var context = new RequestContext(metadata, deadline, clock);
-        cancelledBy.whenComplete((ignored, failure) -> context.cancelAsynchronously());
+        cancelledBy.whenComplete((_, _) -> context.cancelAsynchronously());
         return context;
     }
 
@@ -104,8 +91,7 @@ public final class RequestContext implements ConsumeContext, AutoCloseable {
         run(due);
     }
 
-    /// Ends the request: the deadline is no longer watched, and callbacks that have not run never run.
-    /// Closing is idempotent.
+    /// Ends the request. Callbacks that have not run never will.
     @Override
     public void close() {
         synchronized (lock) {
@@ -147,8 +133,7 @@ public final class RequestContext implements ConsumeContext, AutoCloseable {
         if (delayMillis <= 0) {
             return cancelLocked();
         }
-        // The scheduler holds the context weakly: a context nobody references any more cannot be
-        // cancelled observably, and must not stay reachable until its deadline.
+        // Held weakly, so that a context nobody uses any more does not stay in memory until its deadline.
         var reference = new WeakReference<>(this);
         deadlineTask = DEADLINE_EXECUTOR.schedule(() -> {
             var context = reference.get();
@@ -177,7 +162,7 @@ public final class RequestContext implements ConsumeContext, AutoCloseable {
         List<Runnable> due;
         synchronized (lock) {
             deadlineTask = null;
-            // A wall-clock adjustment can fire the timer early; watch again rather than stay armed.
+            // The timer fires early when the wall clock was set back.
             due = deadline.isExpired(clock) ? cancelLocked() : closed ? List.of() : watchDeadlineLocked();
         }
         runAsynchronously(due);
@@ -192,14 +177,14 @@ public final class RequestContext implements ConsumeContext, AutoCloseable {
             Thread.ofVirtual().name("otlp4j-cancel").start(() -> {
                 try {
                     run(due);
-                } catch (RuntimeException ignored) {
-                    // No caller to report to; every callback was attempted before the first failure.
+                } catch (RuntimeException _) {
+                    // Nobody to report to.
                 }
             });
         }
     }
 
-    /// Runs every callback, rethrowing the first failure after all have run.
+    /// Runs every callback, then rethrows the first failure.
     private static void run(List<Runnable> due) {
         RuntimeException first = null;
         for (var callback : due) {

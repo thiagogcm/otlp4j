@@ -65,7 +65,6 @@ interface Wire {
 
     /// Makes one attempt.
     ///
-    /// @param request the request
     /// @param timeout the time the attempt may take
     /// @return a future that never completes exceptionally; cancelling it aborts the attempt
     /// @throws IllegalArgumentException when a header cannot be sent over this protocol

@@ -7,10 +7,6 @@ public final class UndecodablePayloadException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
-    /// Creates the exception.
-    ///
-    /// @param message what could not be decoded
-    /// @param cause   the failure that decoding raised
     public UndecodablePayloadException(String message, Throwable cause) {
         super(message, cause);
     }

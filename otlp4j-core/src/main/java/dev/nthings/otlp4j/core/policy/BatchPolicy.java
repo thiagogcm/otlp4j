@@ -5,31 +5,25 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-/// How a delivery queue merges the payloads waiting in it into larger requests. Sizes are in bytes of
-/// the payload's encoding, as the queue's sizer weighs them.
+/// How a delivery queue merges the payloads waiting in it into larger requests. Sizes are in encoded bytes.
 ///
-/// A batch becomes ready for a consumer once it holds `minBytes` or has waited `flushTimeout`. While no
-/// consumer is free to take it, it keeps accepting payloads up to `maxBytes`, so requests grow when the
-/// destination is slower than the senders. A `minBytes` of one never holds a payload back: payloads
-/// merge only while every consumer is busy.
+/// A batch is ready once it holds `minBytes` or has waited `flushTimeout`. While every worker is busy it goes
+/// on growing up to `maxBytes`, so requests get larger when the destination is slower than the senders. A
+/// `minBytes` of one never holds a payload back.
 ///
-/// A payload above `maxBytes` is split into parts within it. A single item that exceeds `maxBytes` on
-/// its own cannot be split and is delivered alone, leaving the decision to the destination.
+/// A payload above `maxBytes` is split. A single item above it cannot be, and is delivered alone.
 ///
-/// `metadataKeys` names the client headers that keep payloads apart: only payloads whose values for
-/// those headers are equal share a batch, and the batch is delivered with those headers alone, since
-/// they are what its senders have in common. Header names are case-insensitive and held in lower case.
-///
-/// @param minBytes     the batch size that makes a batch ready at once, at least one
-/// @param maxBytes     the batch size that is not exceeded by merging, at least `minBytes`
-/// @param flushTimeout how long a batch below `minBytes` waits for more, positive
-/// @param metadataKeys the client headers a batch is partitioned by and delivered with, possibly empty
+/// @param minBytes     the size that makes a batch ready at once, at least one
+/// @param maxBytes     the size merging does not exceed, at least `minBytes`
+/// @param flushTimeout how long a batch below `minBytes` waits for more
+/// @param metadataKeys the client headers that keep payloads apart: only payloads with equal values share a
+///                     batch, and the batch is delivered with these headers alone
 public record BatchPolicy(long minBytes, long maxBytes, Duration flushTimeout, List<String> metadataKeys) {
 
     private static final long MIB = 1024 * 1024;
     private static final BatchPolicy DEFAULT = new BatchPolicy(MIB, 4 * MIB, Duration.ofMillis(200), List.of());
 
-    /// Validates the sizes and timeout and normalizes the metadata keys.
+    /// Rejects values out of range and turns the header names into lower case.
     public BatchPolicy {
         if (minBytes < 1) {
             throw new IllegalArgumentException("minBytes must be >= 1, got " + minBytes);
@@ -44,10 +38,8 @@ public record BatchPolicy(long minBytes, long maxBytes, Duration flushTimeout, L
         metadataKeys = metadataKeys.stream().map(key -> key.toLowerCase(Locale.ROOT)).distinct().toList();
     }
 
-    /// The default batching: ready at 1 MiB or after 200 milliseconds, at most 4 MiB, which is the
-    /// request limit a gRPC server applies unless configured otherwise, and no partitioning.
-    ///
-    /// @return the default batch policy
+    /// Ready at 1 MiB or after 200 milliseconds, and at most 4 MiB, the request limit of a gRPC server that is
+    /// not configured otherwise.
     public static BatchPolicy defaults() {
         return DEFAULT;
     }

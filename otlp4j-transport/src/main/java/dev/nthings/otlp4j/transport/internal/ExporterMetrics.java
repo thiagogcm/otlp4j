@@ -44,15 +44,12 @@ public final class ExporterMetrics {
     ///
     /// @param telemetry the registry the instruments report to
     /// @param exporter  the exporter the instruments are attributed to
-    /// @return the instrument owner
     public static ExporterMetrics from(GatewayMetrics telemetry, ComponentId exporter) {
         return telemetry == GatewayMetrics.noop() ? NOOP : new ExporterMetrics(telemetry, exporter);
     }
 
     /// The shared no-op instrument owner, backed by [GatewayMetrics#noop]: what [#from] returns when
     /// self-observability is off.
-    ///
-    /// @return the shared no-op instance
     public static ExporterMetrics noop() {
         return NOOP;
     }

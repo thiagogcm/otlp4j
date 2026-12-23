@@ -2,18 +2,15 @@ package dev.nthings.otlp4j.core.policy;
 
 import java.util.Objects;
 
-/// The retry policy for a delivery: how many attempts to make, the backoff schedule between them,
-/// and whether to respect a server's retry-after hint. A transport maps this neutral policy onto
-/// its own request/retry runtime.
+/// How one export is repeated when it fails retryably.
 ///
-/// @param maxAttempts            the total number of attempts, at least one
-/// @param backoff                the backoff schedule between attempts
-/// @param respectServerRetryAfter whether to honour a server-sent retry-after hint
+/// @param maxAttempts             the number of attempts, at least one
+/// @param respectServerRetryAfter whether to wait as long as the destination asks
 public record RetryPolicy(int maxAttempts, BackoffPolicy backoff, boolean respectServerRetryAfter) {
 
     private static final RetryPolicy DEFAULT = new RetryPolicy(5, BackoffPolicy.defaults(), true);
 
-    /// Validates the attempt count and backoff.
+    /// Rejects nulls and values out of range.
     public RetryPolicy {
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("maxAttempts must be >= 1, got " + maxAttempts);
@@ -21,9 +18,7 @@ public record RetryPolicy(int maxAttempts, BackoffPolicy backoff, boolean respec
         Objects.requireNonNull(backoff, "backoff");
     }
 
-    /// The default retry policy: five attempts, the default backoff, honouring the server hint.
-    ///
-    /// @return the default retry policy
+    /// Five attempts with the default backoff, waiting as long as the destination asks.
     public static RetryPolicy defaults() {
         return DEFAULT;
     }

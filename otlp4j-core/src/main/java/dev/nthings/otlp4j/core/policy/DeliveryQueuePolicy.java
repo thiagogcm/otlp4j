@@ -3,20 +3,16 @@ package dev.nthings.otlp4j.core.policy;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-/// The policy of a bounded delivery queue in front of a consumer: how many bytes it may hold, how many
-/// consumers drain it, what it does when it is full, how it merges what waits in it, and whether it keeps
-/// its payloads in memory or on disk.
+/// The limits and behavior of a delivery queue.
 ///
-/// The capacity covers everything the queue has acknowledged and not finished with: payloads waiting
-/// for a consumer, in a batch being delivered, and in a batch waiting out a redelivery backoff. It is
-/// therefore the bound on the telemetry the queue keeps while a destination is down, in memory or, with
-/// `persistence`, on disk. A payload larger than the whole capacity can never be admitted and is refused
-/// permanently.
+/// The capacity covers everything the queue has acknowledged and not finished with, whether it waits, is being
+/// delivered, or waits to be delivered again. It therefore bounds what the queue holds while a destination is
+/// down. A payload larger than the capacity is refused permanently.
 ///
 /// @param capacityBytes the most bytes the queue holds, at least one
-/// @param numConsumers  the number of draining consumers, at least one
-/// @param overflow      the behaviour when a payload does not fit
-/// @param batch         how waiting payloads are merged, or null to deliver each payload as it arrived
+/// @param numConsumers  how many requests are delivered at a time, at least one
+/// @param overflow      what happens to a payload that does not fit
+/// @param batch         how waiting payloads are merged, or null to deliver each as it arrived
 /// @param persistence   where payloads are kept on disk, or null to keep them in memory
 public record DeliveryQueuePolicy(
         long capacityBytes,
@@ -28,7 +24,7 @@ public record DeliveryQueuePolicy(
     private static final DeliveryQueuePolicy DEFAULT =
             new DeliveryQueuePolicy(64L * 1024 * 1024, 10, OverflowPolicy.FAIL, BatchPolicy.defaults(), null);
 
-    /// Validates the sizes and overflow policy.
+    /// Rejects values out of range.
     public DeliveryQueuePolicy {
         if (capacityBytes < 1) {
             throw new IllegalArgumentException("capacityBytes must be >= 1, got " + capacityBytes);
@@ -43,10 +39,7 @@ public record DeliveryQueuePolicy(
         }
     }
 
-    /// The default queue: 64 MiB in memory, ten consumers, the default batching, and a retryable refusal
-    /// of a payload that does not fit (`FAIL`).
-    ///
-    /// @return the default delivery queue policy
+    /// 64 MiB in memory, ten requests at a time, the default batching, and [OverflowPolicy#FAIL].
     public static DeliveryQueuePolicy defaults() {
         return DEFAULT;
     }

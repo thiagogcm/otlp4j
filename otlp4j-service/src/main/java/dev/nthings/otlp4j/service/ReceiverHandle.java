@@ -8,7 +8,7 @@ import dev.nthings.otlp4j.core.component.Receiver;
 import dev.nthings.otlp4j.core.component.ReceiverFactory;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 
-/// A registered receiver, usable as a pipeline source.
+/// A registered receiver, which can feed pipelines.
 public sealed class ReceiverHandle extends ComponentHandle implements PipelineSource permits InputHandle {
 
     <C extends ComponentConfig> ReceiverHandle(

@@ -413,9 +413,8 @@ final class DeliveryQueue<T> {
             return flush(budget);
         } catch (InterruptedException | TimeoutException unfinished) {
             workers.forEach(Thread::interrupt);
-            abandonWaiting(
-                    new IllegalStateException("the delivery queue did not drain before its shutdown deadline", unfinished),
-                    "abandoned at shutdown: the delivery queue did not drain before its deadline");
+            var late = "the delivery queue did not drain before its shutdown deadline";
+            abandonWaiting(new IllegalStateException(late, unfinished), "abandoned at shutdown: " + late);
             throw unfinished;
         }
     }

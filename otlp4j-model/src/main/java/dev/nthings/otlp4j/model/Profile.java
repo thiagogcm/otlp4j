@@ -131,7 +131,6 @@ public record Profile(
     /// that collide and a sender chooses these, so it is used only where collisions cannot cost much.
     ///
     /// @param units attribute keys mapped to their units
-    /// @return an immutable copy
     public static Map<String, String> immutableUnits(Map<String, String> units) {
         return units.size() <= MAX_SHARED_UNITS
                 ? Map.copyOf(units)

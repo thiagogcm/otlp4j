@@ -3,36 +3,23 @@ package dev.nthings.otlp4j.core.policy;
 import java.nio.file.Path;
 import java.util.Objects;
 
-/// Keeps what a delivery queue holds on disk instead of in memory, so that it survives the process and a
-/// long outage does not fill the heap. The queue writes each payload to a file before it acknowledges it,
-/// reads it back to deliver it, and on its next start delivers whatever an earlier run left.
+/// Keeps the payloads of a delivery queue on disk instead of in memory, so that they survive the process and a
+/// long outage does not fill the heap. On its next start the queue delivers what an earlier run left.
 ///
-/// Every queue has a subdirectory of its own under `directory`, named after its exporter and signal. A
-/// queue finds its data again only under the same directory and exporter id, and two processes cannot use
-/// one queue's subdirectory at the same time.
+/// Delivery is at least once: a request whose delivery was not recorded before the process ended is delivered
+/// again. Each queue has a subdirectory named after its exporter and signal, which one process at a time can use.
 ///
-/// Delivery is at least once. A request whose delivery was not recorded before the process ended is
-/// delivered again.
-///
-/// `fsync` decides what an acknowledgement survives. Without it a payload is handed to the operating
-/// system, which keeps it when the process crashes or is killed, and loses recent payloads when the
-/// machine does. With it a payload is on the storage device before it is acknowledged, at the price of
-/// waiting for the device; concurrent senders share one wait.
-///
-/// @param directory the directory the queues keep their files under, created when missing
-/// @param fsync     whether a payload reaches the storage device before it is acknowledged
+/// @param directory where the queues keep their files, created when missing
+/// @param fsync     whether an acknowledged payload also survives a crash of the machine, at the price of
+///                  waiting for the storage device; without it, it survives a crash of the process
 public record PersistencePolicy(Path directory, boolean fsync) {
 
-    /// Validates the directory.
+    /// Rejects nulls.
     public PersistencePolicy {
         Objects.requireNonNull(directory, "directory");
     }
 
-    /// Persistence under `directory` that survives the process but not the machine, which is the upstream
-    /// Collector's default for its file storage.
-    ///
-    /// @param directory the directory the queues keep their files under
-    /// @return the policy, without `fsync`
+    /// Persistence without `fsync`, the default of the Collector's file storage.
     public static PersistencePolicy in(Path directory) {
         return new PersistencePolicy(directory, false);
     }

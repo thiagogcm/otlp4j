@@ -4,16 +4,11 @@ import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.util.Objects;
 import java.util.Optional;
 
-/// A pipeline's identity: a signal and an optional name, in the Collector `signal[/name]` string
-/// form. `traces` names the default traces pipeline; `traces/high-priority` names a second,
-/// distinctly configured traces pipeline; `logs/audit` a named logs pipeline. Used as a `Map` key in
-/// the gateway config, so it is a plain value record.
-///
-/// @param signal the signal this pipeline carries
-/// @param name   the optional pipeline name
+/// A pipeline's id, in the `signal[/name]` form of the OpenTelemetry Collector: `traces`, or
+/// `traces/high-priority` for another traces pipeline.
 public record PipelineId(SignalDescriptor<?> signal, Optional<String> name) {
 
-    /// Validates the components: the signal is required, and a present name must be non-blank.
+    /// Rejects nulls and a blank name.
     public PipelineId {
         Objects.requireNonNull(signal, "signal");
         Objects.requireNonNull(name, "name");
@@ -22,24 +17,16 @@ public record PipelineId(SignalDescriptor<?> signal, Optional<String> name) {
         }
     }
 
-    /// The default (unnamed) pipeline for `signal`.
-    ///
-    /// @param signal the signal
-    /// @return the pipeline id
+    /// The unnamed pipeline of a signal.
     public static PipelineId of(SignalDescriptor<?> signal) {
         return new PipelineId(signal, Optional.empty());
     }
 
-    /// The named pipeline `signal/name`.
-    ///
-    /// @param signal the signal
-    /// @param name   the pipeline name
-    /// @return the pipeline id
     public static PipelineId of(SignalDescriptor<?> signal, String name) {
         return new PipelineId(signal, Optional.of(name));
     }
 
-    /// Renders the `signal[/name]` string form.
+    /// The `signal[/name]` form.
     @Override
     public String toString() {
         return name.map(n -> signal.signalName() + "/" + n).orElseGet(signal::signalName);

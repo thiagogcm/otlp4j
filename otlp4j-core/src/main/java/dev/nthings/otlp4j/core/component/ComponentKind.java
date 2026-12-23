@@ -1,19 +1,17 @@
 package dev.nthings.otlp4j.core.component;
 
-/// The four kinds of gateway component, mirroring the OpenTelemetry Collector taxonomy. A receiver
-/// ingests telemetry from the wire, a processor transforms it in flight, an exporter sends it
-/// onward, and a connector bridges two pipelines by consuming one signal and emitting another.
+/// The kinds of component, as in the OpenTelemetry Collector.
 public enum ComponentKind {
 
-    /// Ingests telemetry from a transport into one or more pipelines.
+    /// Takes telemetry in.
     RECEIVER,
 
-    /// Transforms telemetry in flight within a pipeline.
+    /// Changes or drops telemetry within a pipeline.
     PROCESSOR,
 
-    /// Sends telemetry onward off the gateway.
+    /// Sends telemetry out.
     EXPORTER,
 
-    /// Bridges two pipelines, consuming one signal and emitting another.
+    /// Ends one pipeline and feeds another, possibly of another signal.
     CONNECTOR
 }

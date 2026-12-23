@@ -1,23 +1,16 @@
 package dev.nthings.otlp4j.core.component;
 
-/// The base factory contract every component factory implements: its type name (the `type` half of a
-/// `ComponentId`) and a default configuration instance. The kind-specific factories add a `create`
-/// method with the arguments that kind needs; the factory interface a class implements is what
-/// states the kind of component it produces.
-/// A factory that allocates resources while creating a component owns those allocations until the
-/// component is successfully returned; if creation fails, it must release them before propagating
-/// the failure. Callers can clean up only a component instance that was returned successfully.
+/// Creates the components of one type. [ReceiverFactory], [ProcessorFactory], [ExporterFactory] and
+/// [ConnectorFactory] each add the `create` method of their kind.
 ///
-/// @param <C> the typed configuration this factory accepts
+/// A factory that fails to create a component must release what it had acquired: nobody else can.
+///
+/// @param <C> the configuration type
 public interface ComponentFactory<C extends ComponentConfig> {
 
-    /// A default configuration instance for the component.
-    ///
-    /// @return the default config
+    /// The configuration of a component registered without one.
     C defaultConfig();
 
-    /// The component type name, forming the `type` half of a `ComponentId`.
-    ///
-    /// @return the type name
+    /// The component type, the first half of a [ComponentId].
     String type();
 }

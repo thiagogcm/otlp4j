@@ -100,7 +100,6 @@ public final class HttpWireClient implements AutoCloseable {
     /// Posts an arbitrary byte body with the protobuf content type, for the malformed case.
     ///
     /// @param signal the signal to post to
-    /// @param body the raw body bytes
     /// @return the captured response
     public WireResponse exportRaw(ConformanceSignal signal, byte[] body) {
         return post(signal, body, PROTOBUF_CONTENT_TYPE, false);
@@ -117,8 +116,6 @@ public final class HttpWireClient implements AutoCloseable {
 
     /// POSTs a well-formed empty request carrying one `name` header per entry of `values`.
     ///
-    /// @param signal the signal to export
-    /// @param name the header name
     /// @param values the header values, sent as separate headers
     /// @return the captured response
     public WireResponse exportWithHeader(ConformanceSignal signal, String name, String... values) {

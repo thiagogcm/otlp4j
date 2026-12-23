@@ -13,8 +13,6 @@ public final class OtlpPayloadCodec {
     /// The codec for one signal. Encoding a payload that carries its request costs nothing, and so does
     /// decoding until the batch is read.
     ///
-    /// @param signal the signal of the payloads
-    /// @param <T>    the signal's domain batch type
     /// @return the OTLP codec of `signal`
     public static <T> PayloadCodec<T> of(SignalDescriptor<T> signal) {
         return PayloadWire.codec(signal);

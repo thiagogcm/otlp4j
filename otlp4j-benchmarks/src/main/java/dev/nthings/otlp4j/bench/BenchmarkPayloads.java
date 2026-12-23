@@ -40,7 +40,6 @@ public final class BenchmarkPayloads {
     /// A traces batch with `spanCount` spans.
     ///
     /// @param spanCount the number of spans
-    /// @return the traces batch
     public static TracesData traces(int spanCount) {
         var spans = new ArrayList<Span>(spanCount);
         for (int i = 0; i < spanCount; i++) {
@@ -64,7 +63,6 @@ public final class BenchmarkPayloads {
     /// A metrics batch with `metricCount` single-point gauges.
     ///
     /// @param metricCount the number of metrics
-    /// @return the metrics batch
     public static MetricsData metrics(int metricCount) {
         var metrics = new ArrayList<Metric>(metricCount);
         for (int i = 0; i < metricCount; i++) {
@@ -88,7 +86,6 @@ public final class BenchmarkPayloads {
     /// A logs batch with `recordCount` records.
     ///
     /// @param recordCount the number of log records
-    /// @return the logs batch
     public static LogsData logs(int recordCount) {
         var records = new ArrayList<LogRecord>(recordCount);
         for (int i = 0; i < recordCount; i++) {
@@ -108,7 +105,6 @@ public final class BenchmarkPayloads {
     /// The item count for a named size (`small` yields 1, `large` yields [#LARGE_ITEM_COUNT]).
     ///
     /// @param size the size label
-    /// @return the item count
     public static int itemCount(String size) {
         return switch (size) {
             case "small" -> 1;

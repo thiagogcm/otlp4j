@@ -4,24 +4,16 @@ import dev.nthings.otlp4j.model.Attributes;
 import java.util.List;
 import java.util.Objects;
 
-/// The cheap, proto-free resource metadata a [Payload] exposes for routing and filtering. The header
-/// axis is carried separately by the consume context's client metadata. Resource metadata deliberately
-/// excludes item-level attributes because reading those would require walking the payload.
+/// What a [Payload] tells routing and filtering without being decoded. It has no item-level attributes,
+/// because reading those means walking the payload.
 public interface RoutingMetadata {
 
-    /// Routing metadata over the given resource attribute sets.
-    ///
-    /// @param resources the attributes of each resource group, in wire order
-    /// @return immutable routing metadata
+    /// @param resources the attributes of each resource group, in order
     static RoutingMetadata of(List<Attributes> resources) {
         Objects.requireNonNull(resources, "resources");
         return new ResourceRoutingMetadata(resources);
     }
 
-    /// The attributes of each resource group in the payload, in wire order. A payload that mixes
-    /// resources has one entry per group, so a routing decision can be made for each group rather
-    /// than for the payload as a whole.
-    ///
-    /// @return the immutable per-resource attributes
+    /// The attributes of each resource group, in order.
     List<Attributes> resources();
 }

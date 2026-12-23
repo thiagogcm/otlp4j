@@ -177,7 +177,6 @@ final class HttpServer implements WireServer {
 
     /// What to answer a request.
     ///
-    /// @param status     the response status
     /// @param body       encodes the OTLP response, or the [Status] message of an error
     /// @param retryAfter the wait to ask of the client, or null for none
     private record Answer(

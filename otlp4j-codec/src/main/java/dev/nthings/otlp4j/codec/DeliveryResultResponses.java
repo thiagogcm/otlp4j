@@ -22,9 +22,6 @@ final class DeliveryResultResponses {
     private DeliveryResultResponses() {}
 
     /// Builds the trace export response from a delivery result.
-    ///
-    /// @param result the delivery result
-    /// @return the trace service response
     static ExportTraceServiceResponse traces(DeliveryResult result) {
         var resp = ExportTraceServiceResponse.newBuilder();
         switch (result) {
@@ -39,9 +36,6 @@ final class DeliveryResultResponses {
     }
 
     /// Builds the metrics export response from a delivery result.
-    ///
-    /// @param result the delivery result
-    /// @return the metrics service response
     static ExportMetricsServiceResponse metrics(DeliveryResult result) {
         var resp = ExportMetricsServiceResponse.newBuilder();
         switch (result) {
@@ -56,9 +50,6 @@ final class DeliveryResultResponses {
     }
 
     /// Builds the logs export response from a delivery result.
-    ///
-    /// @param result the delivery result
-    /// @return the logs service response
     static ExportLogsServiceResponse logs(DeliveryResult result) {
         var resp = ExportLogsServiceResponse.newBuilder();
         switch (result) {
@@ -73,9 +64,6 @@ final class DeliveryResultResponses {
     }
 
     /// Builds the profiles export response from a delivery result.
-    ///
-    /// @param result the delivery result
-    /// @return the profiles service response
     static ExportProfilesServiceResponse profiles(DeliveryResult result) {
         var resp = ExportProfilesServiceResponse.newBuilder();
         switch (result) {

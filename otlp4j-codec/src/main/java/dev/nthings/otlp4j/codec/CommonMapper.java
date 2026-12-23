@@ -49,7 +49,6 @@ final class CommonMapper {
     /// @param rejectedItems the rejected item count
     /// @param errorMessage  the partial-success error message
     /// @param provenance    the provenance to attribute the result to
-    /// @return the delivery result
     public static DeliveryResult deliveryResult(
             long rejectedItems, String errorMessage, dev.nthings.otlp4j.core.result.Provenance provenance) {
         if (rejectedItems == 0 && errorMessage.isEmpty()) {

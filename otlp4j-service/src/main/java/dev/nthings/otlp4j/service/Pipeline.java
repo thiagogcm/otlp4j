@@ -20,8 +20,6 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /// An in-process pipeline for one signal: a gateway with one application input.
-///
-/// @param <T> the domain batch type
 public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
 
     private final GatewayRuntime runtime;
@@ -69,7 +67,6 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
     }
 
     /// A reusable definition. Each build compiles a fresh graph and creates independent components.
-    /// @param <T> the domain batch type
     public static final class Builder<T> {
         private final SignalDescriptor<T> signal;
         private final GatewayBuilder gateway = Gateway.builder();
@@ -98,7 +95,8 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
 
         public <C extends ComponentConfig> Builder<T> via(ProcessorFactory<C> factory, C config) {
             checkMutable();
-            processors.add(gateway.processor(ComponentId.parse(factory.type() + "/" + processors.size()), factory, config));
+            var id = new ComponentId(factory.type(), String.valueOf(processors.size()));
+            processors.add(gateway.processor(id, factory, config));
             return this;
         }
 
@@ -108,7 +106,8 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
 
         public <C extends ComponentConfig> Builder<T> to(ExporterFactory<C> factory, C config) {
             checkMutable();
-            exporters.add(gateway.exporter(ComponentId.parse(factory.type() + "/" + exporters.size()), factory, config));
+            var id = new ComponentId(factory.type(), String.valueOf(exporters.size()));
+            exporters.add(gateway.exporter(id, factory, config));
             return this;
         }
 
@@ -119,8 +118,6 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
         }
 
         /// Creates an unstarted pipeline that reports no metrics.
-        ///
-        /// @return the pipeline
         public Pipeline<T> build() {
             return build(ComponentContext.defaults());
         }
@@ -128,7 +125,6 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
         /// Creates an unstarted pipeline.
         ///
         /// @param context the metrics and clock its components use
-        /// @return the pipeline
         public Pipeline<T> build(ComponentContext context) {
             Objects.requireNonNull(context, "context");
             if (exporters.isEmpty()) {
@@ -145,7 +141,9 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
         }
 
         private void checkMutable() {
-            if (built) { throw new IllegalStateException("pipeline definition is already built"); }
+            if (built) {
+                throw new IllegalStateException("pipeline definition is already built");
+            }
         }
     }
 }

@@ -63,7 +63,8 @@ final class ComponentLifecycle {
             }
             try {
                 if (shutdown == null) {
-                    losses.add(Objects.requireNonNull(component.flush(shareOf(budget)), "component returned a null flush report"));
+                    losses.add(Objects.requireNonNull(
+                            component.flush(shareOf(budget)), "component returned a null flush report"));
                 }
                 return null;
             } finally {
