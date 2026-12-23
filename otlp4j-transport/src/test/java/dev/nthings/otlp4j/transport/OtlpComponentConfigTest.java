@@ -42,7 +42,8 @@ class OtlpComponentConfigTest {
     @Test
     void receiverEphemeralCopy() {
         var config = new OtlpReceiverConfig(
-                OtlpProtocol.GRPC, "0.0.0.0", 4317, Tls.disabled(), ClientAuth.NONE, 1024, Duration.ofSeconds(7), 8, 2048L,
+                OtlpProtocol.GRPC, "0.0.0.0", 4317, Tls.disabled(), ClientAuth.NONE, 1024,
+                Duration.ofSeconds(7), 8, 2048L,
                 Duration.ofSeconds(1));
         var ephemeral = config.withEphemeralPort();
         assertThat(ephemeral.port()).isZero();

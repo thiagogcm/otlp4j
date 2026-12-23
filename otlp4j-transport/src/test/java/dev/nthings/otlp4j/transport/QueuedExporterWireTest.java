@@ -161,7 +161,9 @@ class QueuedExporterWireTest {
         var exporterFactory = new OtlpExporterFactory();
         var gw = Gateway.builder();
         var in = gw.receiver(
-                IN, receiverFactory, OtlpReceiverConfig.builder().protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP).ephemeralPort().build());
+                IN, receiverFactory,
+                OtlpReceiverConfig.builder()
+                        .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP).ephemeralPort().build());
         var outs = new ArrayList<ExporterHandle>();
         for (var i = 0; i < exporters.size(); i++) {
             var id = exporters.size() == 1 ? OUT : ComponentId.parse("out" + i);
@@ -372,7 +374,8 @@ class QueuedExporterWireTest {
         send(sender, 4);
 
         var begun = System.nanoTime();
-        assertThatThrownBy(() -> runtime.shutdown(Duration.ofSeconds(10))).isInstanceOf(GatewayLifecycleException.class);
+        assertThatThrownBy(() -> runtime.shutdown(Duration.ofSeconds(10)))
+                .isInstanceOf(GatewayLifecycleException.class);
 
         // 1 + 1 for the request that was waiting, 1 for each that was queued.
         assertThat(destination.calls).hasValue(4);
@@ -426,7 +429,7 @@ class QueuedExporterWireTest {
 
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
-    @DisplayName("a standalone OtlpExporter is unqueued: the caller gets the real end-to-end result of the wire attempt")
+    @DisplayName("a standalone OtlpExporter is unqueued: the caller gets the result of the wire attempt")
     void standaloneExporterIsUnqueued(boolean grpc) {
         var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
         var exporter = cleanup.client(OtlpExporter.builder()

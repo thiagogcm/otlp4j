@@ -343,7 +343,8 @@ class ExporterFailureClassificationTest {
         });
         server.start();
         cleanup.add(() -> server.stop(0));
-        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).host("127.0.0.1").port(server.getAddress().getPort())
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).host("127.0.0.1")
+                .port(server.getAddress().getPort())
                 .retryPolicy(ONCE).maxRequestBytes(8).build();
 
         var rejected = rejected(send(exporter(Protocol.HTTP, config)));
@@ -358,7 +359,8 @@ class ExporterFailureClassificationTest {
     @DisplayName("a 2xx response over maxResponseBytes is permanent: the data was accepted, a retry would duplicate it")
     void httpOversizeResponseIsPermanent() throws Exception {
         var server = http(200, "application/x-protobuf", new byte[256], Map.of());
-        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).host("127.0.0.1").port(server.getAddress().getPort())
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).host("127.0.0.1")
+                .port(server.getAddress().getPort())
                 .retryPolicy(ONCE).maxResponseBytes(16).build();
 
         var rejected = rejected(send(exporter(Protocol.HTTP, config)));
@@ -389,7 +391,8 @@ class ExporterFailureClassificationTest {
     @DisplayName("a header supplier returning an invalid header is permanent and not downstream")
     void invalidSuppliedHeaderIsPermanent(Protocol protocol) throws Exception {
         var server = http(200);
-        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).host("127.0.0.1").port(server.getAddress().getPort())
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).host("127.0.0.1")
+                .port(server.getAddress().getPort())
                 .retryPolicy(ONCE).headers(() -> Map.of("bad header", "x")).build();
 
         var rejected = rejected(send(exporter(protocol, config)));
@@ -541,7 +544,8 @@ class ExporterFailureClassificationTest {
         var builder = Gateway.builder();
         var receiverFactory = new OtlpReceiverFactory();
         var receiver = builder.receiver(
-                ComponentId.parse("otlp"), receiverFactory, OtlpReceiverConfig.builder().protocol(otlp(protocol)).ephemeralPort().build());
+                ComponentId.parse("otlp"), receiverFactory,
+                OtlpReceiverConfig.builder().protocol(otlp(protocol)).ephemeralPort().build());
         var exporter = builder.exporter(ComponentId.parse("out"), new OtlpExporterFactory(),
                 downstream.toBuilder().protocol(otlp(protocol)).build());
         builder.pipeline(PipelineId.of(SignalDescriptor.TRACES), p -> p.from(receiver).to(exporter));
@@ -552,7 +556,8 @@ class ExporterFailureClassificationTest {
         var builder = Gateway.builder();
         var receiverFactory = new OtlpReceiverFactory();
         var receiver = builder.receiver(
-                ComponentId.parse("otlp"), receiverFactory, OtlpReceiverConfig.builder().protocol(otlp(protocol)).ephemeralPort().build());
+                ComponentId.parse("otlp"), receiverFactory,
+                OtlpReceiverConfig.builder().protocol(otlp(protocol)).ephemeralPort().build());
         var exporter = builder.exporter(ComponentId.parse("out"), exporterFactory);
         builder.pipeline(PipelineId.of(SignalDescriptor.TRACES), p -> p.from(receiver).to(exporter));
         return started(builder);

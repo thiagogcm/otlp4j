@@ -114,7 +114,8 @@ class GrpcTransportTest {
                         ComponentId.parse("test"), ComponentKind.EXPORTER, TRACES));
             }
         };
-        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().maxInFlightRequests(1)).route(TRACES, consumer));
+        var receiver = startReceiver(
+                receiver(OtlpReceiverConfig.builder().maxInFlightRequests(1)).route(TRACES, consumer));
         var exporter = exporterTo(receiver);
         var traces = Fixtures.traceData(Fixtures.span("op", Span.Kind.SERVER));
 
@@ -134,7 +135,8 @@ class GrpcTransportTest {
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, Consumers.partial(1L, "one span rejected")));
         var result = exporterTo(receiver)
-                .export(TRACES, Fixtures.traceData(Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
+                .export(TRACES, Fixtures.traceData(
+                        Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
                 .toCompletableFuture().join();
 
         assertThat(result).isInstanceOf(DeliveryResult.Partial.class);

@@ -6,7 +6,7 @@ Add `otlp4j-transport` for OTLP receivers and exporters. It serves and speaks OT
 
 | Use              | gRPC                | HTTP                                     |
 | ---------------- | ------------------- | ---------------------------------------- |
-| `OtlpProtocol`   | `GRPC`, the default | `HTTP`                          |
+| `OtlpProtocol`   | `GRPC`, the default | `HTTP`                                   |
 | Default port     | 4317                | 4318                                     |
 | Exporter sends   | Binary protobuf     | Binary protobuf                          |
 | Receiver accepts | Binary protobuf     | Binary protobuf and [JSON](#otlpjson)    |

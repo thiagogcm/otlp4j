@@ -74,7 +74,8 @@ class HttpTransportTest {
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP))
                 .route(TRACES, Consumers.partial(1L, "one span rejected")));
         var result = exporterTo(receiver)
-                .export(TRACES, Fixtures.traceData(Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
+                .export(TRACES, Fixtures.traceData(
+                        Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
                 .toCompletableFuture().join();
 
         assertThat(result).isInstanceOf(DeliveryResult.Partial.class);

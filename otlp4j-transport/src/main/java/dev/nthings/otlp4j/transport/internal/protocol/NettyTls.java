@@ -9,8 +9,8 @@ import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLException;
 import org.jspecify.annotations.Nullable;
 
-/// Maps the neutral [Tls] family onto a Netty [SslContext]. Each protocol passes the settings it needs
-/// on top, which for gRPC is the negotiation of HTTP/2.
+/// Turns [Tls] settings into a Netty [SslContext]. Each protocol passes what it adds, which for gRPC is the
+/// negotiation of HTTP/2.
 public final class NettyTls {
 
     private NettyTls() {}
@@ -18,7 +18,8 @@ public final class NettyTls {
     /// The server credentials of `tls`, or null to serve plaintext.
     ///
     /// @throws IllegalArgumentException when the material is missing or invalid
-    public static @Nullable SslContext server(Tls tls, ClientAuth clientAuth, UnaryOperator<SslContextBuilder> protocol) {
+    public static @Nullable SslContext server(
+            Tls tls, ClientAuth clientAuth, UnaryOperator<SslContextBuilder> protocol) {
         return switch (tls) {
             case Tls.Disabled _ -> null;
             case Tls.SystemTrust _ -> throw new IllegalArgumentException(

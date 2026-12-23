@@ -173,7 +173,7 @@ final class GrpcServer implements WireServer {
             // is the one thing that ends the call.
             var answer = new CompletableFuture<Answer>();
             var abandoned = new CompletableFuture<Void>();
-            answer.orTimeout(TimeUnit.NANOSECONDS.convert(budget), TimeUnit.NANOSECONDS).whenComplete((settled, failure) -> {
+            answer.orTimeout(budget.toNanos(), TimeUnit.NANOSECONDS).whenComplete((settled, _) -> {
                 if (settled != null) {
                     settled.send(call);
                     return;

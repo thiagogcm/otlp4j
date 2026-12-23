@@ -22,7 +22,9 @@ class OtlpExporterConfigEndpointTest {
     })
     void urlDecidesPort(String url, int expected) {
         assertThat(OtlpExporterConfig.builder().endpoint(url).build().port()).isEqualTo(expected);
-        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).endpoint(url).build().port()).isEqualTo(expected);
+        var config = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).endpoint(url).build();
+
+        assertThat(config.port()).isEqualTo(expected);
     }
 
     @DisplayName("a portless URL marks the port explicit, so a later environment URL cannot move it")

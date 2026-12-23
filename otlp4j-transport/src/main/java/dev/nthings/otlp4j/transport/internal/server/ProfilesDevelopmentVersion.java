@@ -3,10 +3,9 @@ package dev.nthings.otlp4j.transport.internal.server;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// The receiving side of the OTLP Profiles development version: request metadata that names the schema
-/// of a `v1development` request, so that a server can refuse one it cannot read before deserializing
-/// it. A request without the metadata is version 1, the only version this transport speaks, which is
-/// also why the exporter does not send it.
+/// The version of the profiles schema that a `v1development` request names in its metadata, checked before the
+/// request is read. A request without one is version 1, the only version this transport speaks, so the exporter
+/// sends none.
 final class ProfilesDevelopmentVersion {
 
     /// The OTLP/HTTP header and the OTLP/gRPC metadata key.
@@ -16,12 +15,7 @@ final class ProfilesDevelopmentVersion {
 
     private ProfilesDevelopmentVersion() {}
 
-    /// Why a request carrying `values` must be refused, or `null` when it may be read. Every refusal
-    /// answers alike, so a malformed value, a repeated one, and an unsupported version need no telling
-    /// apart.
-    ///
-    /// @param values every value of the metadata on the request, empty when it is absent
-    /// @return the refusal message, or `null` to accept the request
+    /// Why a request with these values of the [#HEADER] is refused, or null when it can be read.
     static @Nullable String rejection(List<String> values) {
         return values.isEmpty() || values.equals(List.of(SUPPORTED))
                 ? null

@@ -8,8 +8,8 @@ import io.opentelemetry.proto.collector.profiles.v1development.ProfilesServiceGr
 import io.opentelemetry.proto.collector.trace.v1.TraceServiceGrpc;
 import java.util.Map;
 
-/// The OTLP/gRPC export method of each signal. The generated methods carry protobuf messages; these
-/// carry whatever the caller marshals, so that the transport can send and receive encoded bytes.
+/// The OTLP/gRPC export method of each signal. Unlike the generated methods, these carry whatever the caller
+/// marshals, so that the transport can send and receive encoded bytes.
 public final class GrpcMethods {
 
     private static final Map<SignalDescriptor<?>, String> SERVICES = Map.of(

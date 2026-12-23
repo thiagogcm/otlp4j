@@ -23,7 +23,8 @@ import org.junit.jupiter.api.Timeout;
 class OtlpServerLifecycleTest {
 
     private static OtlpServer server(OtlpReceiverConfig.Builder config) {
-        return new OtlpServer(ComponentId.parse("otlp"), config.ephemeralPort().build(), SignalConsumers.builder().build(),
+        return new OtlpServer(ComponentId.parse("otlp"), config.ephemeralPort().build(),
+                SignalConsumers.builder().build(),
                 GatewayMetrics.noop(), Clock.systemUTC());
     }
 

@@ -13,8 +13,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.Nullable;
 
-/// Makes single attempts to send an encoded export request to one endpoint over one protocol. Retries,
-/// the time budget across attempts, and the lifecycle belong to [OtlpClient].
+/// Sends encoded export requests to one endpoint over one protocol, one attempt at a time.
 interface Wire {
 
     /// Identifies this exporter to the endpoint, as the OTLP specification asks.
@@ -26,8 +25,8 @@ interface Wire {
 
     /// An export request that every attempt sends unchanged.
     ///
-    /// @param codec      the codec of the request's signal, which also reads the response
-    /// @param body       the encoded, and when configured compressed, request message
+    /// @param codec      reads the response too
+    /// @param body       the encoded, and when configured compressed, message
     /// @param headers    the request headers by lower-case name
     /// @param provenance the exporter and signal the result is attributed to
     record Request(SignalCodec<?, ?, ?> codec, byte[] body, Map<String, List<String>> headers,

@@ -200,7 +200,8 @@ class HttpReceiverWireTest {
             client.send(concat(head("/v1/traces", "Content-Encoding: gzip", "Content-Length: " + zeros.length), zeros));
             assertThat(client.receive().status()).isEqualTo(413);
 
-            client.send(concat(head("/v1/traces", "Content-Encoding: gzip", "Content-Length: 3"), new byte[] {1, 2, 3}));
+            client.send(concat(
+                    head("/v1/traces", "Content-Encoding: gzip", "Content-Length: 3"), new byte[] {1, 2, 3}));
             assertThat(client.receive().status()).isEqualTo(400);
         }
     }
