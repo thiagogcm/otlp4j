@@ -103,7 +103,7 @@ class ExporterReconnectTest {
     }
 
     private static DeliveryResult export(OtlpExporter exporter) throws Exception {
-        return exporter.export(TRACES, BATCH).toCompletableFuture().get(20, TimeUnit.SECONDS);
+        return exporter.export(TRACES, BATCH);
     }
 
     private static OtlpExporter exporter(OtlpProtocol protocol, int port, int maxAttempts) {

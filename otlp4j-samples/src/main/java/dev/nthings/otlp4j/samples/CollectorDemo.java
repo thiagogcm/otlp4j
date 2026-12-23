@@ -178,9 +178,10 @@ public final class CollectorDemo {
         }
     }
 
-    private static <T> void send(OtlpExporter client, SignalDescriptor<T> signal, T batch) {
+    private static <T> void send(OtlpExporter client, SignalDescriptor<T> signal, T batch)
+            throws InterruptedException {
         // A failure on the wire is a rejected result, not an exception.
-        if (client.export(signal, batch).toCompletableFuture().join() instanceof DeliveryResult.Rejected rejected) {
+        if (client.export(signal, batch) instanceof DeliveryResult.Rejected rejected) {
             log.warn("The gateway rejected {}: {}", signal, rejected.message());
         }
     }

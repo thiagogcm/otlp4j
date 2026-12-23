@@ -57,7 +57,7 @@ class TlsTransportTest {
 
     @DisplayName("in-memory server TLS with a trusting client round-trips over gRPC")
     @Test
-    void inlineTlsRoundTripsGrpc() {
+    void inlineTlsRoundTripsGrpc() throws InterruptedException {
         var received = new AtomicReference<TracesData>();
         var receiver = OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
@@ -81,7 +81,7 @@ class TlsTransportTest {
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
-        assertThat(exporter.export(TRACES, sent).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, sent))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(received.get()).isEqualTo(sent);
     }
@@ -118,14 +118,14 @@ class TlsTransportTest {
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
-        assertThat(exporter.export(TRACES, sent).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, sent))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(received.get()).isEqualTo(sent);
     }
 
     @DisplayName("an untrusted client fails the TLS handshake")
     @Test
-    void untrustedClientFailsHandshake() {
+    void untrustedClientFailsHandshake() throws InterruptedException {
         var receiver = OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
                         .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
@@ -147,7 +147,7 @@ class TlsTransportTest {
                 .start();
         cleanup.client(exporter);
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     // A failed handshake never reached an answering server, so it is retryable.
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);

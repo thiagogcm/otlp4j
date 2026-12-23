@@ -68,7 +68,7 @@ public final class FileExporterFactory implements ExporterFactory<FileExporterFa
             try {
                 Files.writeString(file, payload.data() + System.lineSeparator(),
                         StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-                return DeliveryResult.acceptedStage(provenance);
+                return DeliveryResult.accepted(provenance);
             } catch (IOException failure) {
                 throw new UncheckedIOException(failure);
             }
@@ -83,13 +83,13 @@ The exception counts as a [retryable failure](delivery.md#submission-results), s
 
 **Signals.** A factory serves every signal unless it implements `SignalSupport`. A connector factory declares its `supportedPairs()`. A gateway that needs a signal the factory does not support does not build.
 
-**Results.** Return a stage and a result for each payload, never null. Return a permanent rejection only when sending the payload again cannot help, because it tells the sender to drop the data.
+**Results.** Return a result for each payload, never null. Return a permanent rejection only when sending the payload again cannot help, because it tells the sender to drop the data.
 
 **Lifecycle.** `start()`, `flush(budget)`, and `shutdown(budget)` do nothing by default. They may block, because the gateway calls them on virtual threads and never two at once on one component. A `TimeBudget` counts from the start of the operation, so pass it on to every step instead of computing deadlines. Release every resource in `shutdown`, also when `start` failed or never ran.
 
 **Losses.** A component that acknowledges telemetry before it delivers it must report what it loses afterwards. Record each loss in a `LossLedger`, and return the contents of the ledger from a flush that completes. Each loss is then reported exactly once, even when a flush times out. `QueuedExporter` does this for you.
 
-**Context.** Pass the `ConsumeContext` on until you take ownership of the payload. A receiver opens a `RequestContext` for each request, with the cancellation of that request, and closes it once the response is settled. See [Request context and ownership](delivery.md#request-context-and-ownership).
+**Context.** Pass the `ConsumeContext` on until you take ownership of the payload. `consume` runs on a virtual thread and blocks until it has a result. When the client goes away or the time limit passes, the receiver interrupts that thread: let the `InterruptedException` through. Do not share a `FileChannel` between requests, because an interruption during an operation closes it for all of them. See [Request context and ownership](delivery.md#request-context-and-ownership).
 
 **Shared resources.** An exporter that carries several signals is created once per signal. To share one connection between them, keep it in `ctx.sharedComponents()`.
 

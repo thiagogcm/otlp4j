@@ -14,7 +14,6 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
 import dev.nthings.otlp4j.model.TracesData;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
@@ -30,14 +29,11 @@ class GuardedConsumerTest {
 
     private final Payload<TracesData> payload = Payload.of(TRACES, new TracesData(List.of()));
 
-    private DeliveryResult deliver(SignalConsumer<TracesData> delegate) {
-        return SignalConsumer.guarded(delegate, GUARD)
-                .consume(ConsumeContext.defaults(), payload)
-                .toCompletableFuture()
-                .join();
+    private DeliveryResult deliver(SignalConsumer<TracesData> delegate) throws InterruptedException {
+        return SignalConsumer.guarded(delegate, GUARD).consume(ConsumeContext.defaults(), payload);
     }
 
-    private DeliveryResult.Rejected rejectionOf(SignalConsumer<TracesData> delegate) {
+    private DeliveryResult.Rejected rejectionOf(SignalConsumer<TracesData> delegate) throws InterruptedException {
         var result = deliver(delegate);
         assertThat(result).isInstanceOf(DeliveryResult.Rejected.class);
         assertThat(result.provenance()).isEqualTo(GUARD);
@@ -45,34 +41,33 @@ class GuardedConsumerTest {
     }
 
     @Test
-    void passesTheDelegatesOwnResultThroughUnchanged() {
+    void passesTheDelegatesOwnResultThroughUnchanged() throws InterruptedException {
         var rejection = DeliveryResult.permanent("refused", INNER);
 
-        assertThat(deliver((context, data) -> DeliveryResult.acceptedStage(INNER)))
+        assertThat(deliver((context, data) -> DeliveryResult.accepted(INNER)))
                 .isEqualTo(DeliveryResult.accepted(INNER));
-        assertThat(deliver((context, data) -> CompletableFuture.completedFuture(rejection))).isSameAs(rejection);
+        assertThat(deliver((context, data) -> rejection)).isSameAs(rejection);
     }
 
     @Test
-    void aSynchronousThrowAndAFailedStageBecomeRetryableRejections() {
+    void anExceptionBecomesARetryableRejection() throws InterruptedException {
         var thrown = rejectionOf((context, data) -> {
             throw new IllegalStateException("boom");
         });
-        var failed = rejectionOf(
-                (context, data) -> CompletableFuture.failedFuture(new IllegalStateException("late")));
 
         assertThat(thrown.disposition()).isEqualTo(Disposition.RETRYABLE);
         assertThat(thrown.reason()).isEqualTo(DeliveryReason.LOCAL_FAILURE);
         assertThat(thrown.message()).contains("boom");
-        assertThat(failed.disposition()).isEqualTo(Disposition.RETRYABLE);
-        assertThat(failed.message()).contains("late");
     }
 
     @Test
-    void anUndecodablePayloadIsPermanentAndATimeoutIsARetryableTimeout() {
-        var undecodable = rejectionOf((context, data) -> CompletableFuture.failedFuture(
-                new CompletionException(new UndecodablePayloadException("bad", new IllegalStateException()))));
-        var timeout = rejectionOf((context, data) -> CompletableFuture.failedFuture(new TimeoutException("slow")));
+    void anUndecodablePayloadIsPermanentAndATimeoutIsARetryableTimeout() throws InterruptedException {
+        var undecodable = rejectionOf((context, data) -> {
+            throw new UndecodablePayloadException("bad", new IllegalStateException());
+        });
+        var timeout = rejectionOf((context, data) -> {
+            throw new CompletionException(new TimeoutException("slow"));
+        });
 
         assertThat(undecodable.disposition()).isEqualTo(Disposition.PERMANENT);
         assertThat(undecodable.reason()).isEqualTo(DeliveryReason.PROTOCOL_TRANSLATION);
@@ -81,14 +76,22 @@ class GuardedConsumerTest {
     }
 
     @Test
-    void aNullStageAndANullResultArePermanentDefects() {
+    void aNullResultIsAPermanentDefect() throws InterruptedException {
         assertThat(rejectionOf((context, data) -> null).disposition()).isEqualTo(Disposition.PERMANENT);
-        assertThat(rejectionOf((context, data) -> CompletableFuture.completedFuture(null)).disposition())
-                .isEqualTo(Disposition.PERMANENT);
     }
 
     @Test
-    void aFatalErrorIsNotConvertedIntoAResult() {
+    void anInterruptionIsNotConvertedIntoAResult() {
+        var guarded = SignalConsumer.<TracesData>guarded((context, data) -> {
+            throw new InterruptedException();
+        }, GUARD);
+
+        assertThatThrownBy(() -> guarded.consume(ConsumeContext.defaults(), payload))
+                .isInstanceOf(InterruptedException.class);
+    }
+
+    @Test
+    void aFatalErrorIsNotConvertedIntoAResult() throws InterruptedException {
         var fatal = new StackOverflowError("fatal");
         SignalConsumer<TracesData> failing = (context, data) -> {
             throw fatal;

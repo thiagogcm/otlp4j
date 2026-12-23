@@ -26,8 +26,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -175,7 +173,7 @@ final class DeliverySupport {
         }
 
         @Override
-        public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<TracesData> data) {
+        public DeliveryResult consume(ConsumeContext context, Payload<TracesData> data) throws InterruptedException {
             attemptTimes.add(System.nanoTime());
             received.add(data);
             var attempt = received.size();
@@ -189,7 +187,7 @@ final class DeliverySupport {
             }
             var result = answer.apply(attempt);
             completions.incrementAndGet();
-            return CompletableFuture.completedFuture(result);
+            return result;
         }
     }
 }

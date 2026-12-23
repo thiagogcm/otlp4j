@@ -35,7 +35,7 @@ class EncodingExporterTest {
         var held = new CopyOnWriteArrayList<ClientMetadata>();
         var queue = ExporterQueue.inFrontOf((context, _) -> {
             held.add(context.metadata());
-            return DeliveryResult.acceptedStage(new Provenance(id, ComponentKind.EXPORTER, TRACES));
+            return DeliveryResult.accepted(new Provenance(id, ComponentKind.EXPORTER, TRACES));
         }, new DeliveryQueuePolicy(1024, 1, OverflowPolicy.FAIL, null, null), id, TRACES,
                 OtlpExporterConfig.builder().forwardHeaders("x-tenant").build(), GatewayMetrics.noop());
         queue.start();

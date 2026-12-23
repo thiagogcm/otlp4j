@@ -16,11 +16,11 @@ import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import java.time.Clock;
 import java.util.Objects;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 
 /// A socket-free receiver. The monitor linearizes admission, barriers and shutdown.
@@ -45,29 +45,24 @@ public final class ApplicationInput<T> implements Receiver {
         return owner == expected;
     }
 
-    public CompletionStage<DeliveryResult> submit(T batch, ConsumeContext context) {
+    public DeliveryResult submit(T batch, ConsumeContext context) throws InterruptedException {
         Objects.requireNonNull(context, "context");
         var payload = Payload.of(signal, batch);
         var completion = new CompletableFuture<Void>();
         synchronized (this) {
             if (!accepting) {
-                return CompletableFuture.completedFuture(
-                        DeliveryResult.shuttingDown("application input is not running", provenance));
+                return DeliveryResult.shuttingDown("application input is not running", provenance);
             }
-            if (context.isCancelled()) {
-                return CompletableFuture.completedFuture(
-                        DeliveryResult.permanent("submission is cancelled", provenance));
+            if (context.deadline().isExpired(Clock.systemUTC())) {
+                return DeliveryResult.permanent("submission deadline elapsed", provenance);
             }
             pending.add(completion);
         }
-        CompletionStage<DeliveryResult> delivery;
         try {
-            delivery = downstream.consume(context, payload);
-        } catch (Throwable failure) {
+            return downstream.consume(context, payload);
+        } finally {
             settled(completion);
-            throw failure;
         }
-        return delivery.whenComplete((result, failure) -> settled(completion));
     }
 
     private void settled(CompletableFuture<Void> completion) {

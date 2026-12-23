@@ -35,68 +35,66 @@ class FilterProcessorTest {
             new CreateContext(ComponentId.parse("filter"), ComponentContext.defaults().withMetrics(metrics));
 
     @Test
-    void keepsAPayloadThatMatchesIncludeAndDoesNotMatchExclude() {
+    void keepsAPayloadThatMatchesIncludeAndDoesNotMatchExclude() throws InterruptedException {
         var include = MatchSpec.of(MatchRule.builder().resourceAttribute("service.name", "checkout").build());
         var processor = filterProcessor(include, MatchSpec.none());
 
-        var result = processor.consume(CTX, traces(1)).toCompletableFuture().join();
+        var result = processor.consume(CTX, traces(1));
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(next.received()).hasSize(1);
     }
 
     @Test
-    void dropsAPayloadThatDoesNotMatchInclude() {
+    void dropsAPayloadThatDoesNotMatchInclude() throws InterruptedException {
         var include = MatchSpec.of(MatchRule.builder().resourceAttribute("service.name", "billing").build());
         var processor = filterProcessor(include, MatchSpec.none());
 
-        var result = processor.consume(CTX, traces(1)).toCompletableFuture().join();
+        var result = processor.consume(CTX, traces(1));
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(next.received()).isEmpty();
     }
 
     @Test
-    void dropsAPayloadThatMatchesExclude() {
+    void dropsAPayloadThatMatchesExclude() throws InterruptedException {
         var exclude = MatchSpec.of(MatchRule.builder().resourceAttribute("service.name", "checkout").build());
         var processor = filterProcessor(MatchSpec.all(), exclude);
 
-        var result = processor.consume(CTX, traces(1)).toCompletableFuture().join();
+        var result = processor.consume(CTX, traces(1));
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(next.received()).isEmpty();
     }
 
     @Test
-    void explicitCatchAllIncludeAdmitsEveryPayload() {
+    void explicitCatchAllIncludeAdmitsEveryPayload() throws InterruptedException {
         var processor = filterProcessor(MatchSpec.all(), MatchSpec.none());
 
-        processor.consume(CTX, traces(1)).toCompletableFuture().join();
+        processor.consume(CTX, traces(1));
 
         assertThat(next.received()).hasSize(1);
     }
 
     @Test
-    void keepsByHeaderCondition() {
+    void keepsByHeaderCondition() throws InterruptedException {
         var include = MatchSpec.of(MatchRule.builder().header("x-tenant", "acme").build());
         var processor = filterProcessor(include, MatchSpec.none());
 
-        processor.consume(withHeader("x-tenant", "acme"), traces(1))
-                .toCompletableFuture().join();
-        processor.consume(withHeader("x-tenant", "other"), traces(1))
-                .toCompletableFuture().join();
+        processor.consume(withHeader("x-tenant", "acme"), traces(1));
+        processor.consume(withHeader("x-tenant", "other"), traces(1));
 
         assertThat(next.received()).hasSize(1);
     }
 
     @Test
-    void resourceAttributeAndHeaderRulesNeverRequestTheDomainView() {
+    void resourceAttributeAndHeaderRulesNeverRequestTheDomainView() throws InterruptedException {
         var include = MatchSpec.of(MatchRule.builder().resourceAttribute("service.name", "checkout").build());
         var exclude = MatchSpec.of(MatchRule.builder().header("x-drop", "yes").build());
         var processor = filterProcessor(include, exclude);
         var tracked = new MaterialisationTrackingPayload<>(traces(1));
 
-        var result = processor.consume(CTX, tracked).toCompletableFuture().join();
+        var result = processor.consume(CTX, tracked);
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(next.received()).hasSize(1);
@@ -106,14 +104,14 @@ class FilterProcessorTest {
     }
 
     @Test
-    void excludeByDomainPredicateMaterialisesTheDomainAndDropsAMatchingPayload() {
+    void excludeByDomainPredicateMaterialisesTheDomainAndDropsAMatchingPayload() throws InterruptedException {
         var exclude = MatchSpec.of(MatchRule.builder()
                 .domainPredicate(batch -> ((TracesData) batch).spanCount() == 1)
                 .build());
         var processor = filterProcessor(MatchSpec.all(), exclude);
         var tracked = new MaterialisationTrackingPayload<>(traces(1));
 
-        var result = processor.consume(CTX, tracked).toCompletableFuture().join();
+        var result = processor.consume(CTX, tracked);
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(next.received()).isEmpty();
@@ -121,10 +119,10 @@ class FilterProcessorTest {
     }
 
     @Test
-    void forwardsOnlyTheMatchingResourceGroupsOfAMixedPayload() {
+    void forwardsOnlyTheMatchingResourceGroupsOfAMixedPayload() throws InterruptedException {
         var processor = filterProcessor(service("billing"), MatchSpec.none());
 
-        var result = processor.consume(CTX, mixed()).toCompletableFuture().join();
+        var result = processor.consume(CTX, mixed());
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(next.received()).singleElement().satisfies(forwarded -> {
@@ -139,34 +137,34 @@ class FilterProcessorTest {
     }
 
     @Test
-    void excludeRemovesOnlyTheMatchingResourceGroupOfAMixedPayload() {
+    void excludeRemovesOnlyTheMatchingResourceGroupOfAMixedPayload() throws InterruptedException {
         var processor = filterProcessor(MatchSpec.all(), service("billing"));
 
-        processor.consume(CTX, mixed()).toCompletableFuture().join();
+        processor.consume(CTX, mixed());
 
         assertThat(next.received()).singleElement().satisfies(forwarded ->
                 assertThat(forwarded.data().spans()).extracting(Span::name).containsExactly("a", "b"));
     }
 
     @Test
-    void forwardsAMixedPayloadUntouchedWhenEveryResourceGroupIsKept() {
+    void forwardsAMixedPayloadUntouchedWhenEveryResourceGroupIsKept() throws InterruptedException {
         var include = MatchSpec.of(
                 MatchRule.builder().resourceAttributeRegex("service.name", "checkout|billing").build());
         var processor = filterProcessor(include, service("payments"));
         var tracked = new MaterialisationTrackingPayload<>(mixed());
 
-        processor.consume(CTX, tracked).toCompletableFuture().join();
+        processor.consume(CTX, tracked);
 
         assertThat(next.received()).containsExactly(tracked);
         assertThat(tracked.domainRequested()).isFalse();
     }
 
     @Test
-    void dropsAMixedPayloadWithoutDecodingWhenNoResourceGroupIsKept() {
+    void dropsAMixedPayloadWithoutDecodingWhenNoResourceGroupIsKept() throws InterruptedException {
         var processor = filterProcessor(service("payments"), MatchSpec.none());
         var tracked = new MaterialisationTrackingPayload<>(mixed());
 
-        var result = processor.consume(CTX, tracked).toCompletableFuture().join();
+        var result = processor.consume(CTX, tracked);
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(next.received()).isEmpty();
@@ -175,23 +173,23 @@ class FilterProcessorTest {
     }
 
     @Test
-    void aHeaderConditionGatesEveryResourceGroupOfItsRule() {
+    void aHeaderConditionGatesEveryResourceGroupOfItsRule() throws InterruptedException {
         var include = MatchSpec.of(MatchRule.builder()
                 .resourceAttribute("service.name", "billing")
                 .header("x-tenant", "acme")
                 .build());
         var processor = filterProcessor(include, MatchSpec.none());
 
-        processor.consume(withHeader("x-tenant", "other"), mixed()).toCompletableFuture().join();
+        processor.consume(withHeader("x-tenant", "other"), mixed());
         assertThat(next.received()).isEmpty();
 
-        processor.consume(withHeader("x-tenant", "acme"), mixed()).toCompletableFuture().join();
+        processor.consume(withHeader("x-tenant", "acme"), mixed());
         assertThat(next.received()).singleElement().satisfies(forwarded ->
                 assertThat(forwarded.data().spans()).extracting(Span::name).containsExactly("c"));
     }
 
     @Test
-    void aDomainPredicateRunsOnceForAMixedPayload() {
+    void aDomainPredicateRunsOnceForAMixedPayload() throws InterruptedException {
         var calls = new AtomicInteger();
         var include = MatchSpec.of(MatchRule.builder()
                 .domainPredicate(batch -> {
@@ -201,7 +199,7 @@ class FilterProcessorTest {
                 .build());
         var processor = filterProcessor(include, service("billing"));
 
-        processor.consume(CTX, mixed()).toCompletableFuture().join();
+        processor.consume(CTX, mixed());
 
         assertThat(next.received()).singleElement().satisfies(forwarded ->
                 assertThat(forwarded.data().spans()).extracting(Span::name).containsExactly("a", "b"));
@@ -209,18 +207,18 @@ class FilterProcessorTest {
     }
 
     @Test
-    void aPayloadWithoutResourceGroupsCannotSatisfyAResourceCondition() {
+    void aPayloadWithoutResourceGroupsCannotSatisfyAResourceCondition() throws InterruptedException {
         var empty = Payload.of(SignalDescriptor.TRACES, new TracesData(List.of()));
 
-        filterProcessor(service("checkout"), MatchSpec.none()).consume(CTX, empty).toCompletableFuture().join();
+        filterProcessor(service("checkout"), MatchSpec.none()).consume(CTX, empty);
         assertThat(next.received()).isEmpty();
 
-        filterProcessor(MatchSpec.all(), service("checkout")).consume(CTX, empty).toCompletableFuture().join();
+        filterProcessor(MatchSpec.all(), service("checkout")).consume(CTX, empty);
         assertThat(next.received()).containsExactly(empty);
     }
 
     @Test
-    void aProfilesPayloadKeepsOnlyTheMatchingResourceGroup() {
+    void aProfilesPayloadKeepsOnlyTheMatchingResourceGroup() throws InterruptedException {
         var batch = new ProfilesData(List.of(
                 profiles("checkout", "0102030405060708090a0b0c0d0e0f10"),
                 profiles("billing", "1112131415161718191a1b1c1d1e1f20")));
@@ -229,7 +227,7 @@ class FilterProcessorTest {
                 context, SignalDescriptor.PROFILES, FilterConfig.keep(service("billing")),
                 profilesNext);
 
-        processor.consume(CTX, Payload.of(SignalDescriptor.PROFILES, batch)).toCompletableFuture().join();
+        processor.consume(CTX, Payload.of(SignalDescriptor.PROFILES, batch));
 
         assertThat(profilesNext.received()).singleElement().satisfies(forwarded ->
                 assertThat(forwarded.data().resourceProfiles()).containsExactly(batch.resourceProfiles().get(1)));

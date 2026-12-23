@@ -49,7 +49,7 @@ class GrpcTransportTest {
 
     @DisplayName("round-trips every signal losslessly")
     @Test
-    void roundTripsEverySignal() {
+    void roundTripsEverySignal() throws InterruptedException {
         var traces = new AtomicReference<TracesData>();
         var metrics = new AtomicReference<MetricsData>();
         var logs = new AtomicReference<LogsData>();
@@ -65,14 +65,14 @@ class GrpcTransportTest {
         var sentMetrics = TransportFixtures.richMetricsData();
         var sentLogs = TransportFixtures.richLogsData();
 
-        assertThat(exporter.export(TRACES, sentTraces).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, sentTraces))
                 .isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(exporter.export(METRICS, sentMetrics).toCompletableFuture().join())
+        assertThat(exporter.export(METRICS, sentMetrics))
                 .isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(exporter.export(LOGS, sentLogs).toCompletableFuture().join())
+        assertThat(exporter.export(LOGS, sentLogs))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         var sentProfiles = TransportFixtures.profilesData();
-        assertThat(exporter.export(PROFILES, sentProfiles).toCompletableFuture().join())
+        assertThat(exporter.export(PROFILES, sentProfiles))
                 .isInstanceOf(DeliveryResult.Accepted.class);
 
         assertThat(traces.get()).isEqualTo(sentTraces);
@@ -83,15 +83,15 @@ class GrpcTransportTest {
 
     @DisplayName("a consumer that throws an Error gives its admission permit back")
     @Test
-    void aFatalConsumerErrorReleasesItsAdmissionPermit() {
+    void aFatalConsumerErrorReleasesItsAdmissionPermit() throws InterruptedException {
         var throwing = new AtomicBoolean(true);
         var consumer = new SignalConsumer<TracesData>() {
             @Override
-            public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<TracesData> data) {
+            public DeliveryResult consume(ConsumeContext context, Payload<TracesData> data) throws InterruptedException {
                 if (throwing.getAndSet(false)) {
                     throw new StackOverflowError("simulated");
                 }
-                return DeliveryResult.acceptedStage(new Provenance(
+                return DeliveryResult.accepted(new Provenance(
                         ComponentId.parse("test"), ComponentKind.EXPORTER, TRACES));
             }
         };
@@ -102,23 +102,22 @@ class GrpcTransportTest {
 
         // The Error escapes the dispatcher, so the receiver answers with a non-retryable gRPC status
         // the exporter reports as a permanent rejection.
-        assertThat(exporter.export(TRACES, traces).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, traces))
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected ->
                         assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT));
 
-        assertThat(exporter.export(TRACES, traces).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, traces))
                 .isInstanceOf(DeliveryResult.Accepted.class);
     }
 
     @DisplayName("propagates partial success")
     @Test
-    void propagatesPartialSuccess() {
+    void propagatesPartialSuccess() throws InterruptedException {
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, Consumers.partial(1L, "one span rejected")));
         var result = exporterTo(receiver)
                 .export(TRACES, Fixtures.traceData(
-                        Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
-                .toCompletableFuture().join();
+                        Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)));
 
         assertThat(result).isInstanceOf(DeliveryResult.Partial.class);
         assertThat(((DeliveryResult.Partial) result).rejectedItems()).isEqualTo(1L);
@@ -126,29 +125,29 @@ class GrpcTransportTest {
 
     @DisplayName("bounds a client-requested deadline to the configured cap and honours a shorter one")
     @Test
-    void boundsClientRequestedDeadline() {
+    void boundsClientRequestedDeadline() throws InterruptedException {
         var seen = new AtomicReference<Deadline>();
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().maxClientTimeout(Duration.ofSeconds(5)))
                 .route(TRACES, (context, payload) -> {
                     seen.set(context.deadline());
-                    return CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV));
+                    return DeliveryResult.accepted(Consumers.PROV);
                 }));
         var clock = Clock.systemUTC();
 
         assertThat(exporterTo(receiver, Duration.ofHours(1))
-                        .export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+                        .export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(seen.get().remaining(clock)).isPositive().isLessThanOrEqualTo(Duration.ofSeconds(5));
 
         assertThat(exporterTo(receiver, Duration.ofSeconds(2))
-                        .export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+                        .export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(seen.get().remaining(clock)).isPositive().isLessThanOrEqualTo(Duration.ofSeconds(2));
     }
 
     @DisplayName("gzip compression round-trips")
     @Test
-    void gzipRoundTrips() {
+    void gzipRoundTrips() throws InterruptedException {
         var received = new AtomicReference<TracesData>();
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, Consumers.record(TRACES, received)));
@@ -164,18 +163,18 @@ class GrpcTransportTest {
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
-        assertThat(exporter.export(TRACES, sent).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, sent))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(received.get()).isEqualTo(sent);
     }
 
     @DisplayName("an unrouted signal surfaces as retryable UNAVAILABLE")
     @Test
-    void unroutedSignalSurfacesAsUnavailable() {
+    void unroutedSignalSurfacesAsUnavailable() throws InterruptedException {
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder()));
         var exporter = exporterTo(receiver);
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
                     assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
@@ -185,12 +184,12 @@ class GrpcTransportTest {
 
     @DisplayName("configured headers reach the consumer alongside the telemetry")
     @Test
-    void headersReachTheConsumer() {
+    void headersReachTheConsumer() throws InterruptedException {
         var headers = new AtomicReference<Map<String, List<String>>>();
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, (context, payload) -> {
                     headers.set(context.metadata().headers());
-                    return DeliveryResult.acceptedStage(Consumers.PROV);
+                    return DeliveryResult.accepted(Consumers.PROV);
                 }));
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
@@ -203,18 +202,18 @@ class GrpcTransportTest {
                 .start();
         cleanup.client(exporter);
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(headers.get()).containsEntry("authorization", List.of("Bearer token"));
     }
 
     @DisplayName("a retryable rejection with a cause surfaces as retryable")
     @Test
-    void rejectionWithCause() {
+    void rejectionWithCause() throws InterruptedException {
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(TRACES, Consumers.retryableWithCause("downstream flaked", new IllegalStateException("boom"))));
 
-        assertThat(exporterTo(receiver).export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporterTo(receiver).export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
                     assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);

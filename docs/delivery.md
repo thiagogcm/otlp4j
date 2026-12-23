@@ -54,9 +54,9 @@ An unknown failure is retryable, as in the OpenTelemetry Collector, because a pe
 
 ## Request context and ownership
 
-`ConsumeContext` carries client headers, a deadline, cancellation, and the [spans](tracing.md#how-the-spans-connect) the telemetry comes from. Receivers capture it for each request, so processors can route and enforce admission rules.
+`ConsumeContext` carries client headers, a deadline, and the [spans](tracing.md#how-the-spans-connect) the telemetry comes from. Receivers capture it for each request, so processors can route and enforce admission rules.
 
-An exporter queue refuses a payload whose request is cancelled or past its deadline. Once it has accepted a payload, neither affects it any more: the queue delivers it within the time budget of the exporter. A queue that batches keeps only the client headers it is [partitioned by](queues.md#batching). A queue that does not batch keeps those that the OTLP exporter [forwards](exporting.md#forward-client-headers).
+A request that nobody waits for any more is cancelled by interrupting the thread that carries it. An exporter queue refuses a payload whose request is past its deadline. Once it has accepted a payload, neither affects it any more: the queue delivers it within the time budget of the exporter. A queue that batches keeps only the client headers it is [partitioned by](queues.md#batching). A queue that does not batch keeps those that the OTLP exporter [forwards](exporting.md#forward-client-headers).
 
 ## Flush reports
 

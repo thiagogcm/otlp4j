@@ -74,7 +74,7 @@ final class BatchDelivery<T> {
                     groups.push(group.subList(group.size() / 2, group.size()));
                     groups.push(group.subList(0, group.size() / 2));
                 } else {
-                    var context = ConsumeContext.of(batch.metadata(), Deadline.never(), origins(group));
+                    var context = new ConsumeContext(batch.metadata(), Deadline.never(), origins(group));
                     if (merged.stream().allMatch(request -> requests.deliver(request, context))) {
                         storage.remove(stored(group));
                         groups.pop();

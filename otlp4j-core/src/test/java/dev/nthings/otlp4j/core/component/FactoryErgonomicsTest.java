@@ -27,7 +27,7 @@ class FactoryErgonomicsTest {
 
     @Test
     @DisplayName("map rejects a wrong-signal creation")
-    void processorRejectsWrongSignal() {
+    void processorRejectsWrongSignal() throws Exception {
         var factory = ProcessorFactory.map("enrich", TRACES, value -> value);
         assertThatThrownBy(() -> factory.create(
                         new CreateContext(ID, base()), ComponentConfig.NONE, METRICS, sink(METRICS, new AtomicReference<>())))
@@ -36,14 +36,13 @@ class FactoryErgonomicsTest {
 
     @Test
     @DisplayName("a map processor forwards the transformed typed batch")
-    void mapForwards() {
+    void mapForwards() throws Exception {
         var seen = new AtomicReference<Payload<TracesData>>();
         var factory = ProcessorFactory.map("enrich", TRACES, value -> traces(2));
         var processor = factory.create(
                 new CreateContext(ID, base()), ComponentConfig.NONE, TRACES, sink(TRACES, seen));
 
-        var result = processor.consume(ConsumeContext.defaults(), Payload.of(TRACES, traces(1)))
-                .toCompletableFuture().join();
+        var result = processor.consume(ConsumeContext.defaults(), Payload.of(TRACES, traces(1)));
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(seen.get()).isNotNull();
@@ -52,14 +51,13 @@ class FactoryErgonomicsTest {
 
     @Test
     @DisplayName("a filter processor drops a non-matching batch")
-    void filterDrops() {
+    void filterDrops() throws Exception {
         var seen = new AtomicReference<Payload<TracesData>>();
         var factory = ProcessorFactory.filter("keep", TRACES, value -> false);
         var processor = factory.create(
                 new CreateContext(ID, base()), ComponentConfig.NONE, TRACES, sink(TRACES, seen));
 
-        var result = processor.consume(ConsumeContext.defaults(), Payload.of(TRACES, traces(1)))
-                .toCompletableFuture().join();
+        var result = processor.consume(ConsumeContext.defaults(), Payload.of(TRACES, traces(1)));
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(seen.get()).isNull();
@@ -67,17 +65,17 @@ class FactoryErgonomicsTest {
 
     @Test
     @DisplayName("ExporterFactory.of delegates typed payloads with facet provenance")
-    void exporterDelegates() {
+    void exporterDelegates() throws Exception {
         var seenProvenance = new AtomicReference<Provenance>();
         var seenData = new AtomicReference<Payload<?>>();
         var factory = ExporterFactory.of("capture", (ctx, data, provenance) -> {
             seenProvenance.set(provenance);
             seenData.set(data);
-            return DeliveryResult.acceptedStage(provenance);
+            return DeliveryResult.accepted(provenance);
         });
         var exporter = factory.create(new CreateContext(ID, base()), ComponentConfig.NONE, TRACES);
         var payload = Payload.of(TRACES, traces(1));
-        var result = exporter.consume(ConsumeContext.defaults(), payload).toCompletableFuture().join();
+        var result = exporter.consume(ConsumeContext.defaults(), payload);
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(seenData.get()).isSameAs(payload);
@@ -93,9 +91,9 @@ class FactoryErgonomicsTest {
             AtomicReference<? super Payload<M>> seen) {
         return new SignalConsumer<>() {
             @Override
-            public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<M> data) {
+            public DeliveryResult consume(ConsumeContext context, Payload<M> data) throws InterruptedException {
                 seen.set(data);
-                return DeliveryResult.acceptedStage(new Provenance(ID, ComponentKind.EXPORTER, signal));
+                return DeliveryResult.accepted(new Provenance(ID, ComponentKind.EXPORTER, signal));
             }
         };
     }

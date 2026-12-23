@@ -75,7 +75,7 @@ class JsonTelemetryTest {
         var receiver = OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP);
         var port = GATEWAYS.start(receiver, (_, payload, provenance) -> {
             received.add(payload.data());
-            return DeliveryResult.acceptedStage(provenance);
+            return DeliveryResult.accepted(provenance);
         });
 
         try (var client = new HttpWireClient(port, ClientTls.PLAINTEXT)) {

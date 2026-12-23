@@ -61,15 +61,13 @@ class RuntimeBehaviourTest {
     }
 
     @Test
-    void fanOutDeliversToAllPeersAndMergesAccepted() {
+    void fanOutDeliversToAllPeersAndMergesAccepted() throws InterruptedException {
         var runtime = fanOutGateway(null).build();
         runtime.start();
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
         var result = tracesConsumer(receiver.consumers())
-                .consume(ConsumeContext.defaults(), payload)
-                .toCompletableFuture()
-                .join();
+                .consume(ConsumeContext.defaults(), payload);
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(log.events()).contains("consume:otlpexp/a", "consume:otlpexp/b");
@@ -77,7 +75,7 @@ class RuntimeBehaviourTest {
     }
 
     @Test
-    void twoPipelinesJoiningTheSameReceiverAndExporterDeliverOnce() {
+    void twoPipelinesJoiningTheSameReceiverAndExporterDeliverOnce() throws InterruptedException {
         var recv = new Fakes.ReceiverFactoryImpl("otlp", log, null);
         var exp = new Fakes.ExporterFactoryImpl("otlpexp", log, null, null);
         var gw = Gateway.builder();
@@ -90,9 +88,7 @@ class RuntimeBehaviourTest {
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
         var result = tracesConsumer(receiver.consumers())
-                .consume(ConsumeContext.defaults(), payload)
-                .toCompletableFuture()
-                .join();
+                .consume(ConsumeContext.defaults(), payload);
 
         // The second pipeline repeats an edge the graph already holds, so the exporter is fed once.
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
@@ -101,7 +97,7 @@ class RuntimeBehaviourTest {
     }
 
     @Test
-    void anExporterSharedByOverlappingProcessorlessPipelinesReceivesAPayloadOnce() {
+    void anExporterSharedByOverlappingProcessorlessPipelinesReceivesAPayloadOnce() throws InterruptedException {
         var gw = Gateway.builder();
         var in = gw.receiver(R, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
         var first = gw.exporter(E1, new Fakes.ExporterFactoryImpl("otlpexp", log, null, null), Fakes.Config.ok());
@@ -112,7 +108,7 @@ class RuntimeBehaviourTest {
         runtime.start();
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
-        tracesConsumer(receiver.consumers()).consume(ConsumeContext.defaults(), payload).toCompletableFuture().join();
+        tracesConsumer(receiver.consumers()).consume(ConsumeContext.defaults(), payload);
 
         assertThat(log.events()).filteredOn(event -> event.startsWith("consume:"))
                 .containsExactlyInAnyOrder("consume:otlpexp/a", "consume:otlpexp/b");
@@ -120,7 +116,7 @@ class RuntimeBehaviourTest {
     }
 
     @Test
-    void aProcessorHandleUsedByTwoPipelinesGetsOneInstancePerPipeline() {
+    void aProcessorHandleUsedByTwoPipelinesGetsOneInstancePerPipeline() throws InterruptedException {
         var p = ComponentId.parse("redact");
         var gw = Gateway.builder();
         var in = gw.receiver(R, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
@@ -133,7 +129,7 @@ class RuntimeBehaviourTest {
         runtime.start();
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
-        tracesConsumer(receiver.consumers()).consume(ConsumeContext.defaults(), payload).toCompletableFuture().join();
+        tracesConsumer(receiver.consumers()).consume(ConsumeContext.defaults(), payload);
 
         assertThat(log.events()).filteredOn("create:redact"::equals).hasSize(2);
         assertThat(log.events()).filteredOn(event -> event.startsWith("consume:")).containsExactlyInAnyOrder(
@@ -142,7 +138,7 @@ class RuntimeBehaviourTest {
     }
 
     @Test
-    void fanOutMergePropagatesAPeerRejection() {
+    void fanOutMergePropagatesAPeerRejection() throws InterruptedException {
         var rejection = DeliveryResult.permanent(
                 "downstream refused", new Provenance(E2, ComponentKind.EXPORTER, TRACES));
         var runtime = fanOutGateway(rejection).build();
@@ -150,9 +146,7 @@ class RuntimeBehaviourTest {
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
         var result = tracesConsumer(receiver.consumers())
-                .consume(ConsumeContext.defaults(), payload)
-                .toCompletableFuture()
-                .join();
+                .consume(ConsumeContext.defaults(), payload);
 
         assertThat(result).isInstanceOf(DeliveryResult.Rejected.class);
         assertThat(((DeliveryResult.Rejected) result).disposition()).isEqualTo(Disposition.PERMANENT);
@@ -160,7 +154,7 @@ class RuntimeBehaviourTest {
     }
 
     @Test
-    void fanOutWithProcessorBranchBuildsAndDelivers() {
+    void fanOutWithProcessorBranchBuildsAndDelivers() throws InterruptedException {
         var p = ComponentId.parse("redact");
         var eSecond = ComponentId.parse("otlpexp/second");
         var recv = new Fakes.ReceiverFactoryImpl("otlp", log, null);
@@ -180,9 +174,7 @@ class RuntimeBehaviourTest {
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
         var result = tracesConsumer(receiver.consumers())
-                .consume(ConsumeContext.defaults(), payload)
-                .toCompletableFuture()
-                .join();
+                .consume(ConsumeContext.defaults(), payload);
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(log.events()).contains("consume:redact", "consume:otlpexp/a", "consume:otlpexp/second");

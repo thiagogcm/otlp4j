@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 /// OTLP/gRPC on a grpc-java channel, whose one connection carries every request.
@@ -90,7 +91,7 @@ final class GrpcWire implements Wire {
     }
 
     @Override
-    public CompletableFuture<Outcome> send(Request request, Duration timeout) {
+    public Outcome send(Request request, Duration timeout) throws InterruptedException {
         // The headers are the caller's, so a bad one must fail before the call exists.
         var headers = metadata(request.headers());
         // After a failed connection the channel waits up to two minutes before it tries another, and
@@ -117,12 +118,14 @@ final class GrpcWire implements Wire {
         call.request(1);
         call.sendMessage(request.body());
         call.halfClose();
-        outcome.whenComplete((settled, failure) -> {
-            if (outcome.isCancelled()) {
-                call.cancel("the export was abandoned", null);
-            }
-        });
-        return outcome;
+        try {
+            return outcome.get();
+        } catch (InterruptedException abandoned) {
+            call.cancel("the export was abandoned", null);
+            throw abandoned;
+        } catch (ExecutionException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private static Outcome settled(Request request, byte[] response) {

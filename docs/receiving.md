@@ -51,7 +51,7 @@ The receiver decompresses gzip requests without any setting. It does not compres
 | gRPC | The client's `grpc-timeout`, or `maxClientTimeout` when that is shorter or the client sends none |
 | HTTP | `maxClientTimeout` for the request to arrive, then again for it to be processed |
 
-The consumer sees the limit on processing through `ConsumeContext.deadline()`. When a request outlasts it, the receiver cancels the context and tells the client to [try again](#responses). It also cancels the context when the client disconnects. An HTTP client whose request takes too long to arrive is disconnected, and so is one that sends nothing for 60 seconds.
+The consumer sees the limit on processing through `ConsumeContext.deadline()`. When a request outlasts it, the receiver interrupts the consumer and tells the client to [try again](#responses). It also interrupts the consumer when the client disconnects. An HTTP client whose request takes too long to arrive is disconnected, and so is one that sends nothing for 60 seconds.
 
 ## HTTP content types
 

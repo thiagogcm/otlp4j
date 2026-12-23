@@ -29,8 +29,6 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 
@@ -157,7 +155,7 @@ final class Fakes {
             implements Processor<T>, Scripted {
 
         @Override
-        public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
+        public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
             log.record("consume:" + id);
             return next.consume(context, data);
         }
@@ -202,10 +200,9 @@ final class Fakes {
             implements Exporter<T>, Scripted {
 
         @Override
-        public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
+        public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
             log.record("consume:" + id);
-            return CompletableFuture.completedFuture(
-                    outcome != null ? outcome : DeliveryResult.accepted(provenance()));
+            return outcome != null ? outcome : DeliveryResult.accepted(provenance());
         }
 
         private Provenance provenance() {
@@ -253,10 +250,9 @@ final class Fakes {
             implements Connector<I>, Scripted {
 
         @Override
-        public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<I> data) {
+        public DeliveryResult consume(ConsumeContext context, Payload<I> data) throws InterruptedException {
             log.record("consume:" + id);
-            return CompletableFuture.completedFuture(
-                    DeliveryResult.accepted(new Provenance(id, ComponentKind.CONNECTOR, pair.from())));
+            return DeliveryResult.accepted(new Provenance(id, ComponentKind.CONNECTOR, pair.from()));
         }
     }
 

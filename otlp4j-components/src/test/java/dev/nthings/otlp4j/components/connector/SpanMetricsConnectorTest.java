@@ -72,7 +72,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("reports the calls, errors, and durations of each operation of a service across its instances")
     @Test
-    void reportsRateErrorsAndDuration() {
+    void reportsRateErrorsAndDuration() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder()
                 .durationBounds(Duration.ofMillis(10), Duration.ofMillis(100), Duration.ofSeconds(1)));
 
@@ -119,7 +119,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("cumulative points keep growing from one start, also through an interval without spans")
     @Test
-    void cumulativePointsGrowFromOneStart() {
+    void cumulativePointsGrowFromOneStart() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder());
 
         submit(service("checkout"), span("pay"), span("pay"));
@@ -136,7 +136,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("delta points cover only their own window, and a window without spans emits nothing")
     @Test
-    void deltaPointsCoverTheirOwnWindow() {
+    void deltaPointsCoverTheirOwnWindow() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder().temporality(AggregationTemporality.DELTA));
 
         submit(service("checkout"), span("pay"), span("pay"));
@@ -152,7 +152,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("a delta window the destination refuses for now is part of the next one")
     @Test
-    void retryablyRefusedDeltaIsMergedIntoTheNext() {
+    void retryablyRefusedDeltaIsMergedIntoTheNext() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder().temporality(AggregationTemporality.DELTA));
 
         destination = provenance -> DeliveryResult.retryable("queue full", provenance);
@@ -168,7 +168,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("a destination that refuses the last window makes the shutdown fail")
     @Test
-    void refusedLastWindowFailsTheShutdown() {
+    void refusedLastWindowFailsTheShutdown() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder());
         submit(service("checkout"), span("pay"));
 
@@ -179,7 +179,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("a shutdown that runs out of time during an emission still emits the last window")
     @Test
-    void lastWindowIsEmittedAfterTheShutdownTimedOut() {
+    void lastWindowIsEmittedAfterTheShutdownTimedOut() throws InterruptedException {
         var delivering = new CountDownLatch(1);
         var answered = new CompletableFuture<Void>();
         destination = provenance -> {
@@ -205,7 +205,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("spans beyond the series limit are counted in the overflow series")
     @Test
-    void spansBeyondTheLimitOverflow() {
+    void spansBeyondTheLimitOverflow() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder().maxSeries(2));
 
         submit(service("checkout"), span("a"));
@@ -226,7 +226,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("a cumulative series ends after its expiration and starts anew with its next span")
     @Test
-    void idleSeriesEndsAndStartsAnew() {
+    void idleSeriesEndsAndStartsAnew() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder().seriesExpiration(Duration.ofMinutes(2)));
 
         submit(service("checkout"), span("pay"), span("pay"));
@@ -244,7 +244,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("a series that expires while the destination is down is kept until its last values are delivered")
     @Test
-    void expiredSeriesIsKeptUntilDelivered() {
+    void expiredSeriesIsKeptUntilDelivered() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder().seriesExpiration(Duration.ofMinutes(2)));
 
         submit(service("checkout"), span("pay"), span("pay"));
@@ -263,7 +263,7 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("dimensions come from the span, or else from its resource")
     @Test
-    void dimensionsComeFromTheSpanOrItsResource() {
+    void dimensionsComeFromTheSpanOrItsResource() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder().dimensions("http.route", "deployment.environment.name"));
 
         var routed = span("GET").toBuilder()
@@ -284,17 +284,18 @@ class SpanMetricsConnectorTest {
 
     @DisplayName("counts every span once while periodic emissions and the shutdown race with submissions")
     @Test
-    void countsEverySpanOnceUnderConcurrency() {
+    void countsEverySpanOnceUnderConcurrency() throws InterruptedException {
         start(SpanMetricsConnectorConfig.builder()
                 .temporality(AggregationTemporality.DELTA)
                 .interval(Duration.ofMillis(1)));
 
         try (var senders = Executors.newVirtualThreadPerTaskExecutor()) {
             for (var sender = 0; sender < 8; sender++) {
-                senders.execute(() -> {
+                senders.submit(() -> {
                     for (var batch = 0; batch < 500; batch++) {
                         submit(service("checkout"), span("pay"), span("refund"));
                     }
+                    return null;
                 });
             }
         }
@@ -312,7 +313,7 @@ class SpanMetricsConnectorTest {
                 ComponentId.parse("span_metrics"), new SpanMetricsConnectorFactory(), config.build());
         var out = builder.exporter(ComponentId.parse("out"), ExporterFactory.of("capture", (context, data, provenance) -> {
             emitted.add((MetricsData) data.data());
-            return CompletableFuture.completedFuture(destination.apply(provenance));
+            return destination.apply(provenance);
         }));
         builder.pipeline(PipelineId.of(TRACES), path -> path.from(in).to(connector));
         builder.pipeline(PipelineId.of(METRICS), path -> path.from(connector).to(out));
@@ -321,9 +322,8 @@ class SpanMetricsConnectorTest {
         spans = gateway.input(in);
     }
 
-    private void submit(Resource resource, Span... batch) {
-        var result = spans.submit(TracesData.of(resource, InstrumentationScope.EMPTY, List.of(batch)))
-                .toCompletableFuture().join();
+    private void submit(Resource resource, Span... batch) throws InterruptedException {
+        var result = spans.submit(TracesData.of(resource, InstrumentationScope.EMPTY, List.of(batch)));
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
     }
 

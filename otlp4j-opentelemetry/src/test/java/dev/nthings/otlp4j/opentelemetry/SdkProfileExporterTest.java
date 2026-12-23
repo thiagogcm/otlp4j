@@ -46,7 +46,7 @@ final class SdkProfileExporterTest {
         var input = new RecordingInput<>(SignalDescriptor.PROFILES);
         var exporter = SdkProfileExporters.profiles(input);
 
-        var result = exporter.export(List.of(profile("reserveStock"), profile("chargeCard")));
+        var result = exporter.export(List.of(profile("reserveStock"), profile("chargeCard"))).join(5, TimeUnit.SECONDS);
 
         assertThat(result.isSuccess()).isTrue();
         var batch = input.batches.getFirst();
@@ -66,7 +66,7 @@ final class SdkProfileExporterTest {
     void mapsEveryField() {
         var input = new RecordingInput<>(SignalDescriptor.PROFILES);
 
-        SdkProfileExporters.profiles(input).export(List.of(profile("handle")));
+        SdkProfileExporters.profiles(input).export(List.of(profile("handle"))).join(5, TimeUnit.SECONDS);
 
         var profile = input.batches.getFirst().profiles().getFirst();
         assertThat(profile.profileId()).isEqualTo(PROFILE_ID);
@@ -108,7 +108,7 @@ final class SdkProfileExporterTest {
         var input = new RecordingInput<>(SignalDescriptor.PROFILES);
 
         SdkProfileExporters.profiles(input).export(List.of(
-                bareProfile(SampleData.create(0, List.of(), 0, List.of(1L), List.of()), List.of())));
+                bareProfile(SampleData.create(0, List.of(), 0, List.of(1L), List.of()), List.of()))).join(5, TimeUnit.SECONDS);
 
         var profile = input.batches.getFirst().profiles().getFirst();
         assertThat(profile.sampleType()).isEqualTo(Profile.ValueType.EMPTY);
@@ -123,7 +123,7 @@ final class SdkProfileExporterTest {
         var input = new RecordingInput<>(SignalDescriptor.PROFILES);
 
         var result = SdkProfileExporters.profiles(input).export(List.of(
-                bareProfile(SampleData.create(7, List.of(), 0, List.of(1L), List.of()), List.of())));
+                bareProfile(SampleData.create(7, List.of(), 0, List.of(1L), List.of()), List.of()))).join(5, TimeUnit.SECONDS);
 
         assertThat(result.join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
         assertThat(input.batches).isEmpty();
@@ -135,11 +135,11 @@ final class SdkProfileExporterTest {
         var input = new RecordingInput<>(SignalDescriptor.PROFILES);
         var exporter = SdkProfileExporters.profiles(input);
 
-        assertThat(exporter.export(List.of()).isSuccess()).isTrue();
+        assertThat(exporter.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(input.batches).isEmpty();
 
         assertThat(exporter.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(exporter.export(List.of()).isSuccess()).isFalse();
+        assertThat(exporter.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
     }
 
     @DisplayName("flush and shutdown reach the borrowed input")
@@ -163,7 +163,7 @@ final class SdkProfileExporterTest {
         var input = new RecordingInput<>(SignalDescriptor.PROFILES);
         var profile = profile("handle");
 
-        SdkProfileExporters.profiles(input).export(List.of(profile));
+        SdkProfileExporters.profiles(input).export(List.of(profile)).join(5, TimeUnit.SECONDS);
 
         assertThat(profile.getOriginalPayload().remaining()).isEqualTo(2);
     }
@@ -174,7 +174,7 @@ final class SdkProfileExporterTest {
         var input = new RecordingInput<>(SignalDescriptor.PROFILES);
 
         SdkProfileExporters.profiles(input).export(List.of(
-                bareProfile(SampleData.create(0, List.of(0), 0, List.of(1L), List.of()), List.of(0))));
+                bareProfile(SampleData.create(0, List.of(0), 0, List.of(1L), List.of()), List.of(0)))).join(5, TimeUnit.SECONDS);
 
         var profile = input.batches.getFirst().profiles().getFirst();
         assertThat(profile.attributes().isEmpty()).isTrue();

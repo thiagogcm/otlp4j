@@ -59,7 +59,7 @@ class GracefulShutdownTest {
         var batch = Fixtures.traceData(Fixtures.span("graceful", Span.Kind.SERVER));
 
         var exporter = exporterTo(grpc, port);
-        assertThat(exporter.export(TRACES, batch).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, batch))
                 .isInstanceOf(DeliveryResult.Accepted.class);
 
         receiver.shutdown(Duration.ofSeconds(20));
@@ -75,7 +75,7 @@ class GracefulShutdownTest {
         var batch = Fixtures.traceData(Fixtures.span("drain", Span.Kind.SERVER));
         var exporter = exporterTo(grpc, port);
 
-        var inflight = exporter.export(TRACES, batch).toCompletableFuture();
+        var inflight = Background.call(() -> exporter.export(TRACES, batch));
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
 
         var shutdown = Background.run(() -> receiver.shutdown(Duration.ofSeconds(20)));
@@ -86,9 +86,9 @@ class GracefulShutdownTest {
         shutdown.get(20, TimeUnit.SECONDS);
     }
 
-    private void assertRefused(boolean grpc, int port, TracesData batch) {
+    private void assertRefused(boolean grpc, int port, TracesData batch) throws InterruptedException {
         var exporter = exporterTo(grpc, port);
-        assertThat(exporter.export(TRACES, batch).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, batch))
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected ->
                         assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE));
     }

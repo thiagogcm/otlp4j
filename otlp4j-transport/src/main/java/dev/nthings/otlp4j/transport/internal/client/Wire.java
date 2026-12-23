@@ -9,7 +9,6 @@ import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.Nullable;
 
 /// Sends encoded export requests to one endpoint over one protocol, one attempt at a time.
@@ -54,12 +53,12 @@ interface Wire {
                 implements Outcome {}
     }
 
-    /// Makes one attempt.
+    /// Makes one attempt and waits for its end.
     ///
     /// @param timeout the time the attempt may take
-    /// @return a future that never completes exceptionally; cancelling it aborts the attempt
     /// @throws IllegalArgumentException when a header cannot be sent over this protocol
-    CompletableFuture<Outcome> send(Request request, Duration timeout);
+    /// @throws InterruptedException     when the thread was interrupted, which aborts the attempt
+    Outcome send(Request request, Duration timeout) throws InterruptedException;
 
     /// Closes the connections within `budget` and aborts the attempts still in flight.
     void close(TimeBudget budget) throws InterruptedException;

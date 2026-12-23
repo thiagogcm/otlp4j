@@ -32,7 +32,7 @@ All packages below have the prefix `dev.nthings.otlp4j.core`. To implement these
 | --- | --- | --- |
 | `.signal` | `SignalDescriptor<T>`, `SignalPair<I, O>`, `Payload<T>`, `PayloadSizer`, `PayloadCodec<T>` | Signal identity, batch views, and payload weight and storage |
 | `.consumer` | `SignalConsumer<T>`, `SignalConsumers`, `TelemetryInput<T>` | Delivery callbacks and application input |
-| `.consumer` | `ConsumeContext`, `RequestContext`, `ClientMetadata`, `Deadline`, `TraceContext` | Request metadata, time budget, cancellation, and the spans a payload comes from |
+| `.consumer` | `ConsumeContext`, `ClientMetadata`, `Deadline`, `TraceContext` | Request metadata, time budget, and the spans a payload comes from |
 | `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector<I>` | Lifecycle and processing components |
 | `.component` | Component factories, `ComponentConfig`, `ComponentId`, `ComponentKind` | Construction, configuration, identity |
 | `.component` | `ComponentContext`, `CreateContext`, `TimeBudget`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |

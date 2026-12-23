@@ -27,7 +27,7 @@ public final class EmbeddedPipelineDemo {
     private EmbeddedPipelineDemo() {
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws InterruptedException {
         var endpoint = System.getenv().getOrDefault("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317");
         if (!endpoint.contains("://")) {
             endpoint = "http://" + endpoint;
@@ -41,7 +41,7 @@ public final class EmbeddedPipelineDemo {
                 .build()) {
             traces.start();
             var batch = sampleTraces();
-            var result = traces.submit(batch).toCompletableFuture().join();
+            var result = traces.submit(batch);
             log.info("submitted {} spans to {}: {}", batch.spanCount(), endpoint, result);
             traces.shutdown(Duration.ofSeconds(5));
         }

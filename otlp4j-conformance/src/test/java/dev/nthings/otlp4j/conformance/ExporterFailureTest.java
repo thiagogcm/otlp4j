@@ -40,7 +40,7 @@ class ExporterFailureTest {
     @ParameterizedTest
     @ValueSource(ints = {408, 429, 502, 503, 504})
     @DisplayName("an HTTP status that OTLP says to retry is a retryable rejection")
-    void httpRetryableStatus(int status) {
+    void httpRetryableStatus(int status) throws InterruptedException {
         var rejected = rejected(export(HttpAnswer.of(status)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
@@ -51,7 +51,7 @@ class ExporterFailureTest {
     @ParameterizedTest
     @ValueSource(ints = {400, 401, 403, 404, 413, 500, 501, 301})
     @DisplayName("any other HTTP status but 2xx is a permanent rejection")
-    void httpPermanentStatus(int status) {
+    void httpPermanentStatus(int status) throws InterruptedException {
         var rejected = rejected(export(HttpAnswer.of(status)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
@@ -61,7 +61,7 @@ class ExporterFailureTest {
 
     @Test
     @DisplayName("the wait of a Retry-After header is passed on, unless the policy ignores it")
-    void httpRetryAfter() {
+    void httpRetryAfter() throws InterruptedException {
         var answer = HttpAnswer.of(503, "Retry-After", "7");
 
         assertThat(rejected(export(answer)).retryAfter()).isEqualTo(Duration.ofSeconds(7));
@@ -70,7 +70,7 @@ class ExporterFailureTest {
 
     @Test
     @DisplayName("a rejection keeps the message of the status that the server sends")
-    void httpRejectionMessage() {
+    void httpRejectionMessage() throws InterruptedException {
         var status = com.google.rpc.Status.newBuilder().setCode(3).setMessage("bad span").build();
         var answer = HttpAnswer.of(400, status.toByteArray(), "Content-Type", HttpWireClient.PROTOBUF);
 
@@ -79,7 +79,7 @@ class ExporterFailureTest {
 
     @Test
     @DisplayName("a 2xx is accepted without a body, or with one that does not claim to be protobuf")
-    void httpSuccessWithoutAnOtlpResponse() {
+    void httpSuccessWithoutAnOtlpResponse() throws InterruptedException {
         var body = "<html>ok</html>".getBytes(StandardCharsets.UTF_8);
 
         assertThat(export(HttpAnswer.of(200, "Content-Type", HttpWireClient.PROTOBUF)))
@@ -91,7 +91,7 @@ class ExporterFailureTest {
 
     @Test
     @DisplayName("a 2xx that cannot be read is permanent, because a retry would repeat data that was accepted")
-    void httpUnreadableSuccess() {
+    void httpUnreadableSuccess() throws InterruptedException {
         var malformed = HttpAnswer.of(
                 200, new byte[] {(byte) 0xFF, (byte) 0xFF, 0x01}, "Content-Type", HttpWireClient.PROTOBUF);
         var tooLong = HttpAnswer.of(200, new byte[256], "Content-Type", HttpWireClient.PROTOBUF);
@@ -103,7 +103,7 @@ class ExporterFailureTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     @DisplayName("the wait of a gRPC pushback is passed on, unless the policy ignores it")
-    void grpcPushback(boolean afterHeaders) {
+    void grpcPushback(boolean afterHeaders) throws InterruptedException {
         var answer = grpc(Status.UNAVAILABLE, pushback(250), afterHeaders);
 
         var rejected = rejected(export(answer));
@@ -116,7 +116,7 @@ class ExporterFailureTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     @DisplayName("a negative pushback is permanent, even when the policy ignores the waits of the server")
-    void grpcNegativePushback(boolean afterHeaders) {
+    void grpcNegativePushback(boolean afterHeaders) throws InterruptedException {
         var answer = grpc(Status.UNAVAILABLE, pushback(-1), afterHeaders);
 
         assertPermanentDownstream(export(answer));
@@ -126,7 +126,7 @@ class ExporterFailureTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     @DisplayName("RESOURCE_EXHAUSTED is retryable only with a RetryInfo")
-    void grpcResourceExhausted(boolean afterHeaders) {
+    void grpcResourceExhausted(boolean afterHeaders) throws InterruptedException {
         var rejected = rejected(export(grpc(Status.RESOURCE_EXHAUSTED, retryInfo(2), afterHeaders)));
         assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
         assertThat(rejected.retryAfter()).isEqualTo(Duration.ofSeconds(2));
@@ -138,7 +138,7 @@ class ExporterFailureTest {
     @EnumSource(value = Status.Code.class, names = {
             "CANCELLED", "DEADLINE_EXCEEDED", "ABORTED", "OUT_OF_RANGE", "UNAVAILABLE", "DATA_LOSS"})
     @DisplayName("a gRPC status that OTLP says to retry is a retryable rejection")
-    void grpcRetryableStatus(Status.Code code) {
+    void grpcRetryableStatus(Status.Code code) throws InterruptedException {
         assertThat(rejected(export(GrpcAnswer.of(code.toStatus()))).disposition()).isEqualTo(Disposition.RETRYABLE);
     }
 
@@ -147,14 +147,14 @@ class ExporterFailureTest {
             "INVALID_ARGUMENT", "INTERNAL", "UNKNOWN", "UNIMPLEMENTED", "PERMISSION_DENIED", "UNAUTHENTICATED",
             "NOT_FOUND"})
     @DisplayName("any other gRPC status but OK is a permanent rejection")
-    void grpcPermanentStatus(Status.Code code) {
+    void grpcPermanentStatus(Status.Code code) throws InterruptedException {
         assertPermanentDownstream(export(GrpcAnswer.of(code.toStatus())));
     }
 
     @ParameterizedTest
     @EnumSource
     @DisplayName("a request that is too long is permanent, is not the destination's doing, and is not sent")
-    void oversizedRequest(OtlpProtocol protocol) {
+    void oversizedRequest(OtlpProtocol protocol) throws InterruptedException {
         try (var backend = FakeBackend.start(protocol, Answer.ACCEPTED)) {
             var rejected = rejected(export(backend.destination().maxRequestBytes(8)));
 
@@ -168,7 +168,7 @@ class ExporterFailureTest {
     @ParameterizedTest
     @EnumSource
     @DisplayName("a supplied header that is not valid is permanent and not the destination's doing")
-    void invalidSuppliedHeader(OtlpProtocol protocol) {
+    void invalidSuppliedHeader(OtlpProtocol protocol) throws InterruptedException {
         try (var backend = FakeBackend.start(protocol, Answer.ACCEPTED)) {
             var rejected = rejected(export(backend.destination().headers(() -> Map.of("bad header", "x"))));
 
@@ -180,7 +180,7 @@ class ExporterFailureTest {
     @ParameterizedTest
     @EnumSource
     @DisplayName("a refused connection is a retryable rejection")
-    void connectionRefused(OtlpProtocol protocol) {
+    void connectionRefused(OtlpProtocol protocol) throws InterruptedException {
         var stopped = FakeBackend.start(protocol, Answer.ACCEPTED);
         stopped.close();
 
@@ -193,7 +193,7 @@ class ExporterFailureTest {
     @ParameterizedTest
     @EnumSource
     @DisplayName("an export without an answer in time is a retryable timeout")
-    void timeout(OtlpProtocol protocol) {
+    void timeout(OtlpProtocol protocol) throws InterruptedException {
         try (var backend = FakeBackend.start(protocol, Answer.NONE)) {
             var rejected = rejected(export(backend.destination().timeout(Duration.ofMillis(300))));
 
@@ -217,35 +217,34 @@ class ExporterFailureTest {
         }
     }
 
-    private static DeliveryResult export(HttpAnswer answer) {
+    private static DeliveryResult export(HttpAnswer answer) throws InterruptedException {
         return export(answer, config -> config);
     }
 
-    private static DeliveryResult export(HttpAnswer answer, UnaryOperator<OtlpExporterConfig.Builder> settings) {
+    private static DeliveryResult export(HttpAnswer answer, UnaryOperator<OtlpExporterConfig.Builder> settings) throws InterruptedException {
         try (var backend = FakeBackend.start(answer)) {
             return export(settings.apply(backend.destination()));
         }
     }
 
-    private static DeliveryResult export(GrpcAnswer answer) {
+    private static DeliveryResult export(GrpcAnswer answer) throws InterruptedException {
         return export(answer, config -> config);
     }
 
-    private static DeliveryResult export(GrpcAnswer answer, UnaryOperator<OtlpExporterConfig.Builder> settings) {
+    private static DeliveryResult export(GrpcAnswer answer, UnaryOperator<OtlpExporterConfig.Builder> settings) throws InterruptedException {
         try (var backend = FakeBackend.start(answer)) {
             return export(settings.apply(backend.destination()));
         }
     }
 
-    private static DeliveryResult export(OtlpExporterConfig.Builder config) {
+    private static DeliveryResult export(OtlpExporterConfig.Builder config) throws InterruptedException {
         try (var exporter = OtlpExporter.builder().config(config.build()).build().start()) {
             return export(exporter);
         }
     }
 
-    private static DeliveryResult export(OtlpExporter exporter) {
-        return exporter.export(SignalDescriptor.TRACES, Fixtures.traceData(Fixtures.span("s", Span.Kind.SERVER)))
-                .toCompletableFuture().join();
+    private static DeliveryResult export(OtlpExporter exporter) throws InterruptedException {
+        return exporter.export(SignalDescriptor.TRACES, Fixtures.traceData(Fixtures.span("s", Span.Kind.SERVER)));
     }
 
     private static DeliveryResult.Rejected rejected(DeliveryResult result) {

@@ -75,7 +75,7 @@ graph.pipeline(PipelineId.of(TRACES, "application"),
 try (var runtime = graph.build()) {
     runtime.start();
     var input = runtime.input(application);
-    var result = input.submit(batch).toCompletableFuture().join();
+    var result = input.submit(batch);
     System.out.println(result);
 }
 ```

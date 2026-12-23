@@ -10,10 +10,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -40,73 +36,6 @@ class ConsumerTypesTest {
 
         assertThat(metadata.header("x-tenant")).containsExactly("acme");
         assertThat(metadata.header("X-TENANT")).containsExactly("acme");
-    }
-
-    @Test
-    @DisplayName("an already expired context invokes cancellation callbacks immediately")
-    void expiredContextInvokesCancellation() {
-        var expired = ConsumeContext.of(
-                ClientMetadata.empty(), new Deadline(Instant.now().minusSeconds(1)));
-        var callbackCalled = new AtomicBoolean();
-        expired.onCancel(() -> callbackCalled.set(true));
-        assertThat(expired.isCancelled()).isTrue();
-        assertThat(callbackCalled).isTrue();
-    }
-
-    @Test
-    @DisplayName("deadline cancellation invokes every callback once without a polling call")
-    void scheduledCancellationCallbacks() throws InterruptedException {
-        var context = ConsumeContext.of(
-                ClientMetadata.empty(), Deadline.after(Duration.ofMillis(80), Clock.systemUTC()));
-        var callbacks = new CountDownLatch(2);
-        var calls = new AtomicInteger();
-        context.onCancel(() -> {
-            calls.incrementAndGet();
-            callbacks.countDown();
-            throw new IllegalStateException("callback failure");
-        });
-        context.onCancel(() -> {
-            calls.incrementAndGet();
-            callbacks.countDown();
-        });
-
-        assertThat(callbacks.await(2, TimeUnit.SECONDS)).isTrue();
-        assertThat(calls.get()).isEqualTo(2);
-        assertThat(context.isCancelled()).isTrue();
-        assertThat(calls.get()).isEqualTo(2);
-
-        var lateCalls = new AtomicInteger();
-        context.onCancel(lateCalls::incrementAndGet);
-        assertThat(lateCalls.get()).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("a blocked cancellation callback does not delay unrelated deadlines")
-    void blockedCallbackDoesNotBlockDeadlineScheduler() throws InterruptedException {
-        var first = ConsumeContext.of(
-                ClientMetadata.empty(), Deadline.after(Duration.ofMillis(80), Clock.systemUTC()));
-        var second = ConsumeContext.of(
-                ClientMetadata.empty(), Deadline.after(Duration.ofMillis(160), Clock.systemUTC()));
-        var firstStarted = new CountDownLatch(1);
-        var releaseFirst = new CountDownLatch(1);
-        var secondCancelled = new CountDownLatch(1);
-
-        first.onCancel(() -> {
-            firstStarted.countDown();
-            try {
-                releaseFirst.await();
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        });
-        second.onCancel(secondCancelled::countDown);
-
-        try {
-            assertThat(firstStarted.await(2, TimeUnit.SECONDS)).isTrue();
-            assertThat(secondCancelled.await(2, TimeUnit.SECONDS)).isTrue();
-        } finally {
-            releaseFirst.countDown();
-        }
     }
 
     @Test

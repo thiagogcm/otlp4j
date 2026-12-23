@@ -117,11 +117,11 @@ class PersistentQueueTest {
             return (context, payload) -> {
                 attempts.incrementAndGet();
                 if (!up.get()) {
-                    return CompletableFuture.completedFuture(OUTAGE);
+                    return OUTAGE;
                 }
                 accepted.addAll(names(payload));
                 metadata.add(context.metadata());
-                return CompletableFuture.completedFuture(ACCEPTED);
+                return ACCEPTED;
             };
         }
     }
@@ -226,7 +226,7 @@ class PersistentQueueTest {
         var reached = new CountDownLatch(1);
         var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), ONE_SEGMENT, (context, payload) -> {
             reached.countDown();
-            return never;
+            return never.join();
         });
         accept(queue, "hung");
         await().until(() -> reached.getCount() == 0);
@@ -292,7 +292,7 @@ class PersistentQueueTest {
         // The destination takes no more than two spans, which is why the limit was lowered.
         var up = Destination.up();
         var restarted = queue(crash(), batchedUpTo(2), ONE_SEGMENT, (context, payload) -> payload.itemCount() > 2
-                ? CompletableFuture.completedFuture(DeliveryResult.permanent("too large", PROV))
+                ? DeliveryResult.permanent("too large", PROV)
                 : up.consumer().consume(context, payload));
 
         assertThat(flushed(restarted).isSuccess()).isTrue();
@@ -306,7 +306,7 @@ class PersistentQueueTest {
         var down = new Destination();
         var queue = queue(directory, unbatched(3, OverflowPolicy.DROP_OLDEST), ONE_SEGMENT, (context, payload) ->
                 rejecting.getAndSet(false)
-                        ? CompletableFuture.completedFuture(DeliveryResult.permanent("bad", PROV))
+                        ? DeliveryResult.permanent("bad", PROV)
                         : down.consumer().consume(context, payload));
         accept(queue, "rejected");
         flushed(queue);
@@ -331,10 +331,10 @@ class PersistentQueueTest {
         var queue = queue(directory, new DeliveryQueuePolicy(1000, 2, OverflowPolicy.FAIL, null, null), 1,
                 (context, payload) -> {
                     if (names(payload).contains("stuck")) {
-                        return stuck;
+                        return stuck.join();
                     }
                     delivered.addAll(names(payload));
-                    return CompletableFuture.completedFuture(ACCEPTED);
+                    return ACCEPTED;
                 });
         accept(queue, "stuck");
         for (var i = 0; i < 20; i++) {

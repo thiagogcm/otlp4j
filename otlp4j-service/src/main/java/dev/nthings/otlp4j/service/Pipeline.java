@@ -15,7 +15,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.CompletionStage;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
@@ -45,7 +44,7 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
     }
 
     @Override
-    public CompletionStage<DeliveryResult> submit(T batch, ConsumeContext context) {
+    public DeliveryResult submit(T batch, ConsumeContext context) throws InterruptedException {
         return input.submit(batch, context);
     }
 

@@ -4,6 +4,7 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.ComponentId;
@@ -30,8 +31,8 @@ import dev.nthings.otlp4j.service.validation.GraphValidationException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -45,7 +46,7 @@ class PipelineTest {
             List.of(Span.builder().name("original").build()));
 
     @Test
-    void directInputFiltersAndTransformsWithoutCodecOrListener() {
+    void directInputFiltersAndTransformsWithoutCodecOrListener() throws InterruptedException {
         var sink = new RecordingSink();
         var replacement = TracesData.of(Resource.EMPTY, InstrumentationScope.of("replacement"), BATCH.spans());
         try (var pipeline = Pipeline.builder(TRACES).filter(batch -> batch.spanCount() > 0)
@@ -54,8 +55,8 @@ class PipelineTest {
             assertThatThrownBy(() -> pipeline.submit(BATCH)).isInstanceOf(IllegalStateException.class);
             assertThat(sink.starts.get()).isZero();
             pipeline.start();
-            assertThat(pipeline.submit(EMPTY).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
-            assertThat(pipeline.submit(BATCH).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
+            assertThat(pipeline.submit(EMPTY)).isInstanceOf(DeliveryResult.Accepted.class);
+            assertThat(pipeline.submit(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(sink.received).containsExactly(replacement);
             assertThat(pipeline.flush(TIMEOUT).isSuccess()).isTrue();
             assertThatThrownBy(pipeline::start).isInstanceOf(IllegalStateException.class);
@@ -64,7 +65,7 @@ class PipelineTest {
     }
 
     @Test
-    void transformingOneFanOutBranchPreservesItsSibling() {
+    void transformingOneFanOutBranchPreservesItsSibling() throws InterruptedException {
         var builder = Gateway.builder();
         var input = builder.input(ComponentId.parse("input"), TRACES);
         var mappedSink = new RecordingSink();
@@ -76,7 +77,7 @@ class PipelineTest {
         builder.pipeline(PipelineId.of(TRACES, "original"), p -> p.from(input).to(original));
         try (var runtime = builder.build()) {
             runtime.start();
-            assertThat(runtime.input(input).submit(BATCH).toCompletableFuture().join())
+            assertThat(runtime.input(input).submit(BATCH))
                     .isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(mappedSink.received).containsExactly(EMPTY);
             assertThat(originalSink.received).containsExactly(BATCH);
@@ -84,17 +85,17 @@ class PipelineTest {
     }
 
     @Test
-    void nullMappingIsAnObservableRejection() {
+    void nullMappingIsAnObservableRejection() throws InterruptedException {
         var sink = new RecordingSink();
         try (var pipeline = Pipeline.builder(TRACES).map(batch -> null).to(sink).build()) {
             pipeline.start();
-            assertThat(pipeline.submit(BATCH).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Rejected.class);
+            assertThat(pipeline.submit(BATCH)).isInstanceOf(DeliveryResult.Rejected.class);
             assertThat(sink.received).isEmpty();
         }
     }
 
     @Test
-    void advancedInputResolvesOnlyAgainstItsOwningGraph() {
+    void advancedInputResolvesOnlyAgainstItsOwningGraph() throws InterruptedException {
         var first = Gateway.builder();
         var firstInput = first.input(ComponentId.parse("input"), TRACES);
         var firstOut = first.exporter(ComponentId.parse("out"), new RecordingSink());
@@ -109,13 +110,13 @@ class PipelineTest {
             assertThatThrownBy(() -> runtime.input(secondInput)).isInstanceOf(IllegalArgumentException.class);
             var input = runtime.input(firstInput);
             runtime.start();
-            assertThat(input.submit(EMPTY).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
+            assertThat(input.submit(EMPTY)).isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(input.flush(TIMEOUT).isSuccess()).isTrue();
         }
     }
 
     @Test
-    void inputSignalAndDuplicateRegistrationsFailBeforeConstruction() {
+    void inputSignalAndDuplicateRegistrationsFailBeforeConstruction() throws InterruptedException {
         var builder = Gateway.builder();
         var input = builder.input(ComponentId.parse("input"), TRACES);
         assertThatThrownBy(() -> builder.input(input.id(), TRACES)).isInstanceOf(IllegalArgumentException.class);
@@ -130,7 +131,7 @@ class PipelineTest {
     }
 
     @Test
-    void repeatedBuildsHaveIndependentLifecycleAndShutdownIsIdempotent() {
+    void repeatedBuildsHaveIndependentLifecycleAndShutdownIsIdempotent() throws InterruptedException {
         var sink = new RecordingSink();
         var definition = Pipeline.builder(TRACES).to(sink);
         var first = definition.build();
@@ -141,14 +142,14 @@ class PipelineTest {
         first.shutdown(TIMEOUT);
         first.shutdown(TIMEOUT);
         assertThatThrownBy(() -> first.submit(BATCH)).isInstanceOf(IllegalStateException.class);
-        assertThat(second.submit(BATCH).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
+        assertThat(second.submit(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
         first.close();
         second.close();
         assertThat(sink.stops.get()).isEqualTo(2);
     }
 
     @Test
-    void shutdownBeforeStartClosesTheDefinition() {
+    void shutdownBeforeStartClosesTheDefinition() throws InterruptedException {
         var sink = new RecordingSink();
         var pipeline = Pipeline.builder(TRACES).service(ServiceOptions.defaults()).to(sink, ComponentConfig.NONE).build();
         pipeline.close();
@@ -158,13 +159,14 @@ class PipelineTest {
     }
 
     @Test
-    void flushTimeoutDoesNotCorruptPendingSubmissionAccounting() {
+    void flushTimeoutDoesNotCorruptPendingSubmissionAccounting() throws InterruptedException {
         var sink = new RecordingSink();
         var delivery = new CompletableFuture<DeliveryResult>();
         sink.results.add(delivery);
         try (var pipeline = Pipeline.builder(TRACES).to(sink).build()) {
             pipeline.start();
-            pipeline.submit(BATCH);
+            Thread.startVirtualThread(new FutureTask<>(() -> pipeline.submit(BATCH)));
+            await().until(() -> sink.exports.get() == 1);
             assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(30)))
                     .isInstanceOf(RuntimeException.class);
             delivery.complete(accepted());
@@ -287,7 +289,7 @@ class PipelineTest {
     }
 
     @Test
-    void buildNamesTheMissingExporterAndLeavesTheDefinitionOpenForOne() {
+    void buildNamesTheMissingExporterAndLeavesTheDefinitionOpenForOne() throws InterruptedException {
         var sink = new RecordingSink();
         var definition = Pipeline.builder(TRACES);
 
@@ -297,7 +299,7 @@ class PipelineTest {
 
         try (var pipeline = definition.to(sink).build()) {
             pipeline.start();
-            assertThat(pipeline.submit(BATCH).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
+            assertThat(pipeline.submit(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
         }
         assertThat(sink.exports.get()).isEqualTo(1);
     }
@@ -321,10 +323,10 @@ class PipelineTest {
         @Override public ComponentConfig.None defaultConfig() { return ComponentConfig.NONE; }
         @Override public <T> Exporter<T> create(CreateContext context, ComponentConfig.None config, SignalDescriptor<T> signal) {
             return new Exporter<>() {
-                @Override public CompletionStage<DeliveryResult> consume(ConsumeContext ctx, Payload<T> payload) {
+                @Override public DeliveryResult consume(ConsumeContext ctx, Payload<T> payload) throws InterruptedException {
                     received.add(payload.data());
                     var index = exports.getAndIncrement();
-                    return index < results.size() ? results.get(index) : CompletableFuture.completedFuture(accepted());
+                    return index < results.size() ? results.get(index).join() : accepted();
                 }
                 @Override public void start() {
                     starts.incrementAndGet();

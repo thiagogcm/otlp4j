@@ -130,7 +130,7 @@ class DeliveryQueueBatchingTest {
         var delivered = new CopyOnWriteArrayList<Map.Entry<ClientMetadata, Long>>();
         var q = started(100, batches(50, 50, NEVER, "X-Tenant"), SPANS, (context, payload) -> {
             delivered.add(Map.entry(context.metadata(), payload.itemCount()));
-            return DeliveryResult.acceptedStage(PROV);
+            return DeliveryResult.accepted(PROV);
         });
 
         q.offer(from(headers(Map.of("x-tenant", List.of("a"), "x-request", List.of("1")))), traces(1));
@@ -151,7 +151,7 @@ class DeliveryQueueBatchingTest {
     }
 
     private static ConsumeContext from(ClientMetadata client, TraceContext... origins) {
-        return ConsumeContext.of(client, Deadline.never(), List.of(origins));
+        return new ConsumeContext(client, Deadline.never(), List.of(origins));
     }
 
     @Test
@@ -162,7 +162,7 @@ class DeliveryQueueBatchingTest {
         PayloadSizer superlinear = payload -> payload.itemCount() * payload.itemCount();
         var q = started(100, batches(4, 4, NEVER), superlinear, (context, payload) -> {
             delivered.add(context.origins());
-            return DeliveryResult.acceptedStage(PROV);
+            return DeliveryResult.accepted(PROV);
         });
 
         spans.forEach(span -> q.offer(from(ClientMetadata.empty(), span), traces(1)));
@@ -177,7 +177,7 @@ class DeliveryQueueBatchingTest {
         var span = new TraceContext(Map.of("traceparent", "span"));
         var q = started(100, batches(1, 4, NEVER), SPANS, (context, payload) -> {
             delivered.add(context.origins());
-            return DeliveryResult.acceptedStage(PROV);
+            return DeliveryResult.accepted(PROV);
         });
 
         q.offer(from(ClientMetadata.empty(), span), traces(8));

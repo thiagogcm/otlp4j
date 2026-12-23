@@ -36,7 +36,7 @@ class HttpTransportTest {
 
     @DisplayName("round-trips every signal losslessly")
     @Test
-    void roundTripsEverySignal() {
+    void roundTripsEverySignal() throws InterruptedException {
         var traces = new AtomicReference<TracesData>();
         var metrics = new AtomicReference<MetricsData>();
         var logs = new AtomicReference<LogsData>();
@@ -52,14 +52,14 @@ class HttpTransportTest {
         var sentMetrics = TransportFixtures.richMetricsData();
         var sentLogs = TransportFixtures.richLogsData();
 
-        assertThat(exporter.export(TRACES, sentTraces).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, sentTraces))
                 .isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(exporter.export(METRICS, sentMetrics).toCompletableFuture().join())
+        assertThat(exporter.export(METRICS, sentMetrics))
                 .isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(exporter.export(LOGS, sentLogs).toCompletableFuture().join())
+        assertThat(exporter.export(LOGS, sentLogs))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         var sentProfiles = TransportFixtures.profilesData();
-        assertThat(exporter.export(PROFILES, sentProfiles).toCompletableFuture().join())
+        assertThat(exporter.export(PROFILES, sentProfiles))
                 .isInstanceOf(DeliveryResult.Accepted.class);
 
         assertThat(traces.get()).isEqualTo(sentTraces);
@@ -70,13 +70,12 @@ class HttpTransportTest {
 
     @DisplayName("propagates partial success")
     @Test
-    void propagatesPartialSuccess() {
+    void propagatesPartialSuccess() throws InterruptedException {
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP))
                 .route(TRACES, Consumers.partial(1L, "one span rejected")));
         var result = exporterTo(receiver)
                 .export(TRACES, Fixtures.traceData(
-                        Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
-                .toCompletableFuture().join();
+                        Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)));
 
         assertThat(result).isInstanceOf(DeliveryResult.Partial.class);
         assertThat(((DeliveryResult.Partial) result).rejectedItems()).isEqualTo(1L);
@@ -84,7 +83,7 @@ class HttpTransportTest {
 
     @DisplayName("gzip compression round-trips")
     @Test
-    void gzipRoundTrips() {
+    void gzipRoundTrips() throws InterruptedException {
         var received = new AtomicReference<TracesData>();
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP))
                 .route(TRACES, Consumers.record(TRACES, received)));
@@ -101,19 +100,19 @@ class HttpTransportTest {
         cleanup.client(exporter);
         var sent = TransportFixtures.richTraceData();
 
-        assertThat(exporter.export(TRACES, sent).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, sent))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(received.get()).isEqualTo(sent);
     }
 
     @DisplayName("configured headers reach the consumer alongside the telemetry")
     @Test
-    void headersReachTheConsumer() {
+    void headersReachTheConsumer() throws InterruptedException {
         var headers = new AtomicReference<Map<String, List<String>>>();
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP))
                 .route(TRACES, (context, payload) -> {
                     headers.set(context.metadata().headers());
-                    return DeliveryResult.acceptedStage(Consumers.PROV);
+                    return DeliveryResult.accepted(Consumers.PROV);
                 }));
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
@@ -127,7 +126,7 @@ class HttpTransportTest {
                 .start();
         cleanup.client(exporter);
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(headers.get()).containsEntry("authorization", List.of("Bearer token"));
     }

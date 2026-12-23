@@ -34,7 +34,7 @@ class OtlpFactoriesTest {
 
     @DisplayName("a gRPC receiver and exporter sharing an ID forward telemetry through distinct resources")
     @Test
-    void grpcGraphRoundTrips() {
+    void grpcGraphRoundTrips() throws InterruptedException {
         var captured = new AtomicReference<TracesData>();
         var sink = cleanup.receiver(OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
@@ -64,7 +64,7 @@ class OtlpFactoriesTest {
                         .build()
                         .start());
 
-        var result = wireClient.export(TRACES, sent).toCompletableFuture().join();
+        var result = wireClient.export(TRACES, sent);
 
         // The graph exporter acknowledges on enqueue, so the sender's ack precedes the delivery.
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
@@ -73,7 +73,7 @@ class OtlpFactoriesTest {
 
     @DisplayName("an HTTP receiver->exporter graph round-trips a wire request")
     @Test
-    void httpGraphRoundTrips() {
+    void httpGraphRoundTrips() throws InterruptedException {
         var captured = new AtomicReference<TracesData>();
         var sink = cleanup.receiver(OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
@@ -105,7 +105,7 @@ class OtlpFactoriesTest {
                         .build()
                         .start());
 
-        var result = wireClient.export(TRACES, sent).toCompletableFuture().join();
+        var result = wireClient.export(TRACES, sent);
 
         // The graph exporter acknowledges on enqueue, so the sender's ack precedes the delivery.
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);

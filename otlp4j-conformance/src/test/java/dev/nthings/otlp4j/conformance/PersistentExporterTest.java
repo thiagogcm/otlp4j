@@ -57,7 +57,7 @@ class PersistentExporterTest {
     @ParameterizedTest(name = "{0}")
     @EnumSource(OtlpProtocol.class)
     @DisplayName("what was acknowledged before a restart during an outage arrives after it, for the right tenant")
-    void aRestartDuringAnOutageLosesNothing(OtlpProtocol protocol) {
+    void aRestartDuringAnOutageLosesNothing(OtlpProtocol protocol) throws InterruptedException {
         try (var backend = backend(protocol)) {
             try (var before = startedPipeline(protocol, backend.port())) {
                 submit(before, "acme", "a1");
@@ -76,7 +76,7 @@ class PersistentExporterTest {
 
     @Test
     @DisplayName("a second gateway on the same queue does not start, and leaves the first one working")
-    void aSecondGatewayOnTheSameQueueDoesNotStart() {
+    void aSecondGatewayOnTheSameQueueDoesNotStart() throws InterruptedException {
         up.set(true);
         try (var backend = backend(OtlpProtocol.GRPC);
                 var first = startedPipeline(OtlpProtocol.GRPC, backend.port());
@@ -94,11 +94,11 @@ class PersistentExporterTest {
                 .config(OtlpReceiverConfig.builder().protocol(protocol).ephemeralPort().build())
                 .route(TRACES, (context, traces) -> {
                     if (!up.get()) {
-                        return CompletableFuture.completedFuture(DeliveryResult.retryable("outage", BACKEND));
+                        return DeliveryResult.retryable("outage", BACKEND);
                     }
                     var tenant = context.metadata().header("x-tenant").getFirst();
                     traces.data().spans().forEach(span -> received.add(tenant + ":" + span.name()));
-                    return DeliveryResult.acceptedStage(BACKEND);
+                    return DeliveryResult.accepted(BACKEND);
                 })
                 .build()
                 .start();
@@ -122,10 +122,10 @@ class PersistentExporterTest {
         return Pipeline.builder(TRACES).to(new OtlpExporterFactory(), config).build();
     }
 
-    private static void submit(Pipeline<TracesData> pipeline, String tenant, String span) {
+    private static void submit(Pipeline<TracesData> pipeline, String tenant, String span) throws InterruptedException {
         var client = new ClientMetadata(Map.of("x-tenant", List.of(tenant)));
         var result = pipeline.submit(
                 Fixtures.traceData(Fixtures.span(span, Span.Kind.SERVER)), ConsumeContext.of(client, Deadline.never()));
-        assertThat(result.toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
+        assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
     }
 }

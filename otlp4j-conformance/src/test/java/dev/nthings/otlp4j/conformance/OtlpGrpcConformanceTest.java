@@ -17,7 +17,6 @@ import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import io.grpc.CallOptions;
 import io.grpc.Metadata;
 import io.grpc.Status;
-import java.io.IOException;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -96,14 +95,6 @@ class OtlpGrpcConformanceTest {
     }
 
     @Test
-    void failedStageReturnsUnavailable() {
-        try (var client = client(receiver(), ClientTls.PLAINTEXT,
-                (_, _, _) -> CompletableFuture.failedStage(new IOException("disk full")))) {
-            assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.UNAVAILABLE);
-        }
-    }
-
-    @Test
     void admissionRefusalReturnsUnavailableWithPushback() throws InterruptedException {
         var admitted = new CountDownLatch(1);
         var release = new CompletableFuture<Void>();
@@ -112,7 +103,8 @@ class OtlpGrpcConformanceTest {
                 ClientTls.PLAINTEXT,
                 (_, _, provenance) -> {
                     admitted.countDown();
-                    return release.thenApply(_ -> DeliveryResult.accepted(provenance));
+                    release.join();
+                    return DeliveryResult.accepted(provenance);
                 })) {
             var held = CompletableFuture.supplyAsync(() -> client.export(TRACES), Thread::startVirtualThread);
             admitted.await();

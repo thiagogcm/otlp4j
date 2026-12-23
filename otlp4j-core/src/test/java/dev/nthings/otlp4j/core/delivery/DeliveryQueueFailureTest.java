@@ -47,9 +47,9 @@ class DeliveryQueueFailureTest {
         var laterEntered = new CountDownLatch(1);
         var calls = new AtomicInteger();
         SignalConsumer<TracesData> next = (context, payload) -> switch (calls.getAndIncrement()) {
-            case 0 -> { firstTwoEntered.countDown(); yield first; }
-            case 1 -> { firstTwoEntered.countDown(); yield second; }
-            case 2 -> { laterEntered.countDown(); yield later; }
+            case 0 -> { firstTwoEntered.countDown(); yield first.join(); }
+            case 1 -> { firstTwoEntered.countDown(); yield second.join(); }
+            case 2 -> { laterEntered.countDown(); yield later.join(); }
             default -> throw new AssertionError("unexpected delivery");
         };
         var q = queue(policy(2), next, new DeliverySupport.Measured());
@@ -104,7 +104,7 @@ class DeliveryQueueFailureTest {
 
     @Test
     void aNullDownstreamResultIsAFailedDelivery() {
-        var q = queue(policy(1), (context, payload) -> CompletableFuture.completedFuture(null), new DeliverySupport.Measured());
+        var q = queue(policy(1), (context, payload) -> null, new DeliverySupport.Measured());
         q.start();
 
         q.offer(ANYONE, traces(2));
@@ -151,7 +151,7 @@ class DeliveryQueueFailureTest {
         var received = new CountDownLatch(1);
         SignalConsumer<TracesData> next = (context, payload) -> {
             received.countDown();
-            return delivered;
+            return delivered.join();
         };
         var q = queue(policy(1), next, new DeliverySupport.Measured());
         q.start();

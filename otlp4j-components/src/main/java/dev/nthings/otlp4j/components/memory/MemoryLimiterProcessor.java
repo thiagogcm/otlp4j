@@ -11,8 +11,6 @@ import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -71,15 +69,13 @@ final class MemoryLimiterProcessor<T> implements Processor<T> {
     }
 
     @Override
-    public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
+    public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
         if (closed) {
-            return CompletableFuture.completedFuture(
-                    DeliveryResult.shuttingDown("memory limiter is shutting down", provenance));
+            return DeliveryResult.shuttingDown("memory limiter is shutting down", provenance);
         }
         if (exceeded) {
             refused.add(data.itemCount());
-            return CompletableFuture.completedFuture(
-                    DeliveryResult.throttled(config.retryAfter(), "memory limit exceeded", provenance));
+            return DeliveryResult.throttled(config.retryAfter(), "memory limit exceeded", provenance);
         }
         return next.consume(context, data);
     }

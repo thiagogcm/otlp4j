@@ -26,7 +26,7 @@ class ExportEndpointTest {
                 ComponentContext.defaults().withMetrics(metrics));
 
         var reply = endpoint.serve(Map.of(), new byte[] {1, 2, 3}, WireEncoding.PROTOBUF, Duration.ofSeconds(5),
-                new CompletableFuture<>()).toCompletableFuture().join();
+                new CompletableFuture<>());
 
         assertThat(reply).isInstanceOf(ExportEndpoint.Reply.Malformed.class);
         assertThat(metrics.counterValue(
