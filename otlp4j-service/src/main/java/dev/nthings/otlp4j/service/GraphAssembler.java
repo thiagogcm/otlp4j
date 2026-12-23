@@ -7,16 +7,15 @@ import dev.nthings.otlp4j.core.component.Connector;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.SharedComponents;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.signal.SignalPair;
 import dev.nthings.otlp4j.service.internal.FanOutConsumer;
-import dev.nthings.otlp4j.service.internal.RoutedConsumers;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -67,11 +66,14 @@ final class GraphAssembler {
     }
 
     private void receiver(ReceiverHandle receiver) {
-        var routes = new LinkedHashMap<SignalDescriptor<?>, SignalConsumer<?>>();
-        for (var pipeline : topology.fedBy(receiver)) {
-            routes.computeIfAbsent(pipeline.signal(), signal -> headsFedBy(receiver, signal));
-        }
-        created.add(new ComponentRef(receiver.key(), receiver.create(context(receiver), new RoutedConsumers(routes))));
+        var consumers = SignalConsumers.builder();
+        topology.fedBy(receiver).stream().map(PipelineSpec::signal).distinct()
+                .forEach(signal -> route(receiver, signal, consumers));
+        created.add(new ComponentRef(receiver.key(), receiver.create(context(receiver), consumers.build())));
+    }
+
+    private <T> void route(ReceiverHandle receiver, SignalDescriptor<T> signal, SignalConsumers.Builder consumers) {
+        consumers.add(signal, typed(headsFedBy(receiver, signal)));
     }
 
     /// One exporter per handle and signal, shared by every pipeline of that signal that ends in it.

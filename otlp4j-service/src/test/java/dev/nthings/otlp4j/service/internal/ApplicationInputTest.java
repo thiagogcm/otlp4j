@@ -12,12 +12,12 @@ import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -40,7 +40,7 @@ class ApplicationInputTest {
         };
         var input = (ApplicationInput<TracesData>) new ApplicationInput.Factory<>(TRACES, this).create(
                 new CreateContext(ID, ComponentContext.defaults()),
-                ComponentConfig.NONE, new RoutedConsumers(Map.of(TRACES, downstream)));
+                ComponentConfig.NONE, SignalConsumers.builder().add(TRACES, downstream).build());
         input.start();
 
         input.submit(BATCH, ConsumeContext.defaults());
