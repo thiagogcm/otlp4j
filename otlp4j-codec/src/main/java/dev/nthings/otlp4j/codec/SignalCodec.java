@@ -22,6 +22,7 @@ import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesSer
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -256,9 +257,7 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     /// @throws IllegalArgumentException if `descriptor` is null or has no codec
     @SuppressWarnings("unchecked")
     public static <T> SignalCodec<T, ?, ?> forDescriptor(SignalDescriptor<T> descriptor) {
-        if (descriptor == null) {
-            throw new IllegalArgumentException("descriptor must be non-null");
-        }
+        Objects.requireNonNull(descriptor, "descriptor");
         for (var codec : VALUES) {
             if (codec.descriptor() == descriptor) {
                 return (SignalCodec<T, ?, ?>) codec;

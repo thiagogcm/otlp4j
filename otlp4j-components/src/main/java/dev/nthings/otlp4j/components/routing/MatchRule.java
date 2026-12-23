@@ -5,6 +5,7 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.Attributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -82,9 +83,7 @@ public final class MatchRule {
             if (key == null || key.isBlank()) {
                 throw new IllegalArgumentException("condition key must be non-blank");
             }
-            if (pattern == null) {
-                throw new IllegalArgumentException("condition pattern must be non-null");
-            }
+            Objects.requireNonNull(pattern, "pattern");
             this.key = key;
             this.pattern = pattern;
             this.compiled = regex ? Pattern.compile(pattern) : null;
@@ -144,9 +143,7 @@ public final class MatchRule {
         /// Adds the deliberate domain-materialising escape hatch. The predicate receives the whole
         /// batch, so it holds for every resource group of a payload or for none.
         public Builder domainPredicate(Predicate<Object> predicate) {
-            if (predicate == null) {
-                throw new IllegalArgumentException("domain predicate must be non-null");
-            }
+            Objects.requireNonNull(predicate, "predicate");
             domainPredicate = Optional.of(predicate);
             return this;
         }

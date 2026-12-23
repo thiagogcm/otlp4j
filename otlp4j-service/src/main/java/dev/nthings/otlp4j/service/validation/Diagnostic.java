@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.service.validation;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
+import java.util.Objects;
 import java.util.Optional;
 
 /// One validation finding: a classified [DiagnosticCode], a human-readable message, and the optional
@@ -18,12 +19,8 @@ public record Diagnostic(
 
     /// Validates the code and message and normalizes null optionals to empty.
     public Diagnostic {
-        if (code == null) {
-            throw new IllegalArgumentException("diagnostic code must be non-null");
-        }
-        if (message == null) {
-            throw new IllegalArgumentException("diagnostic message must be non-null");
-        }
+        Objects.requireNonNull(code, "code");
+        Objects.requireNonNull(message, "message");
         component = component == null ? Optional.empty() : component;
         pipeline = pipeline == null ? Optional.empty() : pipeline;
     }

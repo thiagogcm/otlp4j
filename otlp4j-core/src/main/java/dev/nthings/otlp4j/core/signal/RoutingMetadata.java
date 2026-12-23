@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.core.signal;
 
 import dev.nthings.otlp4j.model.Attributes;
 import java.util.List;
+import java.util.Objects;
 
 /// The cheap, proto-free resource metadata a [Payload] exposes for routing and filtering. The header
 /// axis is carried separately by the consume context's client metadata. Resource metadata deliberately
@@ -13,9 +14,7 @@ public interface RoutingMetadata {
     /// @param resources the attributes of each resource group, in wire order
     /// @return immutable routing metadata
     static RoutingMetadata of(List<Attributes> resources) {
-        if (resources == null) {
-            throw new IllegalArgumentException("resources must be non-null");
-        }
+        Objects.requireNonNull(resources, "resources");
         return new ResourceRoutingMetadata(resources);
     }
 

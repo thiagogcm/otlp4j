@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.service;
 
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import java.util.List;
+import java.util.Objects;
 
 /// The typed DSL a [GatewayBuilder#pipeline] block receives to wire one pipeline from registration
 /// handles: `p -> p.from(in).via(enrich, redact).to(out, spanCount)`. Every argument is a handle its
@@ -65,9 +66,7 @@ public final class PipelineBuilder {
 
     private <H> List<H> owned(H[] handles) {
         for (var handle : handles) {
-            if (handle == null) {
-                throw new IllegalArgumentException("pipeline handle must be non-null");
-            }
+            Objects.requireNonNull(handle, "handle");
             if (((ComponentHandle) handle).owner() != owner) {
                 throw new IllegalArgumentException("component handle belongs to another builder");
             }

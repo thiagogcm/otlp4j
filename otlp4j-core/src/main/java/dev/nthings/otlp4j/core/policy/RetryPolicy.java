@@ -1,5 +1,7 @@
 package dev.nthings.otlp4j.core.policy;
 
+import java.util.Objects;
+
 /// The retry policy for a delivery: how many attempts to make, the backoff schedule between them,
 /// and whether to respect a server's retry-after hint. A transport maps this neutral policy onto
 /// its own request/retry runtime.
@@ -16,9 +18,7 @@ public record RetryPolicy(int maxAttempts, BackoffPolicy backoff, boolean respec
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("maxAttempts must be >= 1, got " + maxAttempts);
         }
-        if (backoff == null) {
-            throw new IllegalArgumentException("backoff must be non-null");
-        }
+        Objects.requireNonNull(backoff, "backoff");
     }
 
     /// The default retry policy: five attempts, the default backoff, honouring the server hint.

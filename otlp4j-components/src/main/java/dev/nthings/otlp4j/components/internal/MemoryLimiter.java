@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.components.internal;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryType;
+import java.util.Objects;
 import java.util.function.LongSupplier;
 
 /// The shared limiter core behind the built-in memory limiter processor: a small state machine over a
@@ -44,9 +45,7 @@ public final class MemoryLimiter {
     /// @param softLimitBytes the soft threshold, in bytes, at or above which the state is [State#SOFT]
     /// @param hardLimitBytes the hard threshold, in bytes, at or above which the state is [State#HARD]
     public MemoryLimiter(LongSupplier usedBytes, long softLimitBytes, long hardLimitBytes) {
-        if (usedBytes == null) {
-            throw new IllegalArgumentException("usedBytes gauge must be non-null");
-        }
+        Objects.requireNonNull(usedBytes, "usedBytes");
         if (softLimitBytes > hardLimitBytes) {
             throw new IllegalArgumentException(
                     "softLimitBytes must not exceed hardLimitBytes, got soft=" + softLimitBytes

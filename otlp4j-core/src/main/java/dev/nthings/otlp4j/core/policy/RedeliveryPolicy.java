@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.policy;
 
 import java.time.Duration;
+import java.util.Objects;
 
 /// How a delivery queue redelivers an entry its consumer failed retryably: the backoff between
 /// attempts and how long to keep trying before the entry is given up as lost. Where [RetryPolicy]
@@ -21,9 +22,7 @@ public record RedeliveryPolicy(BackoffPolicy backoff, Duration maxElapsed) {
 
     /// Validates the backoff and the elapsed budget.
     public RedeliveryPolicy {
-        if (backoff == null) {
-            throw new IllegalArgumentException("backoff must be non-null");
-        }
+        Objects.requireNonNull(backoff, "backoff");
         if (maxElapsed == null || maxElapsed.isNegative() || maxElapsed.isZero()) {
             throw new IllegalArgumentException("maxElapsed must be > 0");
         }
