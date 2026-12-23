@@ -31,4 +31,11 @@ public interface SignalConsumer<T> {
                 ? guarded
                 : new GuardedConsumer<>(delegate, Objects.requireNonNull(provenance, "provenance"));
     }
+
+    /// A consumer that lets `delegate` finish each payload when the caller is interrupted. The caller still leaves at
+    /// once. It is for a `delegate` that uses what an interruption closes, such as a `FileChannel` that requests share
+    /// or the connections of a database pool. Each payload takes a thread of its own.
+    static <T> SignalConsumer<T> uninterrupted(SignalConsumer<T> delegate) {
+        return new UninterruptedConsumer<>(Objects.requireNonNull(delegate, "delegate"));
+    }
 }
