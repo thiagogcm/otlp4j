@@ -17,9 +17,7 @@ import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.TracesData;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -34,7 +32,7 @@ class OtlpRuntimeLifecycleTest {
 
     private static final Duration SHORT = Duration.ofSeconds(2);
     private static final ComponentContext COMPONENT_CONTEXT =
-            new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC());
+            ComponentContext.defaults();
     private static final Payload<TracesData> EMPTY_TRACES =
             Payload.of(TRACES, new TracesData(List.of()));
 

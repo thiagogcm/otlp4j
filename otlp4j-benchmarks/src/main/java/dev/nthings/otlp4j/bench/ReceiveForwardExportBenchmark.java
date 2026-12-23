@@ -14,7 +14,6 @@ import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayRuntime;
@@ -79,7 +78,7 @@ public class ReceiveForwardExportBenchmark {
     /// for the chosen size.
     @Setup(Level.Trial)
     public void setUp() throws Exception {
-        base = new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC());
+        base = ComponentContext.defaults();
         context = new BenchContext(base.clock());
         payload = Payload.of(TRACES, BenchmarkPayloads.traces(BenchmarkPayloads.itemCount(size)));
 

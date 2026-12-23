@@ -9,8 +9,6 @@ import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.component.ReceiverFactory;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -169,7 +167,7 @@ public final class GatewayBuilder {
     ///
     /// @return the unstarted runtime
     public GatewayRuntime build() {
-        return build(new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC()));
+        return build(ComponentContext.defaults());
     }
 
     /// Validates and materializes the gateway with the given base component context, returning an
@@ -179,8 +177,22 @@ public final class GatewayBuilder {
     /// @return the unstarted runtime
     public GatewayRuntime build(ComponentContext base) {
         Objects.requireNonNull(base, "base");
-        return new GatewayCompiler(List.copyOf(components.values()), List.copyOf(pipelines.values()))
-                .compile(service, base);
+        var topology = new Topology(List.copyOf(components.values()), List.copyOf(pipelines.values()));
+        GraphValidator.validate(topology);
+        var dot = GraphvizRenderer.render(topology.pipelines());
+        var assembler = new GraphAssembler(topology, base);
+        try {
+            assembler.assemble();
+        } catch (Error | RuntimeException failure) {
+            // The factories that did return may have acquired resources.
+            try {
+                new GatewayRuntime(dot, service, assembler.created()).close();
+            } catch (Error | RuntimeException cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        }
+        return new GatewayRuntime(dot, service, assembler.created());
     }
 
     Object inputOwner() {
@@ -188,7 +200,7 @@ public final class GatewayBuilder {
     }
 
     private <H extends ComponentHandle> H register(H handle) {
-        if (components.putIfAbsent(new ComponentKey(handle.kind(), handle.id()), handle) != null) {
+        if (components.putIfAbsent(handle.key(), handle) != null) {
             throw new IllegalArgumentException("duplicate registration: " + handle.id());
         }
         return handle;

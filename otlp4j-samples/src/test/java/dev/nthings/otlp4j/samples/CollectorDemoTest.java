@@ -12,7 +12,6 @@ import dev.nthings.otlp4j.core.component.ExporterFactory;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.LogsData;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.ProfilesData;
@@ -23,7 +22,6 @@ import dev.nthings.otlp4j.transport.OtlpExporter;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
-import java.time.Clock;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -59,7 +57,7 @@ class CollectorDemoTest {
             backend.start();
             try (var gateway = CollectorDemo.gateway(OtlpReceiverConfig.defaults().withEphemeralPort(),
                     to(backend.boundPort(IN).orElseThrow()),
-                    new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC()))) {
+                    ComponentContext.defaults())) {
                 gateway.start();
                 try (var client = OtlpExporter.builder().config(to(gateway.boundPort(IN).orElseThrow())).build()) {
                     client.start();

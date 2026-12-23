@@ -14,9 +14,7 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.TracesData;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -41,7 +39,7 @@ class ApplicationInputTest {
             return delivery;
         };
         var input = (ApplicationInput<TracesData>) new ApplicationInput.Factory<>(TRACES, this).create(
-                new CreateContext(ID, new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC())),
+                new CreateContext(ID, ComponentContext.defaults()),
                 ComponentConfig.NONE, new RoutedConsumers(Map.of(TRACES, downstream)));
         input.start();
 
