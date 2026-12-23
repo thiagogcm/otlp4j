@@ -7,7 +7,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /// A minimal consume context for the component tests, carrying programmable client metadata so the
 /// metadata-keyed batching path is exercisable, a deadline a fixed budget out, never cancelled.
@@ -34,7 +33,7 @@ public final class TestConsumeContext implements ConsumeContext {
     /// @param values the header values
     /// @return the context
     public static TestConsumeContext withHeader(String key, String... values) {
-        return new TestConsumeContext(new ClientMetadata(Optional.empty(), Map.of(key, List.of(values))));
+        return new TestConsumeContext(new ClientMetadata(Map.of(key, List.of(values))));
     }
 
     @Override

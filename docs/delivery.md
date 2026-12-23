@@ -191,7 +191,7 @@ The disk replaces the memory queue; it is not an overflow area behind it. Batchi
 
 **Disk space.** Payloads are stored in files of a sixteenth of the capacity, between 1 MiB and 64 MiB. A file is deleted once everything in it is finished, so the files can take up somewhat more than the capacity.
 
-**Privacy.** The files hold telemetry unencrypted, with the client headers the queue keeps: the partition headers and those the exporter [forwards](transport.md#forward-client-headers). If you forward `authorization`, it is written to disk. On POSIX systems the queue creates its directories accessible to their owner only. The authenticated principal is not stored, so a custom exporter does not see it after a restart.
+**Privacy.** The files hold telemetry unencrypted, with the client headers the queue keeps: the partition headers and those the exporter [forwards](transport.md#forward-client-headers). If you forward `authorization`, it is written to disk. On POSIX systems the queue creates its directories accessible to their owner only.
 
 ### Memory
 

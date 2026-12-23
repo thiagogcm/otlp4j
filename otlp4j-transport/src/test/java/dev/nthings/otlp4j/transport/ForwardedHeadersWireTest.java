@@ -19,7 +19,6 @@ import dev.nthings.otlp4j.testing.Fixtures;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -138,7 +137,7 @@ class ForwardedHeadersWireTest {
     }
 
     private static DeliveryResult submit(Pipeline<TracesData> pipeline, String... tenant) {
-        var client = new ClientMetadata(Optional.empty(), Map.of("x-tenant", List.of(tenant)));
+        var client = new ClientMetadata(Map.of("x-tenant", List.of(tenant)));
         return pipeline.submit(span("work"), ConsumeContext.of(client, Deadline.never())).toCompletableFuture().join();
     }
 }

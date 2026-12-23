@@ -40,7 +40,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -268,9 +267,9 @@ class PersistentQueueTest {
         var batching = new DeliveryQueuePolicy(1000, 1, OverflowPolicy.FAIL,
                 new BatchPolicy(1000, 1000, Duration.ofHours(1), List.of("x-tenant", "x-empty")), null);
         var queue = queue(directory, batching, ONE_SEGMENT, new Destination().consumer());
-        var acme = new ClientMetadata(Optional.empty(),
+        var acme = new ClientMetadata(
                 Map.of("x-tenant", List.of("acme", "é"), "x-empty", List.of(), "authorization", List.of("secret")));
-        var other = new ClientMetadata(Optional.empty(), Map.of("x-tenant", List.of("other")));
+        var other = new ClientMetadata(Map.of("x-tenant", List.of("other")));
         queue.offer(acme, named("a1"));
         queue.offer(other, named("o1"));
         queue.offer(acme, named("a2"));

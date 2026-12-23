@@ -20,7 +20,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -257,9 +256,9 @@ final class DeliveryQueue<T> {
     }
 
     /// The metadata every payload of a batch shares, which is both what keeps batches apart and what a
-    /// batch is delivered with: the configured headers and nothing else. The other headers and the
-    /// principal describe one sender, and attributing them to the whole batch would route one client's
-    /// telemetry as another's. A header the client did not send stays absent, which differs from one it
+    /// batch is delivered with: the configured headers and nothing else. The other headers
+    /// describe one sender, and attributing them to the whole batch would route one client's telemetry as
+    /// another's. A header the client did not send stays absent, which differs from one it
     /// sent without values. Without batching a payload keeps its own metadata.
     private ClientMetadata partitionOf(ClientMetadata metadata) {
         var batching = policy.batch();
@@ -271,7 +270,7 @@ final class DeliveryQueue<T> {
         }
         var shared = new HashMap<>(metadata.headers());
         shared.keySet().retainAll(batching.metadataKeys());
-        return new ClientMetadata(Optional.empty(), shared);
+        return new ClientMetadata(shared);
     }
 
     // --- workers ---

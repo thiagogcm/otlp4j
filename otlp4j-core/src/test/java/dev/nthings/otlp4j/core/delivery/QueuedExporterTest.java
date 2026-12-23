@@ -27,7 +27,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -124,7 +123,7 @@ class QueuedExporterTest {
         var delegate = new Fake();
         var q = queued(delegate, policy(8, 1), FAST, new Recorder());
         q.start();
-        var metadata = new ClientMetadata(Optional.empty(), Map.of("x-tenant", List.of("a")));
+        var metadata = new ClientMetadata(Map.of("x-tenant", List.of("a")));
         var expiring = ConsumeContext.of(metadata, Deadline.after(Duration.ofSeconds(30), Clock.systemUTC()));
 
         assertThat(join(q.consume(expiring, traces(2)))).isInstanceOf(DeliveryResult.Accepted.class);

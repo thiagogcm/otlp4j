@@ -21,7 +21,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -80,7 +79,7 @@ class PersistentExporterWireTest {
     }
 
     private static void submit(Pipeline<TracesData> pipeline, String tenant, String span) {
-        var client = new ClientMetadata(Optional.empty(), Map.of("x-tenant", List.of(tenant)));
+        var client = new ClientMetadata(Map.of("x-tenant", List.of(tenant)));
         var result = pipeline.submit(
                 Fixtures.traceData(Fixtures.span(span, Span.Kind.SERVER)), ConsumeContext.of(client, Deadline.never()));
         assertThat(result.toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);

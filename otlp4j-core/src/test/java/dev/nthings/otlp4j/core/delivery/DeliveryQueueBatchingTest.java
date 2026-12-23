@@ -24,7 +24,6 @@ import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -143,7 +142,7 @@ class DeliveryQueueBatchingTest {
     }
 
     private static ClientMetadata headers(Map<String, List<String>> headers) {
-        return new ClientMetadata(Optional.empty(), headers);
+        return new ClientMetadata(headers);
     }
 
     @Test

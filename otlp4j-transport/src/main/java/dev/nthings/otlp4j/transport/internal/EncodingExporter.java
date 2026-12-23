@@ -14,7 +14,6 @@ import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -71,7 +70,7 @@ public final class EncodingExporter<T> implements Exporter<T> {
         Payload<T> encoded;
         try {
             var forwarded = ExportHeaders.forwarded(forwardedHeaders, context.metadata());
-            queued = batches ? context : new ForwardedOnly(context, new ClientMetadata(Optional.empty(), forwarded));
+            queued = batches ? context : new ForwardedOnly(context, new ClientMetadata(forwarded));
             encoded = PayloadWire.encoded(data);
         } catch (RuntimeException e) {
             // Re-sending the same payload or header cannot change that.

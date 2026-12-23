@@ -7,7 +7,6 @@ import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,7 +17,7 @@ class ExportHeadersTest {
     private static final ClientMetadata NO_CLIENT = ClientMetadata.empty();
 
     private static ClientMetadata client(Map<String, List<String>> headers) {
-        return new ClientMetadata(Optional.empty(), headers);
+        return new ClientMetadata(headers);
     }
 
     @DisplayName("overlays the supplier over the static headers, supplier winning per name in any case")
