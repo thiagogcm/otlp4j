@@ -3,8 +3,7 @@ package dev.nthings.otlp4j.components.connector;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Connector;
 import dev.nthings.otlp4j.core.component.CreateContext;
-import dev.nthings.otlp4j.core.component.FlushContext;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
@@ -32,7 +31,8 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import org.jspecify.annotations.Nullable;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,7 +43,7 @@ import org.slf4j.LoggerFactory;
 /// cumulative emission that fails loses nothing while the connector runs, because the next one covers
 /// it. A delta emission that fails retryably is merged into the next one.
 ///
-/// Emissions run one at a time on a thread of their own, so points of one series arrive in order.
+/// Emissions run one at a time, so points of one series arrive in order.
 final class SpanMetricsConnector implements Connector<TracesData> {
 
     private static final Logger log = LoggerFactory.getLogger(SpanMetricsConnector.class);
@@ -55,14 +55,13 @@ final class SpanMetricsConnector implements Connector<TracesData> {
     private final long[] boundsNanos;
     private final SignalConsumer<MetricsData> next;
     private final Clock clock;
-    private final ScheduledExecutorService emitter;
+    private final ScheduledExecutorService timer;
+    private final ReentrantLock emitting = new ReentrantLock();
     private final LossLedger losses = new LossLedger();
 
     // The monitor of the series guards both fields.
     private final SeriesTable series;
     private boolean closed;
-
-    private @Nullable CompletionStage<Void> shutdown;
 
     SpanMetricsConnector(CreateContext ctx, SpanMetricsConnectorConfig config, SignalConsumer<MetricsData> next) {
         this.provenance = new Provenance(ctx.id(), ComponentKind.CONNECTOR, SignalDescriptor.TRACES);
@@ -71,7 +70,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
         this.next = SignalConsumer.guarded(next, provenance);
         this.clock = ctx.base().clock();
         this.series = new SeriesTable(config, UUID.randomUUID().toString(), now());
-        this.emitter = Executors.newSingleThreadScheduledExecutor(
+        this.timer = Executors.newSingleThreadScheduledExecutor(
                 Thread.ofVirtual().name("span-metrics-" + ctx.id()).factory());
     }
 
@@ -122,50 +121,55 @@ final class SpanMetricsConnector implements Connector<TracesData> {
     }
 
     @Override
-    public CompletionStage<Void> start() {
+    public void start() {
         var interval = TimeUnit.NANOSECONDS.convert(config.interval());
-        emitter.scheduleWithFixedDelay(this::emitPeriodically, interval, interval, TimeUnit.NANOSECONDS);
-        return CompletableFuture.completedFuture(null);
+        timer.scheduleWithFixedDelay(this::emitPeriodically, interval, interval, TimeUnit.NANOSECONDS);
     }
 
     private void emitPeriodically() {
+        emitting.lock();
         try {
             emit(ConsumeContext.defaults(), false);
         } catch (Throwable failure) {
             // Escaping would end the periodic emission without a trace.
             log.error("Span metrics connector {} failed to emit", provenance.componentId(), failure);
+        } finally {
+            emitting.unlock();
         }
     }
 
     /// Emits what has been aggregated and reports whether it was delivered, together with earlier losses.
     @Override
-    public CompletionStage<FlushReport> flush(FlushContext context) {
-        return CompletableFuture.supplyAsync(() -> {
-            emit(within(context.deadline()), true);
-            return losses.take();
-        }, emitter);
-    }
-
-    /// Refuses further spans and emits the last window, even when an earlier emission outlasts the deadline.
-    @Override
-    public synchronized CompletionStage<Void> shutdown(ShutdownContext context) {
-        if (shutdown == null) {
-            // The timeout ends only the copy. Ending the task's own future would skip a task that is still
-            // waiting for an earlier emission.
-            shutdown = CompletableFuture.runAsync(() -> stop(context.deadline()), emitter)
-                    .copy()
-                    .orTimeout(TimeUnit.NANOSECONDS.convert(context.deadline()), TimeUnit.NANOSECONDS);
-            // Ends the periodic emission. The last one, already submitted, still runs.
-            emitter.shutdown();
+    public FlushReport flush(TimeBudget budget) throws InterruptedException, TimeoutException {
+        if (!emitting.tryLock(budget.remainingNanos(), TimeUnit.NANOSECONDS)) {
+            throw new TimeoutException("an earlier emission has not ended");
         }
-        return shutdown;
+        try {
+            emit(within(budget.remaining()), true);
+            return losses.take();
+        } finally {
+            emitting.unlock();
+        }
     }
 
-    private void stop(Duration budget) {
+    /// Refuses further spans and emits the last window. When an earlier emission outlasts the budget, the
+    /// last one follows it and gets as much time as the shutdown had.
+    @Override
+    public void shutdown(TimeBudget budget) {
+        var allowance = budget.remaining();
         synchronized (series) {
+            if (closed) {
+                return;
+            }
             closed = true;
         }
-        emit(within(budget), true);
+        timer.shutdown();
+        emitting.lock();
+        try {
+            emit(within(allowance), true);
+        } finally {
+            emitting.unlock();
+        }
         var lost = losses.take();
         if (!lost.isSuccess()) {
             throw new IllegalStateException("span metrics were lost: " + lost, lost.firstFailure());

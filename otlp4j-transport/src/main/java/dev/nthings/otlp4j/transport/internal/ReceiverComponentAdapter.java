@@ -2,17 +2,14 @@ package dev.nthings.otlp4j.transport.internal;
 
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.NetworkBound;
 import dev.nthings.otlp4j.core.component.Receiver;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
-import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.transport.OtlpReceiver;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeoutException;
 
 /** Presents an owned {@link OtlpReceiver} as a graph receiver component. */
 public final class ReceiverComponentAdapter implements Receiver, NetworkBound {
@@ -42,24 +39,13 @@ public final class ReceiverComponentAdapter implements Receiver, NetworkBound {
     }
 
     @Override
-    public CompletionStage<Void> start() {
-        try {
-            receiver.start();
-            return CompletableFuture.completedFuture(null);
-        } catch (RuntimeException failure) {
-            return CompletableFuture.failedFuture(failure);
-        }
+    public void start() {
+        receiver.start();
     }
 
     @Override
-    public CompletionStage<FlushReport> flush(FlushContext context) {
-        return CompletableFuture.completedFuture(
-                FlushReport.empty());
-    }
-
-    @Override
-    public CompletionStage<Void> shutdown(ShutdownContext context) {
-        return receiver.shutdown(context.deadline());
+    public void shutdown(TimeBudget budget) throws InterruptedException, TimeoutException {
+        receiver.shutdown(budget.remaining());
     }
 
     @Override

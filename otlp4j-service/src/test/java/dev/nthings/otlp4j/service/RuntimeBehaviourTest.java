@@ -76,7 +76,7 @@ class RuntimeBehaviourTest {
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         // Both exporters were delivered to.
         assertThat(log.events()).contains("consume:otlpexp/a", "consume:otlpexp/b");
-        runtime.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+        runtime.shutdown(Duration.ofSeconds(5));
     }
 
     @Test
@@ -159,7 +159,7 @@ class RuntimeBehaviourTest {
 
         assertThat(result).isInstanceOf(DeliveryResult.Rejected.class);
         assertThat(((DeliveryResult.Rejected) result).disposition()).isEqualTo(Disposition.PERMANENT);
-        runtime.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+        runtime.shutdown(Duration.ofSeconds(5));
     }
 
     @Test
@@ -214,7 +214,7 @@ class RuntimeBehaviourTest {
         assertThat(runtime.component(connectorId)).isPresent();
         assertThat(log.events()).contains("start:spanmetrics", "start:metricsexp", "start:otlp");
 
-        runtime.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+        runtime.shutdown(Duration.ofSeconds(5));
         assertThat(log.events()).contains("shutdown:otlp", "shutdown:spanmetrics", "shutdown:metricsexp");
     }
 }

@@ -66,11 +66,11 @@ Before accepting a submission, an exporter queue checks cancellation and the inc
 
 A completed flush may return an unsuccessful report without throwing. Flush does not repeat direct submission outcomes, which include a refusal a queue returned to the submitter: the sender owns that retry, and a payload it delivers on the retry is not a loss. The counters overlap, because a whole-batch failure counts its rejected items, so do not add them as disjoint categories.
 
-At the start of a flush, the runtime captures application inputs' in-progress deliveries. It then visits components toward the exporters; each downstream buffer takes its snapshot when reached. Submissions concurrent with those later snapshots may be included. Flush is not a graph-wide transaction boundary that excludes all later submissions.
+A flush visits the components from the inputs toward the exporters. An application input waits for the deliveries in progress when it is reached, and each downstream buffer takes its snapshot when reached. Submissions concurrent with those snapshots may be included. Flush is not a graph-wide transaction boundary that excludes all later submissions.
 
 For a quiescent drain, stop the producer, wait for its submission calls, and then flush. Exact exclusion during concurrent submission would require barriers propagated through every buffering component.
 
-If a caller's flush deadline expires, the runtime retains the outstanding component result. A later flush can collect the late outcome. Shutdown can surface losses that have not already been reported by a completed flush.
+A flush that runs out of time throws and takes no losses with it. What its components still report afterwards goes into the next flush, or into the failure of the shutdown when no flush completed in between.
 
 ## Exporter queues
 
@@ -247,7 +247,7 @@ The exact downstream status is not forwarded. When available, rejection wait hin
 
 ## Lifecycle and deadlines
 
-`Pipeline` and `GatewayRuntime` own component lifecycle. Their default `ServiceOptions` give the whole graph 30 seconds to start and 30 seconds to shut down. `flush(timeout)` and `shutdown(timeout)` supply their own call budgets.
+`Pipeline` and `GatewayRuntime` own component lifecycle. Their default `ServiceOptions` give the whole graph 30 seconds to start and 30 seconds to shut down. `start()`, `flush(timeout)`, `shutdown(timeout)`, and `close()` block the calling thread until they are done or their budget is spent. To do something else meanwhile, call them on a virtual thread.
 
 ```mermaid
 stateDiagram-v2
@@ -262,6 +262,6 @@ stateDiagram-v2
 
 Startup runs downstream first: every component starts after the components it delivers to. Failure rolls back every created component, including the failed component and components not yet started. Rollback uses the configured shutdown budget in addition to the startup budget. Shutdown runs upstream first so input stops before downstream resources are released, and cleanup continues after a component failure.
 
-`close()` uses the configured shutdown budget and exposes shutdown failure. Shutdown requests are idempotent and retain their result; the runtime cannot restart after closing.
+`close()` uses the configured shutdown budget. The first shutdown reports what went wrong as a `GatewayLifecycleException`, which names the component; a later one only waits for the first to end. The runtime cannot restart after closing.
 
-Lifecycle operations on the same component are serialized. Deadlines bound the caller's wait, but Java cannot forcibly stop code that ignores interruption or cancellation. Cleanup may continue after timeout when an outstanding operation yields. Choose components that cooperate with these budgets, and close SDK providers before their [borrowed inputs](sdk-integration.md#ownership-and-results).
+The runtime calls each component on a virtual thread and never makes two lifecycle calls on it at once. It tells a component a little less than the time that is left, so that one that runs out of time can still report what became of its telemetry. A start that exceeds the deadline is interrupted. A flush or shutdown that does so keeps running after its caller has been told, because Java cannot stop code that does not cooperate. Choose components that cooperate with these budgets, and close SDK providers before their [borrowed inputs](sdk-integration.md#ownership-and-results).

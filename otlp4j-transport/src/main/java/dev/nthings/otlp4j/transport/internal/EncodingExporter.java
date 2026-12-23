@@ -4,8 +4,7 @@ import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Exporter;
-import dev.nthings.otlp4j.core.component.FlushContext;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
@@ -111,18 +110,18 @@ public final class EncodingExporter<T> implements Exporter<T> {
     }
 
     @Override
-    public CompletionStage<Void> start() {
-        return delegate.start();
+    public void start() throws Exception {
+        delegate.start();
     }
 
     @Override
-    public CompletionStage<FlushReport> flush(FlushContext context) {
-        return delegate.flush(context);
+    public FlushReport flush(TimeBudget budget) throws Exception {
+        return delegate.flush(budget);
     }
 
     @Override
-    public CompletionStage<Void> shutdown(ShutdownContext context) {
-        return delegate.shutdown(context);
+    public void shutdown(TimeBudget budget) throws Exception {
+        delegate.shutdown(budget);
     }
 
     @Override

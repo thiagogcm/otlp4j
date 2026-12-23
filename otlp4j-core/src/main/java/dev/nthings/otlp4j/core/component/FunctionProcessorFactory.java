@@ -1,38 +1,31 @@
 package dev.nthings.otlp4j.core.component;
 
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.util.Objects;
-import java.util.function.Predicate;
-import java.util.function.UnaryOperator;
 
-/// Package-private implementation behind [ProcessorFactory#map] and [ProcessorFactory#filter].
-final class FunctionProcessorFactory<M> implements ProcessorFactory<ComponentConfig.None>, SignalSupport {
+/// The factory behind [ProcessorFactory#map] and [ProcessorFactory#filter].
+///
+/// @param type   the component type
+/// @param signal the one signal the function works on
+/// @param step   makes the processor
+record FunctionProcessorFactory<M>(String type, SignalDescriptor<M> signal, Step<M> step)
+        implements ProcessorFactory<ComponentConfig.None>, SignalSupport {
 
-    private final String type;
-    private final SignalDescriptor<M> signal;
-    private final UnaryOperator<M> mapper;
-    private final Predicate<M> predicate;
+    @FunctionalInterface
+    interface Step<M> {
+        Processor<M> before(SignalConsumer<M> next, Provenance provenance);
+    }
 
-    FunctionProcessorFactory(
-            String type, SignalDescriptor<M> signal, UnaryOperator<M> mapper, Predicate<M> predicate) {
-        if (type == null || signal == null || (mapper == null) == (predicate == null)) {
-            throw new IllegalArgumentException("type, signal, and exactly one operation must be non-null");
-        }
-        this.type = type;
-        this.signal = signal;
-        this.mapper = mapper;
-        this.predicate = predicate;
+    FunctionProcessorFactory {
+        Objects.requireNonNull(type, "type");
+        Objects.requireNonNull(signal, "signal");
     }
 
     @Override
     public ComponentConfig.None defaultConfig() {
         return ComponentConfig.NONE;
-    }
-
-    @Override
-    public String type() {
-        return type;
     }
 
     @Override
@@ -42,20 +35,14 @@ final class FunctionProcessorFactory<M> implements ProcessorFactory<ComponentCon
 
     @Override
     public <T> Processor<T> create(
-            CreateContext ctx, ComponentConfig.None config,
-            SignalDescriptor<T> requestedSignal, SignalConsumer<T> next) {
-        Objects.requireNonNull(ctx, "ctx");
-        Objects.requireNonNull(config, "config");
-        Objects.requireNonNull(requestedSignal, "requestedSignal");
-        Objects.requireNonNull(next, "next");
-        if (!supportsSignal(requestedSignal)) {
+            CreateContext ctx, ComponentConfig.None config, SignalDescriptor<T> requested, SignalConsumer<T> next) {
+        if (!supportsSignal(requested)) {
             throw new IllegalArgumentException(
-                    "processor " + type + " operates on " + signal + " but was created for " + requestedSignal);
+                    "processor " + type + " operates on " + signal + " but was created for " + requested);
         }
+        // The signals are the same, and so are their batch types.
         @SuppressWarnings("unchecked")
-        var typedMapper = (UnaryOperator<T>) mapper;
-        @SuppressWarnings("unchecked")
-        var typedPredicate = (Predicate<T>) predicate;
-        return new FunctionProcessor<>(ctx.id(), requestedSignal, typedMapper, typedPredicate, next);
+        var typed = (Step<T>) step;
+        return typed.before(next, new Provenance(ctx.id(), ComponentKind.PROCESSOR, requested));
     }
 }

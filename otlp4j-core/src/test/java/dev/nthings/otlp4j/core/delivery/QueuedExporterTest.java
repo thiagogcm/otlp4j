@@ -10,8 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.component.Exporter;
-import dev.nthings.otlp4j.core.component.FlushContext;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
@@ -65,22 +64,20 @@ class QueuedExporterTest {
         }
 
         @Override
-        public CompletionStage<Void> start() {
+        public void start() {
             events.add("start");
-            return CompletableFuture.completedFuture(null);
         }
 
         @Override
-        public CompletionStage<FlushReport> flush(FlushContext context) {
+        public FlushReport flush(TimeBudget budget) {
             events.add("flush");
-            return CompletableFuture.completedFuture(flushReport);
+            return flushReport;
         }
 
         @Override
-        public CompletionStage<Void> shutdown(ShutdownContext context) {
+        public void shutdown(TimeBudget budget) {
             events.add("shutdown");
-            shutdownBudget = context.deadline();
-            return CompletableFuture.completedFuture(null);
+            shutdownBudget = budget.remaining();
         }
     }
 
@@ -123,67 +120,67 @@ class QueuedExporterTest {
     }
 
     @Test
-    void acknowledgesOnEnqueueAndDeliversWithTheRequestsMetadataButNotItsLifetime() {
+    void acknowledgesOnEnqueueAndDeliversWithTheRequestsMetadataButNotItsLifetime() throws Exception {
         var delegate = new Fake();
         var q = queued(delegate, policy(8, 1), FAST, new Recorder());
-        join(q.start());
+        q.start();
         var metadata = new ClientMetadata(Optional.empty(), Map.of("x-tenant", List.of("a")));
         var expiring = ConsumeContext.of(metadata, Deadline.after(Duration.ofSeconds(30), Clock.systemUTC()));
 
         assertThat(join(q.consume(expiring, traces(2)))).isInstanceOf(DeliveryResult.Accepted.class);
-        join(q.flush(new FlushContext(FIVE_SECONDS)));
+        q.flush(TimeBudget.of(FIVE_SECONDS));
 
         assertThat(delegate.contexts).singleElement().satisfies(delivered -> {
             assertThat(delivered.metadata()).isEqualTo(metadata);
             assertThat(delivered.deadline()).isEqualTo(Deadline.never());
         });
-        join(q.shutdown(new ShutdownContext(FIVE_SECONDS)));
+        q.shutdown(TimeBudget.of(FIVE_SECONDS));
     }
 
     @Test
-    void anAcknowledgedPayloadSurvivesAnOutageAndIsDeliveredOnce() {
+    void anAcknowledgedPayloadSurvivesAnOutageAndIsDeliveredOnce() throws Exception {
         var delegate = new Fake();
         delegate.answer = attempt -> CompletableFuture.completedFuture(attempt < 6
                 ? DeliveryResult.retryable("outage", PROV)
                 : DeliveryResult.accepted(PROV));
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
-        join(q.start());
+        q.start();
 
         assertThat(join(q.consume(CTX, traces(3)))).isInstanceOf(DeliveryResult.Accepted.class);
-        var report = join(q.flush(new FlushContext(FIVE_SECONDS)));
+        var report = q.flush(TimeBudget.of(FIVE_SECONDS));
 
         assertThat(report.isSuccess()).isTrue();
         assertThat(delegate.received).hasSize(6);
         assertThat(observer.lost).hasValue(0);
-        join(q.shutdown(new ShutdownContext(FIVE_SECONDS)));
+        q.shutdown(TimeBudget.of(FIVE_SECONDS));
     }
 
     @Test
-    void startsTheDelegateBeforeTheQueueDeliversAndRegistersItsSize() {
+    void startsTheDelegateBeforeTheQueueDeliversAndRegistersItsSize() throws Exception {
         var delegate = new Fake();
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
         q.consume(CTX, traces(1));
         assertThat(delegate.events).doesNotContain("consume");
 
-        join(q.start());
-        join(q.flush(new FlushContext(FIVE_SECONDS)));
+        q.start();
+        q.flush(TimeBudget.of(FIVE_SECONDS));
 
         assertThat(delegate.events).containsExactly("start", "consume", "flush");
         assertThat(observer.registered).isTrue();
         assertThat(observer.size.getAsLong()).isZero();
-        join(q.shutdown(new ShutdownContext(FIVE_SECONDS)));
+        q.shutdown(TimeBudget.of(FIVE_SECONDS));
     }
 
     @Test
-    void aFullQueueRefusesTheCallerAndLeavesNoTraceInTheFlushReport() {
+    void aFullQueueRefusesTheCallerAndLeavesNoTraceInTheFlushReport() throws Exception {
         var delegate = new Fake();
         var release = new CompletableFuture<DeliveryResult>();
         delegate.answer = attempt -> release;
         var observer = new Recorder();
         var q = queued(delegate, policy(5, 1), null, observer);
-        join(q.start());
+        q.start();
 
         q.consume(CTX, traces(1));
         await().atMost(2, TimeUnit.SECONDS).until(() -> delegate.received.size() == 1);
@@ -199,75 +196,75 @@ class QueuedExporterTest {
         assertThat(observer.size.getAsLong()).isEqualTo(2);
 
         release.complete(DeliveryResult.accepted(PROV));
-        assertThat(join(q.flush(new FlushContext(FIVE_SECONDS))).isSuccess()).isTrue();
-        join(q.shutdown(new ShutdownContext(FIVE_SECONDS)));
+        assertThat(q.flush(TimeBudget.of(FIVE_SECONDS)).isSuccess()).isTrue();
+        q.shutdown(TimeBudget.of(FIVE_SECONDS));
     }
 
     @Test
-    void aCancelledOrExpiredRequestIsNotQueued() {
+    void aCancelledOrExpiredRequestIsNotQueued() throws Exception {
         var delegate = new Fake();
         var q = queued(delegate, policy(8, 1), FAST, new Recorder());
-        join(q.start());
+        q.start();
         var expired = ConsumeContext.of(
                 ClientMetadata.empty(), Deadline.after(Duration.ZERO, Clock.systemUTC()));
 
         assertThat(join(q.consume(expired, traces(1)))).isInstanceOf(DeliveryResult.Rejected.class);
-        join(q.flush(new FlushContext(FIVE_SECONDS)));
+        q.flush(TimeBudget.of(FIVE_SECONDS));
         assertThat(delegate.received).isEmpty();
-        join(q.shutdown(new ShutdownContext(FIVE_SECONDS)));
+        q.shutdown(TimeBudget.of(FIVE_SECONDS));
     }
 
     @Test
-    void flushCombinesTheQueueReportWithTheDelegatesReport() {
+    void flushCombinesTheQueueReportWithTheDelegatesReport() throws Exception {
         var delegate = new Fake();
         delegate.flushReport = new FlushReport(0, 7, 1, null);
         delegate.answer = attempt -> CompletableFuture.completedFuture(DeliveryResult.partial(2, "two bad", PROV));
         var q = queued(delegate, policy(8, 1), FAST, new Recorder());
-        join(q.start());
+        q.start();
 
         q.consume(CTX, traces(5));
-        var report = join(q.flush(new FlushContext(FIVE_SECONDS)));
+        var report = q.flush(TimeBudget.of(FIVE_SECONDS));
 
         assertThat(report.rejectedItems()).isEqualTo(2);
         assertThat(report.droppedItems()).isEqualTo(7);
         assertThat(report.failedBatches()).isEqualTo(1);
-        join(q.shutdown(new ShutdownContext(FIVE_SECONDS)));
+        q.shutdown(TimeBudget.of(FIVE_SECONDS));
     }
 
     @Test
-    void shutdownDrainsThenReleasesTheDelegateAndClosesTheSizeRegistration() {
+    void shutdownDrainsThenReleasesTheDelegateAndClosesTheSizeRegistration() throws Exception {
         var delegate = new Fake();
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
-        join(q.start());
+        q.start();
         q.consume(CTX, traces(1));
 
-        join(q.shutdown(new ShutdownContext(FIVE_SECONDS)));
+        q.shutdown(TimeBudget.of(FIVE_SECONDS));
 
         assertThat(delegate.events).containsExactly("start", "consume", "shutdown");
         assertThat(delegate.shutdownBudget).isLessThanOrEqualTo(FIVE_SECONDS);
         assertThat(observer.closed).isTrue();
         // Idempotent: a second shutdown returns the first outcome without touching the delegate again.
-        join(q.shutdown(new ShutdownContext(FIVE_SECONDS)));
+        q.shutdown(TimeBudget.of(FIVE_SECONDS));
         assertThat(delegate.events.stream().filter("shutdown"::equals)).hasSize(1);
     }
 
     @Test
-    void shutdownWithADeadDestinationFinishesWithinItsBudgetReleasesTheDelegateAndSurfacesTheLoss() {
+    void shutdownWithADeadDestinationFinishesWithinItsBudgetReleasesTheDelegateAndSurfacesTheLoss() throws Exception {
         var delegate = new Fake();
         var never = new CompletableFuture<DeliveryResult>();
         delegate.answer = attempt -> never;
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
-        join(q.start());
+        q.start();
         q.consume(CTX, traces(1));
         q.consume(CTX, traces(2));
         await().atMost(2, TimeUnit.SECONDS).until(() -> delegate.received.size() == 1);
 
         var begun = System.nanoTime();
         try {
-            assertThatThrownBy(() -> join(q.shutdown(new ShutdownContext(Duration.ofMillis(200)))))
-                    .hasRootCauseInstanceOf(TimeoutException.class);
+            assertThatThrownBy(() -> q.shutdown(TimeBudget.of(Duration.ofMillis(200))))
+                    .isInstanceOf(TimeoutException.class);
             assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(3));
             assertThat(delegate.events).endsWith("shutdown");
             assertThat(delegate.shutdownBudget).isLessThanOrEqualTo(Duration.ofMillis(200));
@@ -278,15 +275,15 @@ class QueuedExporterTest {
     }
 
     @Test
-    void shutdownSurfacesAcknowledgedDataThatCouldNotBeDelivered() {
+    void shutdownSurfacesAcknowledgedDataThatCouldNotBeDelivered() throws Exception {
         var delegate = new Fake();
         delegate.answer = attempt -> CompletableFuture.completedFuture(DeliveryResult.permanent("rejected", PROV));
         var observer = new Recorder();
         var q = queued(delegate, policy(8, 1), FAST, observer);
-        join(q.start());
+        q.start();
         q.consume(CTX, traces(2));
 
-        assertThatThrownBy(() -> join(q.shutdown(new ShutdownContext(FIVE_SECONDS))))
+        assertThatThrownBy(() -> q.shutdown(TimeBudget.of(FIVE_SECONDS)))
                 .hasMessageContaining("rejected");
         assertThat(delegate.events).endsWith("shutdown");
         assertThat(observer.lost).hasValue(2);
@@ -300,8 +297,8 @@ class QueuedExporterTest {
         var healthy = new Fake();
         var a = queued(dead, policy(64, 2), FAST, new Recorder());
         var b = queued(healthy, policy(64, 2), FAST, new Recorder());
-        join(a.start());
-        join(b.start());
+        a.start();
+        b.start();
         var allDelivered = new CountDownLatch(20);
         healthy.answer = attempt -> {
             allDelivered.countDown();
@@ -319,8 +316,8 @@ class QueuedExporterTest {
             assertThat(healthy.received).hasSize(20);
         } finally {
             never.complete(DeliveryResult.accepted(PROV));
-            join(a.shutdown(new ShutdownContext(FIVE_SECONDS)));
-            join(b.shutdown(new ShutdownContext(FIVE_SECONDS)));
+            a.shutdown(TimeBudget.of(FIVE_SECONDS));
+            b.shutdown(TimeBudget.of(FIVE_SECONDS));
         }
     }
 }

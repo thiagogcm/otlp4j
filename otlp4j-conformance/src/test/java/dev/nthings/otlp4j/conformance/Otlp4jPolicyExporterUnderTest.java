@@ -17,6 +17,7 @@ import dev.nthings.otlp4j.transport.OtlpProtocol;
 import java.time.Duration;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeoutException;
 
 /// The single policy-suite seam implementation: the only class in the conformance module that names a
 /// real exporter type for the policy semantics suite. It boots a [ProgrammedOtlpServer] on an ephemeral
@@ -67,8 +68,8 @@ final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
             // Tear the exporter down under a bounded grace before snapshotting, so an in-flight straggler
             // is interrupted by the executor drain instead of arriving during the snapshot.
             try {
-                exporter.shutdown(TEARDOWN_GRACE).toCompletableFuture().join();
-            } catch (RuntimeException ignored) {
+                exporter.shutdown(TEARDOWN_GRACE);
+            } catch (InterruptedException | TimeoutException ignored) {
                 // A teardown timeout already interrupts the transport; the snapshot below is still valid.
             }
             return ExportObservation.of(

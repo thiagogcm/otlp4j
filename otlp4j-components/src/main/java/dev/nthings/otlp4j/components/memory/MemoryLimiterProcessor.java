@@ -4,7 +4,7 @@ import dev.nthings.otlp4j.components.internal.MemoryLimiter;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Processor;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -17,7 +17,6 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
@@ -44,10 +43,9 @@ public final class MemoryLimiterProcessor<T> implements Processor<T> {
     private final Runnable collect;
 
     private final AtomicLong lastCollectNanos;
-    private final AtomicBoolean shutdownStarted = new AtomicBoolean();
 
     private volatile boolean closed;
-    private volatile @Nullable ScheduledExecutorService scheduler;
+    private @Nullable ScheduledExecutorService sampler;
 
     /// Builds a memory limiter processor over the shared limiter core.
     ///
@@ -102,34 +100,25 @@ public final class MemoryLimiterProcessor<T> implements Processor<T> {
         var now = nanoTime.getAsLong();
         var last = lastCollectNanos.get();
         if (now - last >= checkIntervalNanos && lastCollectNanos.compareAndSet(last, now)) {
-                collect.run();
+            collect.run();
         }
     }
 
     @Override
-    public CompletionStage<Void> start() {
-        var exec = Executors.newSingleThreadScheduledExecutor(runnable -> {
-            var thread = new Thread(runnable, "memory-limiter-" + provenance.componentId());
-            thread.setDaemon(true);
-            return thread;
-        });
-        // Sample once immediately so the state is accurate before the first payload, then periodically.
+    public void start() {
+        // Sampled once before the first payload, then periodically.
         limiter.refresh();
-        exec.scheduleAtFixedRate(limiter::refresh, checkIntervalNanos, checkIntervalNanos, TimeUnit.NANOSECONDS);
-        this.scheduler = exec;
-        return CompletableFuture.completedFuture(null);
+        var sampler = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().daemon().name("memory-limiter-" + provenance.componentId()).factory());
+        sampler.scheduleAtFixedRate(limiter::refresh, checkIntervalNanos, checkIntervalNanos, TimeUnit.NANOSECONDS);
+        this.sampler = sampler;
     }
 
     @Override
-    public CompletionStage<Void> shutdown(ShutdownContext context) {
-        if (!shutdownStarted.compareAndSet(false, true)) {
-            return CompletableFuture.completedFuture(null);
-        }
+    public void shutdown(TimeBudget budget) {
         closed = true;
-        var exec = scheduler;
-        if (exec != null) {
-            exec.shutdownNow();
+        if (sampler != null) {
+            sampler.shutdownNow();
         }
-        return CompletableFuture.completedFuture(null);
     }
 }

@@ -4,14 +4,11 @@ import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Receiver;
 import dev.nthings.otlp4j.core.component.ReceiverFactory;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.Nullable;
 
 /// In-process receiver fake used by graph component tests.
@@ -45,15 +42,5 @@ public final class GraphReceiverFactory implements ReceiverFactory<ComponentConf
         return bundle.consumer(signal).consume(context, payload).toCompletableFuture().join();
     }
 
-    private static final class NoopReceiver implements Receiver {
-        @Override
-        public CompletionStage<Void> start() {
-            return CompletableFuture.completedFuture(null);
-        }
-
-        @Override
-        public CompletionStage<Void> shutdown(ShutdownContext context) {
-            return CompletableFuture.completedFuture(null);
-        }
-    }
+    private static final class NoopReceiver implements Receiver {}
 }

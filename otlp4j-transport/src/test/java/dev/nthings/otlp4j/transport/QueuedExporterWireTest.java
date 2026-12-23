@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.transport;
 
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.component.ComponentContext;
@@ -21,6 +22,7 @@ import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.ExporterHandle;
 import dev.nthings.otlp4j.service.Gateway;
+import dev.nthings.otlp4j.service.GatewayLifecycleException;
 import dev.nthings.otlp4j.service.GatewayRuntime;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
@@ -215,7 +217,7 @@ class QueuedExporterWireTest {
 
         assertThat(destination.accepted).hasValue(1);
         assertThat(destination.acceptedItems).hasValue(3);
-        assertThat(runtime.flush(PROMPT).toCompletableFuture().join().isSuccess()).isTrue();
+        assertThat(runtime.flush(PROMPT).isSuccess()).isTrue();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isZero();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.refused.items")).isZero();
     }
@@ -271,7 +273,7 @@ class QueuedExporterWireTest {
         // The sender owns that retry. Once the destination answers, the flush report holds no trace of it.
         dead.mode = Destination.Mode.ACCEPT;
         hung.forEach(request -> request.complete(DeliveryResult.accepted(Consumers.PROV)));
-        var report = runtime.flush(PROMPT).toCompletableFuture().join();
+        var report = runtime.flush(PROMPT);
         assertThat(report.isSuccess()).isTrue();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isZero();
         assertThat(metrics.gaugeValue("otlp4j.exporter.queue.bytes")).isZero();
@@ -288,12 +290,12 @@ class QueuedExporterWireTest {
         var sender = sender(grpc, runtime);
 
         assertThat(send(sender, 5)).isInstanceOf(DeliveryResult.Accepted.class);
-        var report = runtime.flush(PROMPT).toCompletableFuture().join();
+        var report = runtime.flush(PROMPT);
 
         assertThat(report.rejectedItems()).isEqualTo(5);
         assertThat(report.failedBatches()).isEqualTo(1);
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isEqualTo(5);
-        assertThat(runtime.flush(PROMPT).toCompletableFuture().join().isSuccess()).isTrue();
+        assertThat(runtime.flush(PROMPT).isSuccess()).isTrue();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isEqualTo(5);
     }
 
@@ -307,7 +309,7 @@ class QueuedExporterWireTest {
         var sender = sender(grpc, runtime);
 
         assertThat(send(sender, 2)).isInstanceOf(DeliveryResult.Accepted.class);
-        var report = runtime.flush(PROMPT).toCompletableFuture().join();
+        var report = runtime.flush(PROMPT);
 
         assertThat(destination.calls).hasValue(1);
         assertThat(report.rejectedItems()).isEqualTo(2);
@@ -324,7 +326,7 @@ class QueuedExporterWireTest {
         var sender = sender(grpc, runtime);
 
         assertThat(send(sender, 1)).isInstanceOf(DeliveryResult.Accepted.class);
-        runtime.flush(PROMPT).toCompletableFuture().join();
+        runtime.flush(PROMPT);
 
         assertThat(destination.calls).hasValue(2);
         var gap = Duration.ofNanos(destination.callTimes.get(1) - destination.callTimes.get(0));
@@ -344,7 +346,7 @@ class QueuedExporterWireTest {
 
         assertThat(send(sender, 3)).isInstanceOf(DeliveryResult.Accepted.class);
         var begun = System.nanoTime();
-        var report = runtime.flush(PROMPT).toCompletableFuture().join();
+        var report = runtime.flush(PROMPT);
 
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(2));
         assertThat(destination.calls).hasValue(1);
@@ -370,13 +372,11 @@ class QueuedExporterWireTest {
         send(sender, 4);
 
         var begun = System.nanoTime();
-        var shutdown = runtime.shutdown(Duration.ofSeconds(10)).toCompletableFuture();
-        await().atMost(Duration.ofSeconds(10)).until(shutdown::isDone);
+        assertThatThrownBy(() -> runtime.shutdown(Duration.ofSeconds(10))).isInstanceOf(GatewayLifecycleException.class);
 
         // 1 + 1 for the request that was waiting, 1 for each that was queued.
         assertThat(destination.calls).hasValue(4);
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(8));
-        assertThat(shutdown).isCompletedExceptionally();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isEqualTo(7);
     }
 
@@ -397,11 +397,9 @@ class QueuedExporterWireTest {
         send(sender, 2);
 
         var begun = System.nanoTime();
-        var shutdown = runtime.shutdown(Duration.ofSeconds(2)).toCompletableFuture();
-        await().atMost(Duration.ofSeconds(10)).until(shutdown::isDone);
+        assertThatThrownBy(() -> runtime.shutdown(Duration.ofSeconds(2))).isInstanceOf(GatewayLifecycleException.class);
 
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(8));
-        assertThat(shutdown).isCompletedExceptionally();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isGreaterThanOrEqualTo(2);
     }
 

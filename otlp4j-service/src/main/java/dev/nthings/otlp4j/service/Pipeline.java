@@ -18,11 +18,11 @@ import java.util.concurrent.CompletionStage;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
-/// An owned, typed in-process pipeline backed by the gateway runtime.
-/// Buffering belongs to the exporter: one with a queue acknowledges a batch once it is queued, which
-/// transfers ownership, and [#flush] reports subsequent delivery losses.
+/// An in-process pipeline for one signal: a gateway with one application input.
+///
 /// @param <T> the domain batch type
 public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
+
     private final GatewayRuntime runtime;
     private final TelemetryInput<T> input;
 
@@ -31,18 +31,41 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
         this.input = runtime.input(handle);
     }
 
-    public static <T> Builder<T> builder(SignalDescriptor<T> signal) { return new Builder<>(signal); }
+    public static <T> Builder<T> builder(SignalDescriptor<T> signal) {
+        return new Builder<>(signal);
+    }
 
-    public void start() { runtime.start(); }
+    /// Starts the pipeline, as [GatewayRuntime#start()] does.
+    public void start() {
+        runtime.start();
+    }
 
-    @Override public SignalDescriptor<T> signal() { return input.signal(); }
-    @Override public CompletionStage<DeliveryResult> submit(T batch) { return input.submit(batch); }
-    @Override public CompletionStage<DeliveryResult> submit(T batch, ConsumeContext context) {
+    @Override
+    public SignalDescriptor<T> signal() {
+        return input.signal();
+    }
+
+    @Override
+    public CompletionStage<DeliveryResult> submit(T batch, ConsumeContext context) {
         return input.submit(batch, context);
     }
-    @Override public CompletionStage<FlushReport> flush(Duration timeout) { return runtime.flush(timeout); }
-    public CompletionStage<Void> shutdown(Duration timeout) { return runtime.shutdown(timeout); }
-    @Override public void close() { runtime.close(); }
+
+    @Override
+    public FlushReport flush(Duration timeout) {
+        return runtime.flush(timeout);
+    }
+
+    /// Stops the pipeline, as [GatewayRuntime#shutdown(Duration)] does.
+    ///
+    /// @param timeout how long to wait
+    public void shutdown(Duration timeout) {
+        runtime.shutdown(timeout);
+    }
+
+    @Override
+    public void close() {
+        runtime.close();
+    }
 
     /// A reusable definition. Each build compiles a fresh graph and creates independent components.
     /// @param <T> the domain batch type

@@ -49,9 +49,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 final class SdkExportersTest {
@@ -333,47 +333,20 @@ final class SdkExportersTest {
     }
 
     @Test
-    void shutdownWaitsForAnOutstandingExportBeforeFlushingBorrowedInput() {
+    void shutdownWaitsForAnOutstandingExport() {
         var input = new RecordingInput<>(SignalDescriptor.TRACES);
         var pending = new CompletableFuture<DeliveryResult>();
         input.nextResult = pending;
         var exporter = SdkExporters.spans(input);
-        var span = new TestSpanData(
-                "operation", SpanKind.INTERNAL, CONTEXT, SpanContext.getInvalid(), StatusData.unset(),
-                1L, 2L, Attributes.empty(), List.of(), List.of(), true, 0, 0, 0, SCOPE,
-                Resource.empty());
 
-        var exportResult = exporter.export(List.of(span));
-        var shutdownResult = exporter.shutdown();
-        assertThat(shutdownResult.isDone()).isFalse();
+        var export = exporter.export(List.of(minimalSpan()));
+        var shutdown = exporter.shutdown();
+        assertThat(shutdown.isDone()).isFalse();
         pending.complete(DeliveryResult.accepted(input.provenance));
 
-        assertThat(exportResult.isSuccess()).isTrue();
-        assertThat(shutdownResult.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
+        assertThat(export.isSuccess()).isTrue();
+        assertThat(shutdown.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(input.flushCalls).isEqualTo(1);
-    }
-
-    @Test
-    void shutdownTimeoutBoundsOutstandingSubmissionWithoutCancellingTheBorrowedInput() {
-        var input = new RecordingInput<>(SignalDescriptor.TRACES);
-        var pending = new CompletableFuture<DeliveryResult>();
-        input.nextResult = pending;
-        var exporter = new SdkSpanExporter(input, Duration.ofMillis(25));
-        var span = new TestSpanData(
-                "operation", SpanKind.INTERNAL, CONTEXT, SpanContext.getInvalid(), StatusData.unset(),
-                1L, 2L, Attributes.empty(), List.of(), List.of(), true, 0, 0, 0, SCOPE,
-                Resource.empty());
-
-        var exportResult = exporter.export(List.of(span));
-        var shutdownResult = exporter.shutdown();
-
-        assertThat(shutdownResult.join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
-        assertThat(pending.isCancelled()).isFalse();
-        assertThat(input.flushCalls).isZero();
-
-        pending.complete(DeliveryResult.accepted(input.provenance));
-        assertThat(exportResult.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(input.flushCalls).isZero();
     }
 
     @Test
@@ -393,10 +366,13 @@ final class SdkExportersTest {
         input.nextResult = CompletableFuture.failedFuture(new IllegalStateException("broken"));
         assertThat(exporter.export(List.of(span)).isSuccess()).isFalse();
 
-        input.nextFlush = CompletableFuture.completedFuture(new FlushReport(1, 0, 0, null));
-        assertThat(exporter.flush().isSuccess()).isFalse();
-        input.nextFlush = CompletableFuture.failedFuture(new IllegalStateException("broken flush"));
-        assertThat(exporter.flush().isSuccess()).isFalse();
+        input.nextResult = null;
+        input.nextFlush = () -> new FlushReport(1, 0, 0, null);
+        assertThat(exporter.flush().join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
+        input.nextFlush = () -> {
+            throw new IllegalStateException("broken flush");
+        };
+        assertThat(exporter.flush().join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
     }
 
     @Test
@@ -413,24 +389,6 @@ final class SdkExportersTest {
         assertThat(metrics.export(List.of()).isSuccess()).isTrue();
         var logs = SdkExporters.logs(new RecordingInput<>(SignalDescriptor.LOGS));
         assertThat(logs.export(List.of()).isSuccess()).isTrue();
-    }
-
-    @Test
-    void shutdownDoesNotBlockOnSynchronousBorrowedFlush() throws Exception {
-        var input = new RecordingInput<>(SignalDescriptor.TRACES);
-        input.blockFlush = true;
-        input.flushEntered = new CountDownLatch(1);
-        input.flushRelease = new CountDownLatch(1);
-        var exporter = new SdkSpanExporter(input, Duration.ofMillis(40));
-
-        var started = System.nanoTime();
-        var shutdownResult = exporter.shutdown();
-        var shutdownCallMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-
-        assertThat(shutdownCallMillis).isLessThan(500);
-        assertThat(input.flushEntered.await(1, TimeUnit.SECONDS)).isTrue();
-        assertThat(shutdownResult.join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
-        input.flushRelease.countDown();
     }
 
     @Test
@@ -569,11 +527,8 @@ final class SdkExportersTest {
         final List<T> batches = new CopyOnWriteArrayList<>();
         private final dev.nthings.otlp4j.core.result.Provenance provenance;
         private volatile CompletableFuture<DeliveryResult> nextResult;
-        volatile CompletionStage<FlushReport> nextFlush;
+        volatile Supplier<FlushReport> nextFlush = FlushReport::empty;
         volatile int flushCalls;
-        private volatile boolean blockFlush;
-        private volatile CountDownLatch flushEntered;
-        private volatile CountDownLatch flushRelease;
 
         RecordingInput(SignalDescriptor<T> signal) {
             this.signal = signal;
@@ -597,22 +552,13 @@ final class SdkExportersTest {
         }
 
         @Override
-        public CompletionStage<FlushReport> flush(Duration timeout) {
+        public FlushReport flush(Duration timeout) {
             flushCalls++;
-            if (blockFlush) {
-                flushEntered.countDown();
-                try {
-                    flushRelease.await();
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    return CompletableFuture.failedFuture(exception);
-                }
+            var submitted = nextResult;
+            if (submitted != null) {
+                submitted.orTimeout(timeout.toNanos(), TimeUnit.NANOSECONDS).join();
             }
-            var result = nextFlush;
-            if (result != null) {
-                return result;
-            }
-            return CompletableFuture.completedFuture(FlushReport.empty());
+            return nextFlush.get();
         }
 
         private T onlyBatch() {

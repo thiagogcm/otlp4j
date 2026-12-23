@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.transport;
 
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
@@ -64,7 +65,7 @@ class GracefulShutdownTest {
         assertThat(exporter.export(TRACES, batch).toCompletableFuture().join())
                 .isInstanceOf(DeliveryResult.Accepted.class);
 
-        receiver.shutdown(Duration.ofSeconds(20)).toCompletableFuture().get(20, TimeUnit.SECONDS);
+        receiver.shutdown(Duration.ofSeconds(20));
 
         assertRefused(grpc, port, batch);
     }
@@ -82,7 +83,8 @@ class GracefulShutdownTest {
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
 
         // Begin the graceful shutdown while the request is still held, then release it.
-        var shutdown = receiver.shutdown(Duration.ofSeconds(20)).toCompletableFuture();
+        var shutdown = Background.run(() -> receiver.shutdown(Duration.ofSeconds(20)));
+        await().until(() -> !receiver.isStarted());
         gate.complete(DeliveryResult.accepted(Consumers.PROV));
 
         // The held request drains to its real Accepted result within the deadline, and shutdown settles.

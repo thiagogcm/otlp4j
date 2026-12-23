@@ -80,7 +80,7 @@ final class GatewayCompiler {
             // A factory that returned a component may have acquired resources; release them all.
             try {
                 new GatewayRuntime(PipelineSpec.toDot(pipelines), options, assembly.created)
-                        .shutdown(options.shutdownDeadline()).toCompletableFuture().join();
+                        .close();
             } catch (Error | RuntimeException cleanupFailure) {
                 failure.addSuppressed(cleanupFailure);
             }

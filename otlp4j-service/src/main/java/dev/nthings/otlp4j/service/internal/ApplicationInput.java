@@ -4,11 +4,10 @@ import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.CreateContext;
-import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.Receiver;
 import dev.nthings.otlp4j.core.component.ReceiverFactory;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
 import dev.nthings.otlp4j.core.component.SignalSupport;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
@@ -17,7 +16,6 @@ import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import java.time.Duration;
 import java.util.Objects;
 import java.util.HashSet;
 import java.util.Set;
@@ -79,25 +77,31 @@ public final class ApplicationInput<T> implements Receiver {
     }
 
     @Override
-    public synchronized CompletionStage<Void> start() {
+    public synchronized void start() {
         accepting = true;
-        return CompletableFuture.completedFuture(null);
     }
 
     @Override
-    public CompletionStage<FlushReport> flush(FlushContext context) {
-        return barrier(context.deadline()).thenApply(ignored -> FlushReport.empty());
+    public FlushReport flush(TimeBudget budget) throws Exception {
+        awaitPending(budget);
+        return FlushReport.empty();
     }
 
     @Override
-    public CompletionStage<Void> shutdown(ShutdownContext context) {
-        synchronized (this) { accepting = false; }
-        return barrier(context.deadline());
+    public void shutdown(TimeBudget budget) throws Exception {
+        synchronized (this) {
+            accepting = false;
+        }
+        awaitPending(budget);
     }
 
-    private synchronized CompletionStage<Void> barrier(Duration timeout) {
-        return CompletableFuture.allOf(pending.toArray(CompletableFuture[]::new))
-                .orTimeout(TimeUnit.NANOSECONDS.convert(timeout), TimeUnit.NANOSECONDS);
+    /// Waits for the submissions made before this call.
+    private void awaitPending(TimeBudget budget) throws Exception {
+        CompletableFuture<?>[] before;
+        synchronized (this) {
+            before = pending.toArray(CompletableFuture[]::new);
+        }
+        CompletableFuture.allOf(before).get(budget.remainingNanos(), TimeUnit.NANOSECONDS);
     }
 
     /// Captures the input definition; each graph build gets an independent runtime instance.

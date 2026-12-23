@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -45,11 +46,9 @@ class OtlpServerLifecycleTest {
 
     @DisplayName("shutdown before start is a safe no-op")
     @Test
-    void shutdownBeforeStartIsANoOp() {
+    void shutdownBeforeStartIsANoOp() throws Exception {
         var server = server(OtlpReceiverConfig.builder());
-        var shutdown = server.shutdown(Duration.ZERO);
-        shutdown.toCompletableFuture().join();
-        assertThat(server.shutdown(Duration.ofSeconds(1)) == shutdown).isTrue();
+        server.shutdown(TimeBudget.of(Duration.ZERO));
         assertThatThrownBy(server::start).isInstanceOf(IllegalStateException.class);
     }
 
@@ -64,7 +63,7 @@ class OtlpServerLifecycleTest {
             assertThat(server.isStarted()).isTrue();
             assertThat(server.port()).isPositive().isEqualTo(port);
         } finally {
-            server.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+            server.shutdown(TimeBudget.of(Duration.ofSeconds(5)));
         }
     }
 

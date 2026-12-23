@@ -97,7 +97,7 @@ class ForwardedHeadersWireTest {
                 assertThat(sent.toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
             }
         }
-        assertThat(gateway.flush(BUDGET).toCompletableFuture().join().isSuccess()).isTrue();
+        assertThat(gateway.flush(BUDGET).isSuccess()).isTrue();
 
         assertThat(requests).allSatisfy(request -> {
             assertThat(request.metadata().header("authorization")).isEmpty();
@@ -127,7 +127,7 @@ class ForwardedHeadersWireTest {
         assertThat(submit(pipeline, "são-paulo")).isInstanceOfSatisfying(DeliveryResult.Rejected.class, refusal ->
                 assertThat(refusal.disposition()).isEqualTo(Disposition.PERMANENT));
 
-        assertThat(pipeline.flush(BUDGET).toCompletableFuture().join().isSuccess()).isTrue();
+        assertThat(pipeline.flush(BUDGET).isSuccess()).isTrue();
         assertThat(requests).isEmpty();
     }
 
