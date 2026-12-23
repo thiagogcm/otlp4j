@@ -12,7 +12,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -43,35 +43,28 @@ public final class FanOutConsumer<T> implements SignalConsumer<T> {
 
     @Override
     public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
-        var results = new ArrayList<DeliveryResult>(peers.size());
-        if (elsewhere.isEmpty()) {
+        var deliveries = elsewhere.stream()
+                .map(peer -> new FutureTask<>(() -> peer.consume(context, data)))
+                .toList();
+        deliveries.forEach(Thread.ofVirtual().name("otlp4j-fan-out")::start);
+        try {
+            var results = new ArrayList<DeliveryResult>(peers.size());
             for (var peer : here) {
                 results.add(peer.consume(context, data));
             }
-            return merge(results);
-        }
-        try (var threads = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("otlp4j-fan-out").factory())) {
-            try {
-                var deliveries = elsewhere.stream()
-                        .map(peer -> threads.submit(() -> peer.consume(context, data)))
-                        .toList();
-                for (var peer : here) {
-                    results.add(peer.consume(context, data));
-                }
-                for (var delivery : deliveries) {
-                    results.add(delivery.get());
-                }
-                return merge(results);
-            } catch (InterruptedException abandoned) {
-                threads.shutdownNow();
-                throw abandoned;
+            for (var delivery : deliveries) {
+                results.add(delivery.get());
             }
+            return merge(results);
         } catch (ExecutionException failure) {
             // The peers are guarded, so only a fatal error gets here.
             if (failure.getCause() instanceof Error fatal) {
                 throw fatal;
             }
             throw new IllegalStateException(failure.getCause());
+        } finally {
+            // Interrupts the deliveries that have not ended, which are left when this thread is interrupted.
+            deliveries.forEach(delivery -> delivery.cancel(true));
         }
     }
 
