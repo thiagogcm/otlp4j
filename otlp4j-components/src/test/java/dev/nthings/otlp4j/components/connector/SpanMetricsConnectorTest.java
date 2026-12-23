@@ -210,6 +210,25 @@ class SpanMetricsConnectorTest {
                 tuple(minute(3), minute(4), 1L));
     }
 
+    @DisplayName("a series that expires while the destination is down is kept until its last values are delivered")
+    @Test
+    void expiredSeriesIsKeptUntilDelivered() {
+        start(SpanMetricsConnectorConfig.builder().seriesExpiration(Duration.ofMinutes(2)));
+
+        submit(service("checkout"), span("pay"), span("pay"));
+        destination = provenance -> DeliveryResult.retryable("connection refused", provenance);
+        flushAt(minute(1));
+        flushAt(minute(3));
+
+        destination = DeliveryResult::accepted;
+        emitted.clear();
+        flushAt(minute(4));
+        flushAt(minute(5));
+
+        assertThat(emitted).flatExtracting(SpanMetricsConnectorTest::windows)
+                .containsExactly(tuple(T0, minute(4), 2L));
+    }
+
     @DisplayName("dimensions come from the span, or else from its resource")
     @Test
     void dimensionsComeFromTheSpanOrItsResource() {

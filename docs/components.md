@@ -116,7 +116,7 @@ var spanMetrics = graph.connector(
 | `dimensions` | None | More attributes that tell series apart |
 | `durationBounds` | 16 bounds from 0.5 ms to 60 s | The upper bounds of the histogram's buckets |
 | `maxSeries` | 10,000 | The most series kept apart |
-| `seriesExpiration` | 1 hour | How long a cumulative series is still emitted after its last span |
+| `seriesExpiration` | 1 hour | How long a cumulative series is still emitted after its last span. It is kept longer when its last values could not be delivered |
 
 The connector keeps its series in memory, and `maxSeries` bounds them. Once the limit is reached, spans that need a new series are counted together in one series whose only other attribute is `otel.metric.overflow`. If that series appears, look for span names or dimensions that contain identifiers, such as `GET /cart/4711`, and [rewrite them](pipelines.md) before the connector. Raise the limit only when the values are legitimate.
 

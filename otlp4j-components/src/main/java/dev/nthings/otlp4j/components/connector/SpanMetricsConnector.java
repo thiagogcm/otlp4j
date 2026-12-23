@@ -184,11 +184,18 @@ final class SpanMetricsConnector implements Connector<TracesData> {
             return;
         }
         var result = next.consume(context, payload).toCompletableFuture().join();
-        if (result instanceof DeliveryResult.Accepted) {
+        if (!(result instanceof DeliveryResult.Accepted)) {
+            log.warn("Span metrics connector {} emitted {} metric points, with the result {}",
+                    provenance.componentId(), payload.itemCount(), result);
+        }
+        // A partial success without rejected items is a warning about points that were all accepted.
+        if (result instanceof DeliveryResult.Accepted
+                || result instanceof DeliveryResult.Partial partial && partial.rejectedItems() == 0) {
+            synchronized (series) {
+                series.delivered(emission);
+            }
             return;
         }
-        log.warn("Span metrics connector {} emitted {} metric points, with the result {}",
-                provenance.componentId(), payload.itemCount(), result);
         var retryable = result instanceof DeliveryResult.Rejected rejected
                 && rejected.disposition() == Disposition.RETRYABLE;
         if (retryable) {

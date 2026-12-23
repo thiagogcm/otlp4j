@@ -16,8 +16,9 @@ import java.util.Objects;
 /// @param durationBounds   the upper bounds of the duration histogram's buckets, positive and increasing
 /// @param maxSeries        the most series kept apart, at least one. Spans that would need another one
 ///                         are counted together in a single overflow series
-/// @param seriesExpiration how long a cumulative series is still emitted after its last span, at least
-///                         `interval`
+/// @param seriesExpiration how long a cumulative series is still emitted after its last span, positive.
+///                         A series that expires while its metrics cannot be delivered is kept until
+///                         they are
 public record SpanMetricsConnectorConfig(
         Duration interval,
         AggregationTemporality temporality,
@@ -62,9 +63,8 @@ public record SpanMetricsConnectorConfig(
         if (maxSeries < 1) {
             throw new IllegalArgumentException("maxSeries must be >= 1, got " + maxSeries);
         }
-        if (seriesExpiration.compareTo(interval) < 0) {
-            throw new IllegalArgumentException("seriesExpiration must be >= interval, got "
-                    + seriesExpiration + " < " + interval);
+        if (seriesExpiration.isZero() || seriesExpiration.isNegative()) {
+            throw new IllegalArgumentException("seriesExpiration must be positive, got " + seriesExpiration);
         }
     }
 
