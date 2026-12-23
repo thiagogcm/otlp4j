@@ -27,6 +27,10 @@ public final class ExportHeaders {
                     .forEach((name, value) -> resolved.put(name.toLowerCase(Locale.ROOT), List.of(value)));
         }
         resolved.putAll(forwarded(config.forwardedHeaders(), client));
+        if (trace.containsKey("traceparent")) {
+            // The state belongs to the trace it came with, and the new one may have none to replace it.
+            resolved.remove("tracestate");
+        }
         trace.forEach((name, value) -> resolved.put(name, List.of(value)));
         return resolved;
     }
