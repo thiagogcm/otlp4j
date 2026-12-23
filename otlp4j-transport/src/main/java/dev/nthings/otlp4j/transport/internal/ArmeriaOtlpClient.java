@@ -10,6 +10,7 @@ import com.linecorp.armeria.client.ClientRequestContextCaptor;
 import com.linecorp.armeria.client.Clients;
 import com.linecorp.armeria.client.ResponseTimeoutException;
 import com.linecorp.armeria.client.WebClient;
+import com.linecorp.armeria.client.grpc.GrpcClientStubFactory;
 import com.linecorp.armeria.client.grpc.GrpcClients;
 import com.linecorp.armeria.common.AggregatedHttpResponse;
 import com.linecorp.armeria.common.ContentTooLargeException;
@@ -36,6 +37,7 @@ import io.grpc.Channel;
 import io.grpc.ClientInterceptors;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
+import io.grpc.ServiceDescriptor;
 import io.grpc.StatusException;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.ClientCalls;
@@ -103,6 +105,21 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// Runs each blocking teardown wait on a virtual thread, greppable by thread name if it stalls.
     private static final Executor SHUTDOWN_EXECUTOR =
             task -> Thread.ofVirtual().name("otlp-armeria-client-shutdown").start(task);
+
+    /// Creates the one stub the client is built from by calling the generated code. Armeria's own
+    /// factories look that code up by reflection, which a native image supports only for classes
+    /// registered at build time.
+    private static final GrpcClientStubFactory STUB_FACTORY = new GrpcClientStubFactory() {
+        @Override
+        public ServiceDescriptor findServiceDescriptor(Class<?> clientType) {
+            return TraceServiceGrpc.getServiceDescriptor();
+        }
+
+        @Override
+        public Object newClientStub(Class<?> clientType, Channel channel) {
+            return TraceServiceGrpc.newFutureStub(channel);
+        }
+    };
 
     private final OtlpExporterConfig config;
     private final ExporterMetrics metrics;
@@ -176,6 +193,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         // The total deadline is the client-level response timeout across all attempts; the per-attempt
         // deadline and the retry/backoff/hint folding are the retrying decorator's job.
         var builder = GrpcClients.builder(base + "/")
+                .clientStubFactory(STUB_FACTORY)
                 .responseTimeout(config.timeout().total())
                 .maxResponseMessageLength(Math.toIntExact(config.maxResponseBytes()))
                 .decorator(ArmeriaRetryRules.decorator(OtlpProtocol.GRPC, config.retry(), config.timeout().perAttempt()));
