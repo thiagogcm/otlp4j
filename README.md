@@ -29,7 +29,7 @@ The project is experimental (`0.1.0-SNAPSHOT`). See [project scope and limits](d
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-The sample redacts a user identifier, enriches resource attributes, filters spans, and exports traces and a derived metric. See [sample scenarios](otlp4j-samples/README.md) for the expected output. To run a gateway in front of an OpenTelemetry Collector and query the stored signals, use the [Docker Compose project](otlp4j-samples/compose/README.md).
+The sample redacts a user identifier, enriches resource attributes, filters spans, and exports traces and derived metrics. See [sample scenarios](otlp4j-samples/README.md) for the expected output. To run a gateway in front of an OpenTelemetry Collector and query the stored signals, use the [Docker Compose project](otlp4j-samples/compose/README.md).
 
 ## Find the guide you need
 
@@ -39,7 +39,7 @@ The sample redacts a user identifier, enriches resource attributes, filters span
 | Install dependencies and run a first example | [Getting started](docs/getting-started.md) |
 | Filter, transform, buffer, or export one signal | [Typed pipelines](docs/pipelines.md) |
 | Receive OTLP, share components, or connect signals | [Gateway graphs](docs/gateways.md) |
-| Configure memory limiting, routing, or span counting | [Built-in components](docs/components.md) |
+| Configure memory limiting, routing, or metrics derived from spans | [Built-in components](docs/components.md) |
 | Configure endpoints, TLS, headers, compression, or retries | [OTLP transport](docs/transport.md) |
 | Size queues and batches, and interpret acceptance, flush reports, and shutdown | [Delivery and lifecycle](docs/delivery.md) |
 | Connect OpenTelemetry Java instrumentation | [SDK integration](docs/sdk-integration.md) |

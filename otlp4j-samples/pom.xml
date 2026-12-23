@@ -35,7 +35,7 @@
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-transport</artifactId>
         </dependency>
-        <!-- The built-in batch processor and span-count connector the demo gateway pipeline wires. -->
+        <!-- The built-in filter and span metrics connector the demo gateway pipeline wires. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-components</artifactId>

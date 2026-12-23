@@ -84,14 +84,14 @@ The runtime owns the resolved input. Use it while that runtime is running. A han
 
 ## Derive another signal
 
-A connector terminates one signal pipeline and becomes the source of another. For example, the span-count connector emits metrics from trace batches:
+A connector terminates one signal pipeline and becomes the source of another. For example, the span metrics connector derives request rates, errors, and durations from spans:
 
 ```mermaid
 flowchart LR
     Input[Trace receiver] --> Process[Trace processors]
     Process --> TraceOut[Trace exporter]
-    Process --> Count[Span-count connector]
-    Count --> Metrics[Metrics pipeline]
+    Process --> Derive[Span metrics connector]
+    Derive --> Metrics[Metrics pipeline]
     Metrics --> MetricOut[Metric exporter]
 ```
 
@@ -101,16 +101,16 @@ With the `graph`, `receiver`, and `output` registrations from the first example,
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 
-import dev.nthings.otlp4j.components.connector.SpanCountConnectorFactory;
+import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorFactory;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 
-var count = graph.connector(ComponentId.parse("count"), new SpanCountConnectorFactory());
-graph.pipeline(PipelineId.of(TRACES), path -> path.from(receiver).to(output, count));
-graph.pipeline(PipelineId.of(METRICS), path -> path.from(count).to(output));
+var spanMetrics = graph.connector(ComponentId.parse("span_metrics"), new SpanMetricsConnectorFactory());
+graph.pipeline(PipelineId.of(TRACES), path -> path.from(receiver).to(output, spanMetrics));
+graph.pipeline(PipelineId.of(METRICS), path -> path.from(spanMetrics).to(output));
 ```
 
-See [Span counting](components.md#span-counting) for the metric's meaning and limitations. [Delivery](delivery.md#fan-out-results) explains how branch results combine.
+See [Span metrics](components.md#span-metrics) for the metrics' meaning, settings, and limitations. [Delivery](delivery.md#fan-out-results) explains how branch results combine.
 
 ## Validate and inspect a graph
 

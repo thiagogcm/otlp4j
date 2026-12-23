@@ -15,7 +15,7 @@ Consumers return `CompletionStage<DeliveryResult>`. Results include `Provenance`
 
 `Rejected` also carries a reason, message, optional cause, optional retry-after hint, and a downstream marker. Intentional filtering returns `Accepted` even though no data is forwarded.
 
-`submit` completes at the first boundary that takes ownership. An [exporter queue](#exporter-queues) takes ownership on admission, and flush reports the later delivery result. The bundled OTLP exporter queues by default. On a path without a queue, `submit` completes with the direct downstream outcome. A successful admission is not a promise that every backend has stored the data.
+`submit` completes at the first boundary that takes ownership. An [exporter queue](#exporter-queues) takes ownership on admission, and flush reports the later delivery result. The bundled OTLP exporter queues by default. The [span metrics connector](components.md#delivery) takes ownership too, because it aggregates spans before it delivers their metrics. On a path without a queue, `submit` completes with the direct downstream outcome. A successful admission is not a promise that every backend has stored the data.
 
 ```mermaid
 sequenceDiagram
@@ -216,7 +216,7 @@ Fan-out invokes all peers and waits for their stages. Peers share an immutable p
 
 The maximum partial count avoids summing repeated reports about the same payload, but does not identify the union of rejected items across destinations. The merged result cannot express an atomic multi-destination commit.
 
-One peer may accept while another refuses. Retrying the whole path can duplicate data at successful peers, and neither fan-out nor the built-in span-count connector provides deduplication. [Exporter queues](#exporter-queues) contain this: each peer acknowledges and redelivers on its own, so an unavailable destination causes no sender retry. A full queue under `FAIL` does cause one, because its refusal reaches the sender through the merged result.
+One peer may accept while another refuses. Retrying the whole path can duplicate data at successful peers, and neither fan-out nor the [span metrics connector](components.md#what-the-numbers-cover) provides deduplication. [Exporter queues](#exporter-queues) contain this: each peer acknowledges and redelivers on its own, so an unavailable destination causes no sender retry. A full queue under `FAIL` does cause one, because its refusal reaches the sender through the merged result.
 
 ## Receiver responses
 

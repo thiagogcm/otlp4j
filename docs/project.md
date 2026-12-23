@@ -43,7 +43,7 @@ The repository includes unit, property, integration, wire-conformance, and lifec
 | --- | --- | --- |
 | Signals | Traces, metrics, logs, and profiles | Profiles use the experimental `v1development` schema; see [Domain model](model.md#profiles) |
 | Wire delivery | OTLP/gRPC and OTLP/HTTP binary protobuf | OTLP/JSON and other ingestion protocols are not implemented |
-| Processing | Java transforms, built-in processors, and connector contracts | A single item, such as a whole profile, is not divided to fit a request limit; see [Batching](delivery.md#batching) |
+| Processing | Java transforms, built-in processors, [metrics derived from spans](components.md#span-metrics), and connector contracts | A single item, such as a whole profile, is not divided to fit a request limit; see [Batching](delivery.md#batching) |
 | Configuration | Java builders and immutable configuration records | No bundled YAML loader or configuration-reload service |
 | Buffering | Exporter queues bounded in bytes, with batching and redelivery, in memory or on [local disk](delivery.md#persistence) | No replicated or remote queue storage |
 | Security | TLS, client certificates, and outgoing headers | No bundled application authentication or authorization subsystem; see [Transport](transport.md#tls-and-client-authentication) |
