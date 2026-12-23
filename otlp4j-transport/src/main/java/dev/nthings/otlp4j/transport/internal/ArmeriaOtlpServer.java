@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.transport.internal;
 
+import com.linecorp.armeria.common.grpc.GrpcSerializationFormats;
 import com.linecorp.armeria.common.util.EventLoopGroups;
 import com.linecorp.armeria.common.util.ThreadFactories;
 import com.linecorp.armeria.server.HttpService;
@@ -126,6 +127,12 @@ public final class ArmeriaOtlpServer {
 
         if (config.protocols().contains(OtlpProtocol.GRPC)) {
             var grpc = GrpcService.builder()
+                    // OTLP/gRPC messages are always protobuf. Armeria's JSON formats would generate a class
+                    // for every message type at startup, which a native image cannot do.
+                    .supportedSerializationFormats(
+                            GrpcSerializationFormats.PROTO,
+                            GrpcSerializationFormats.PROTO_WEB,
+                            GrpcSerializationFormats.PROTO_WEB_TEXT)
                     .maxRequestMessageLength(config.maxInboundMessageSizeBytes())
                     .maxResponseMessageLength(config.maxInboundMessageSizeBytes())
                     .intercept(RequestMetadata.interceptor())

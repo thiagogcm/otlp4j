@@ -33,6 +33,8 @@ module dev.nthings.otlp4j.transport {
     requires io.netty.transport;
     requires io.netty.common;
     requires org.slf4j;
+    // Compile-time annotations for the GraalVM native-image substitution.
+    requires static org.graalvm.nativeimage;
 
     exports dev.nthings.otlp4j.transport;
 }

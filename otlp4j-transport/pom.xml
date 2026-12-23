@@ -84,6 +84,12 @@
             <groupId>io.netty</groupId>
             <artifactId>netty-transport</artifactId>
         </dependency>
+        <!-- Annotations for the native-image substitution, read only by the native-image builder. -->
+        <dependency>
+            <groupId>org.graalvm.sdk</groupId>
+            <artifactId>nativeimage</artifactId>
+            <scope>provided</scope>
+        </dependency>
         <!-- Logging facade only; no backend bound here. -->
         <dependency>
             <groupId>org.slf4j</groupId>
