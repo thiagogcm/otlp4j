@@ -118,17 +118,6 @@
             <artifactId>otlp4j-testing</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The HTTP and gRPC peers some of the tests run against. -->
-        <dependency>
-            <groupId>com.linecorp.armeria</groupId>
-            <artifactId>armeria</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.linecorp.armeria</groupId>
-            <artifactId>armeria-grpc</artifactId>
-            <scope>test</scope>
-        </dependency>
         <!-- The receiver and exporter factories are tested through a real service graph runtime. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>

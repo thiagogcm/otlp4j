@@ -75,8 +75,8 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
     /// Boots a gateway on the single requested transport, bound to an ephemeral loopback port and
     /// configured by the scenario. This is the concrete factory the two abstract suites reach through
     /// their protected `boot` method; it is a static method on the implementation, not on the seam, so
-    /// the suites never name this type. It boots the consolidated Armeria transport, the only
-    /// production transport; everything else in the seam (the programmed terminal exporter, the graph
+    /// the suites never name this type. It boots the bundled transport;
+    /// everything else in the seam (the programmed terminal exporter, the graph
     /// assembly, the port readback, and the TLS material) is transport-agnostic.
     ///
     /// @param scenario the neutral scenario to configure the gateway with
@@ -220,7 +220,7 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
     static void stopClosed() {
         var runtimes = List.copyOf(CLOSED);
         CLOSED.removeAll(runtimes);
-        // Allow Armeria's quiet period and the graph's remaining component cleanup to finish normally.
+        // Allow the receivers' drain and the graph's remaining component cleanup to finish normally.
         var stops = runtimes.stream()
                 .map(runtime -> runtime.shutdown(Duration.ofSeconds(30)).toCompletableFuture())
                 .toList();

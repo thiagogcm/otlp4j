@@ -30,7 +30,7 @@
             <artifactId>otlp4j-service</artifactId>
         </dependency>
         <!-- The OTLP receiver and exporter configs and the concrete OTLP/gRPC factories the demo
-             hands to the service graph, from the consolidated Armeria transport. -->
+             hands to the service graph, from the bundled transport. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-transport</artifactId>

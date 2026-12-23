@@ -21,12 +21,12 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-/// Server and client TLS over Armeria, exercised with the checked-in test PEM material: in-memory
+/// Server and client TLS, exercised with the checked-in test PEM material: in-memory
 /// (Inline) material over gRPC, file-based (Custom) material over HTTP, and an untrusted-client
 /// handshake failure.
 @Timeout(60)
-@DisplayName("Armeria transport TLS")
-class ArmeriaTlsTest {
+@DisplayName("transport TLS")
+class TlsTransportTest {
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();

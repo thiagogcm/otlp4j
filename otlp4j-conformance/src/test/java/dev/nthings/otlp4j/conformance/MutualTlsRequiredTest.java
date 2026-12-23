@@ -34,19 +34,19 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/// The enforced mutual-TLS conformance case. It boots the Armeria OTLP/gRPC and OTLP/HTTP receivers
+/// The enforced mutual-TLS conformance case. It boots the OTLP/gRPC and OTLP/HTTP receivers
 /// directly through [OtlpReceiver#builder()] with [ClientAuth#REQUIRE] and the test CA as the
 /// trust anchor, then drives them over the real wire: a client presenting the test client certificate
 /// is accepted and a certless client is rejected at the TLS handshake.
 ///
 /// This lives in the conformance module rather than in the reusable suites in otlp4j-testing, because
-/// it names the Armeria factory and the new [ClientAuth] knob directly. The shared black-box suites,
+/// it names the transport's [ClientAuth] setting directly. The shared black-box suites,
 /// which must pass against both protocols, never learn about transport-specific authentication setup; the
 /// pinned mutual-TLS-accepted-but-not-required case in those suites stays green on both transports
 /// under the default [ClientAuth#NONE].
 @Timeout(60)
-@DisplayName("Armeria enforced mutual TLS (conformance)")
-final class ArmeriaMutualTlsRequiredTest {
+@DisplayName("enforced mutual TLS (conformance)")
+final class MutualTlsRequiredTest {
 
     private static final List<OtlpReceiver> receivers = new CopyOnWriteArrayList<>();
 

@@ -20,18 +20,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-/// Graceful shutdown stops the Armeria receiver and releases its port, on both protocols. A
-/// served request completes before shutdown, a request held in-flight when `shutdown(Duration)` is
-/// called drains to its real result within the deadline, `shutdown(Duration)` settles within its
-/// deadline and then refuses a fresh connection.
-///
-/// The server is built with a non-zero graceful-shutdown quiet period, so Armeria installs its real
-/// drain tracker and waits for in-flight requests to complete before it tears connections down. A zero
-/// quiet period would disable that tracker and abort in-flight requests at once, dropping telemetry on
-/// every rolling restart, which the in-flight drain test below guards against.
+/// A receiver's shutdown, on both protocols: a request in flight when `shutdown(Duration)` is called
+/// still gets its real result, so a rolling restart loses no telemetry, and the port then refuses
+/// connections.
 @Timeout(60)
-@DisplayName("Armeria graceful shutdown")
-class ArmeriaGracefulShutdownTest {
+@DisplayName("graceful shutdown")
+class GracefulShutdownTest {
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();

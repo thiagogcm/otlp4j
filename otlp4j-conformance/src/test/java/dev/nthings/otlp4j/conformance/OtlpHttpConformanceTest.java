@@ -6,10 +6,8 @@ import dev.nthings.otlp4j.testing.conformance.Protocol;
 import dev.nthings.otlp4j.testing.conformance.Scenario;
 import org.junit.jupiter.api.AfterAll;
 
-/// Executes the reusable OTLP/HTTP conformance suite against a real gateway that boots the
-/// consolidated Armeria transport, the only production transport. It re-drives every pinned wire
-/// behaviour against Armeria. This class supplies the seam factory and names nothing else.
-final class ArmeriaHttpConformanceTest extends OtlpHttpConformanceSuite {
+/// Runs the reusable OTLP/HTTP conformance suite against a gateway on the bundled transport.
+final class OtlpHttpConformanceTest extends OtlpHttpConformanceSuite {
 
     @Override
     protected GatewayUnderTest boot(Scenario scenario, Protocol protocol) {
