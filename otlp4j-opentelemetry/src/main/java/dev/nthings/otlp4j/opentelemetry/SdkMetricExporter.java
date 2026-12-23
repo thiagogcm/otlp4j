@@ -24,7 +24,7 @@ final class SdkMetricExporter extends InputExporter<MetricsData> implements Metr
 
     @Override
     public CompletableResultCode export(Collection<MetricData> metrics) {
-        return submit(() -> SdkDataMapper.metrics(List.copyOf(metrics)));
+        return submit(() -> SdkMetricsMapper.map(List.copyOf(metrics)));
     }
 
     @Override

@@ -16,6 +16,6 @@ final class SdkSpanExporter extends InputExporter<TracesData> implements SpanExp
 
     @Override
     public CompletableResultCode export(Collection<SpanData> spans) {
-        return submit(() -> SdkDataMapper.traces(List.copyOf(spans)));
+        return submit(() -> SdkTracesMapper.map(List.copyOf(spans)));
     }
 }

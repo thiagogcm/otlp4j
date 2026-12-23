@@ -16,6 +16,7 @@ import dev.nthings.otlp4j.model.TracesData;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.Value;
+import io.opentelemetry.api.logs.Severity;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.TraceFlags;
@@ -311,7 +312,7 @@ final class SdkExportersTest {
                 100L,
                 101L,
                 CONTEXT,
-                io.opentelemetry.api.logs.Severity.WARN2,
+                Severity.WARN2,
                 "WARN2",
                 Value.of(bodyValues),
                 Attributes.of(AttributeKey.booleanKey("flag"), true),
@@ -487,7 +488,7 @@ final class SdkExportersTest {
         var exporter = SdkExporters.logs(input);
         var body = Value.of(Map.of("answer", Value.of(42L), "nested", Value.of(Value.of("x"))));
         var sdkLog = new TestLogRecordData(
-                100L, 101L, CONTEXT, io.opentelemetry.api.logs.Severity.WARN2, "WARN2", body,
+                100L, 101L, CONTEXT, Severity.WARN2, "WARN2", body,
                 Attributes.empty(), 0, "log-event", SCOPE);
 
         assertThat(exporter.export(List.of(sdkLog)).isSuccess()).isTrue();
@@ -527,7 +528,8 @@ final class SdkExportersTest {
                 .put(AttributeKey.stringArrayKey("array"), List.of("one", "two"))
                 .build();
         var sdkLog = new TestLogRecordData(
-                1L, 2L, null, null, null, body, attributes, attributes.size(), null,
+                1L, 2L, SpanContext.getInvalid(), Severity.UNDEFINED_SEVERITY_NUMBER, null, body,
+                attributes, attributes.size(), null,
                 InstrumentationScopeInfo.create("nullable", null, null));
 
         var exporter = SdkExporters.logs(input);
@@ -722,7 +724,7 @@ final class SdkExportersTest {
             long timestamp,
             long observedTimestamp,
             SpanContext spanContext,
-            io.opentelemetry.api.logs.Severity severity,
+            Severity severity,
             String severityText,
             Value<?> body,
                 Attributes attributes,
@@ -747,7 +749,7 @@ final class SdkExportersTest {
         public SpanContext getSpanContext() { return spanContext; }
 
         @Override
-        public io.opentelemetry.api.logs.Severity getSeverity() { return severity; }
+        public Severity getSeverity() { return severity; }
 
         @Override
         public String getSeverityText() { return severityText; }

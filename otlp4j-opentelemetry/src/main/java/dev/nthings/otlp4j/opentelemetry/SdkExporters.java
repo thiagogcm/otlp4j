@@ -8,66 +8,30 @@ import io.opentelemetry.sdk.logs.export.LogRecordExporter;
 import io.opentelemetry.sdk.metrics.export.AggregationTemporalitySelector;
 import io.opentelemetry.sdk.metrics.export.MetricExporter;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
-import java.util.Objects;
 
-/**
- * Factory methods for adapting in-process otlp4j inputs to OpenTelemetry SDK exporters.
- *
- * <p>Adapters borrow their inputs and never close the shared input runtime. Each adapter shutdown
- * uses a ten-second monotonic drain budget; a timeout fails the SDK result without cancelling work
- * owned by the input.
- */
+/// OpenTelemetry SDK exporters that submit to an in-process otlp4j input, such as a pipeline.
+///
+/// An exporter borrows its input. When the SDK shuts it down, it waits up to ten seconds for the input to deliver
+/// what it was given, and leaves the input running.
 public final class SdkExporters {
 
     private SdkExporters() {}
 
-    /**
-     * Creates a span exporter that submits SDK snapshots to {@code input}.
-     *
-     * <p>The returned exporter borrows the input. Shutting down the exporter drains that input's
-     * accepted work for at most ten seconds (including the final input flush), but does not close
-     * or otherwise stop the input runtime. A timeout fails the SDK result without cancelling work
-     * owned by the shared input.
-     *
-     * @param input the traces input to borrow
-     * @return an OpenTelemetry SDK span exporter
-     */
     public static SpanExporter spans(TelemetryInput<TracesData> input) {
-        return new SdkSpanExporter(Objects.requireNonNull(input, "input"));
+        return new SdkSpanExporter(input);
     }
 
-    /**
-     * Creates a metrics exporter using cumulative aggregation temporality for every instrument.
-     *
-     * @param input the metrics input to borrow
-     * @return an OpenTelemetry SDK metrics exporter
-     */
+    /// An exporter that asks every instrument for cumulative data.
     public static MetricExporter metrics(TelemetryInput<MetricsData> input) {
         return metrics(input, AggregationTemporalitySelector.alwaysCumulative());
     }
 
-    /**
-     * Creates a metrics exporter using the supplied official SDK temporality selector.
-     *
-     * @param input the metrics input to borrow
-     * @param temporalitySelector the SDK selector used by metric readers
-     * @return an OpenTelemetry SDK metrics exporter
-     */
-    public static MetricExporter metrics(
-            TelemetryInput<MetricsData> input,
-            AggregationTemporalitySelector temporalitySelector) {
-        return new SdkMetricExporter(
-                Objects.requireNonNull(input, "input"),
-                Objects.requireNonNull(temporalitySelector, "temporalitySelector"));
+    /// An exporter that asks each kind of instrument for the temporality `selector` gives it.
+    public static MetricExporter metrics(TelemetryInput<MetricsData> input, AggregationTemporalitySelector selector) {
+        return new SdkMetricExporter(input, selector);
     }
 
-    /**
-     * Creates a log exporter that submits SDK snapshots to {@code input}.
-     *
-     * @param input the logs input to borrow
-     * @return an OpenTelemetry SDK log exporter
-     */
     public static LogRecordExporter logs(TelemetryInput<LogsData> input) {
-        return new SdkLogRecordExporter(Objects.requireNonNull(input, "input"));
+        return new SdkLogRecordExporter(input);
     }
 }

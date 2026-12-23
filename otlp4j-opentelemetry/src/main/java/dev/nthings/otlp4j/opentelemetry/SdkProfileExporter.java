@@ -16,6 +16,6 @@ final class SdkProfileExporter extends InputExporter<ProfilesData> implements Pr
 
     @Override
     public CompletableResultCode export(Collection<ProfileData> profiles) {
-        return submit(() -> SdkProfileResolver.batch(List.copyOf(profiles)));
+        return submit(() -> SdkProfilesMapper.map(List.copyOf(profiles)));
     }
 }
