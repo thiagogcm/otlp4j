@@ -1,7 +1,7 @@
 {
   "resources": [
     {
-      "glob": "dev/nthings/otlp4j/testing/conformance/tls/*.pem"
+      "glob": "dev/nthings/otlp4j/testing/tls/*.pem"
     }
   ]
 }

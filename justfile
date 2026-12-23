@@ -86,11 +86,9 @@ native:
 native-test:
     {{ mvn }} {{ batch }} -pl otlp4j-conformance -am test -Pnative -Dtest='dev.nthings.otlp4j.conformance.*Test' -Dsurefire.failIfNoSpecifiedTests=false
 
-# Regenerate the conformance TLS material by running the committed openssl script directly, so its
-# `#!/usr/bin/env bash` shebang is honored rather than the recipe interpreter. Only needed if the
-# test CA is rotated.
-conformance-certs:
-    ./otlp4j-testing/src/main/resources/dev/nthings/otlp4j/testing/conformance/tls/regen.sh
+# Generate the certificates and keys of the TLS tests again.
+test-certs:
+    ./otlp4j-testing/src/main/resources/dev/nthings/otlp4j/testing/tls/regen.sh
 
 # Build the JMH uber jar and run all benchmarks with the GC profiler. The `bench` profile keeps the
 # benchmark module out of the default reactor; run/warmup/measurement counts are pinned on the

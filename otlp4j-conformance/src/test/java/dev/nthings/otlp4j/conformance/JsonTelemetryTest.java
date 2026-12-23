@@ -1,20 +1,13 @@
 package dev.nthings.otlp4j.conformance;
 
+import static dev.nthings.otlp4j.conformance.HttpWireClient.JSON;
+import static dev.nthings.otlp4j.conformance.HttpWireClient.PROTOBUF;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.testing.conformance.ConformanceSignal;
-import dev.nthings.otlp4j.testing.conformance.HttpWireClient;
-import dev.nthings.otlp4j.testing.conformance.TlsMode;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
-import dev.nthings.otlp4j.transport.OtlpReceiver;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
@@ -52,18 +45,17 @@ import io.opentelemetry.proto.trace.v1.ResourceSpans;
 import io.opentelemetry.proto.trace.v1.ScopeSpans;
 import io.opentelemetry.proto.trace.v1.Span;
 import io.opentelemetry.proto.trace.v1.Status;
-import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-/// Telemetry written by hand as OTLP/JSON, in the ways that clients write it, reaches the application as
-/// the same telemetry in binary protobuf does.
+/// Telemetry written by hand as OTLP/JSON, in the ways that clients write it, arrives as the same telemetry in
+/// protobuf does.
 @Timeout(60)
 @DisplayName("OTLP/JSON telemetry (conformance)")
 class JsonTelemetryTest {
@@ -72,51 +64,32 @@ class JsonTelemetryTest {
     private static final ByteString SPAN_ID = ByteString.fromHex("eee19b7ec3c1b174");
     private static final long TIME = 1_700_000_000_000_000_001L;
 
-    private static final List<Object> received = new CopyOnWriteArrayList<>();
-
-    private static OtlpReceiver receiver;
-    private static HttpWireClient client;
-
-    @BeforeAll
-    static void startReceiver() {
-        receiver = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP).ephemeralPort().build())
-                .route(SignalDescriptor.TRACES, recorder(SignalDescriptor.TRACES))
-                .route(SignalDescriptor.METRICS, recorder(SignalDescriptor.METRICS))
-                .route(SignalDescriptor.LOGS, recorder(SignalDescriptor.LOGS))
-                .route(SignalDescriptor.PROFILES, recorder(SignalDescriptor.PROFILES))
-                .build()
-                .start();
-        client = new HttpWireClient(URI.create("http://127.0.0.1:" + receiver.port()), TlsMode.NONE, null);
-    }
-
-    @AfterAll
-    static void stopReceiver() {
-        receiver.close();
-    }
-
-    private static <T> SignalConsumer<T> recorder(SignalDescriptor<T> signal) {
-        var provenance = new Provenance(ComponentId.parse("recorder"), ComponentKind.EXPORTER, signal);
-        return (context, payload) -> {
-            received.add(payload.data());
-            return DeliveryResult.acceptedStage(provenance);
-        };
-    }
+    @RegisterExtension
+    static final Gateways GATEWAYS = new Gateways();
 
     @DisplayName("JSON and protobuf deliver the same telemetry")
     @ParameterizedTest(name = "{0}")
-    @EnumSource(ConformanceSignal.class)
-    void sameTelemetry(ConformanceSignal signal) {
-        received.clear();
+    @EnumSource
+    void sameTelemetry(WireSignal signal) {
+        var received = new CopyOnWriteArrayList<Object>();
+        var receiver = OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP);
+        var port = GATEWAYS.start(receiver, (_, payload, provenance) -> {
+            received.add(payload.data());
+            return DeliveryResult.acceptedStage(provenance);
+        });
 
-        assertThat(client.exportJson(signal, json(signal)).httpStatus()).hasValue(200);
-        assertThat(client.exportRaw(signal, protobuf(signal).toByteArray()).httpStatus()).hasValue(200);
+        try (var client = new HttpWireClient(port, ClientTls.PLAINTEXT)) {
+            var json = client.post(signal, JSON, json(signal).getBytes(StandardCharsets.UTF_8));
+            var protobuf = client.post(signal, PROTOBUF, protobuf(signal).toByteArray());
+            assertThat(client.send(json).statusCode()).isEqualTo(200);
+            assertThat(client.send(protobuf).statusCode()).isEqualTo(200);
+        }
 
         assertThat(received).hasSize(2);
         assertThat(received.get(0)).isEqualTo(received.get(1));
     }
 
-    private static String json(ConformanceSignal signal) {
+    private static String json(WireSignal signal) {
         return switch (signal) {
             case TRACES -> """
                     {"resourceSpans": [{
@@ -198,7 +171,7 @@ class JsonTelemetryTest {
         };
     }
 
-    private static Message protobuf(ConformanceSignal signal) {
+    private static Message protobuf(WireSignal signal) {
         return switch (signal) {
             case TRACES -> traces();
             case METRICS -> metrics();
