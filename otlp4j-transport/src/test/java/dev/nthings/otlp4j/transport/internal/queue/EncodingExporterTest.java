@@ -17,9 +17,9 @@ import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
+import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -30,9 +30,9 @@ class EncodingExporterTest {
     @Test
     void aQueueWithoutBatchingHoldsOnlyForwardedHeaders() {
         var queue = new RecordingQueue();
-        var id = ComponentId.parse("out");
         var exporter = new EncodingExporter<>(
-                queue, id, TRACES, Set.of("x-tenant"), 1024 * 1024, false, (items, reason) -> { });
+                queue, new Provenance(ComponentId.parse("out"), ComponentKind.EXPORTER, TRACES),
+                OtlpExporterConfig.builder().forwardHeaders("x-tenant").build(), false, (items, reason) -> { });
         var client = new ClientMetadata(
                 Map.of("x-tenant", List.of("acme"), "authorization", List.of("Bearer secret")));
 

@@ -22,7 +22,7 @@ public final class ExportHeaders {
     ///
     /// @param client the metadata of the client whose telemetry is exported
     /// @return the header values by lower-case name
-    public static Map<String, List<String>> resolve(OtlpExporterConfig config, ClientMetadata client) {
+    static Map<String, List<String>> resolve(OtlpExporterConfig config, ClientMetadata client) {
         var resolved = new HashMap<String, List<String>>();
         config.headers().forEach((name, value) -> resolved.put(name, List.of(value)));
         var supplier = config.headerSupplier();

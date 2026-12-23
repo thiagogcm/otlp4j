@@ -5,10 +5,6 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.CreateContext;
-import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
@@ -31,8 +27,6 @@ import org.junit.jupiter.api.Timeout;
 class OtlpRuntimeLifecycleTest {
 
     private static final Duration SHORT = Duration.ofSeconds(2);
-    private static final ComponentContext COMPONENT_CONTEXT =
-            ComponentContext.defaults();
     private static final Payload<TracesData> EMPTY_TRACES =
             Payload.of(TRACES, new TracesData(List.of()));
 
@@ -96,24 +90,16 @@ class OtlpRuntimeLifecycleTest {
     }
 
     @Test
-    @DisplayName("shared graph facets retain one exporter until the final shutdown")
-    void sharedFacetsUseReferenceCounting() throws Exception {
-        var id = ComponentId.parse("otlp/shared");
-        var create = new CreateContext(id, COMPONENT_CONTEXT);
-        var config = OtlpExporterConfig.defaults()
-                .toBuilder()
-                .endpoint("127.0.0.1", 1)
+    @DisplayName("the signals of a gateway exporter share it until the last of them shuts down")
+    void signalsShareOneExporterUntilTheLastShutsDown() throws Exception {
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder().endpoint("127.0.0.1", 1).build())
                 .build();
-        var factory = new OtlpExporterFactory();
-        Exporter<?> traces = factory.create(create, config, TRACES);
-        Exporter<?> metrics = factory.create(create, config, METRICS);
-        var owner = create.sharedComponents().computeIfAbsent(id, () -> {
-            throw new AssertionError("factory did not register its shared exporter");
-        });
+        var shared = new SharedExporter(exporter);
+        var traces = shared.forSignal(TRACES);
+        var metrics = shared.forSignal(METRICS);
 
         traces.start();
-        assertThat(owner).isInstanceOf(OtlpExporter.class);
-        var exporter = (OtlpExporter) owner;
         assertThat(exporter.isStarted()).isTrue();
         traces.flush(TimeBudget.of(SHORT));
 

@@ -1,8 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.queue;
 
 import dev.nthings.otlp4j.codec.PayloadWire;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
@@ -13,54 +11,39 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.internal.client.ExportHeaders;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
-/// Encodes each payload before it enters an exporter queue, on the thread that submits it. The queue then
+/// Encodes each payload before it enters an exporter's queue, on the thread that submits it. The queue then
 /// holds the encoded request alone, so its byte limit is the memory it retains, merging requests costs no
-/// decoding, and a redelivery sends the same bytes again. A payload that cannot be exported, because it
-/// does not marshal, because a client header to forward with it is invalid, or because it exceeds the
-/// request limit and nothing will split it, is refused here, while its sender can still be told.
+/// decoding, and a redelivery sends the same bytes again. A payload that can never be exported is refused
+/// here, while its sender can still be told.
 ///
-/// The queue also never holds a client header that has no use in it. A batching queue keeps the headers it
-/// partitions by, and one that does not batch is given only the headers to forward, so a sender's
-/// credentials do not wait in it with the telemetry.
-public final class EncodingExporter<T> implements Exporter<T> {
+/// The queue never holds a client header that has no use in it. One that batches keeps the headers it
+/// partitions by, and one that does not is given only the headers to forward, so a sender's credentials do
+/// not wait in it with the telemetry.
+final class EncodingExporter<T> implements Exporter<T> {
 
-    private final Exporter<T> delegate;
+    private final Exporter<T> queue;
     private final Provenance provenance;
     private final Set<String> forwardedHeaders;
     private final long maxRequestBytes;
     private final boolean batches;
     private final QueueObserver observer;
 
-    /// Wraps `delegate`, which is the queue in front of the wire exporter.
-    ///
-    /// @param delegate         the queue to hand encoded payloads to
-    /// @param id               the exporter's component id, for results this wrapper produces
-    /// @param signal           the signal this exporter carries
-    /// @param forwardedHeaders the names of the client headers the wire exporter forwards
-    /// @param maxRequestBytes  the largest request the wire exporter sends
-    /// @param batches          whether the queue batches, and so splits a payload that is larger than one
-    ///                         request
-    /// @param observer         told of refusals, like those of the queue itself
-    public EncodingExporter(
-            Exporter<T> delegate,
-            ComponentId id,
-            SignalDescriptor<T> signal,
-            Set<String> forwardedHeaders,
-            long maxRequestBytes,
-            boolean batches,
+    /// @param batches  whether the queue batches, and so splits a payload larger than one request
+    /// @param observer told of refusals, like those of the queue itself
+    EncodingExporter(Exporter<T> queue, Provenance provenance, OtlpExporterConfig config, boolean batches,
             QueueObserver observer) {
-        this.delegate = delegate;
-        this.forwardedHeaders = forwardedHeaders;
-        this.maxRequestBytes = maxRequestBytes;
+        this.queue = queue;
+        this.provenance = provenance;
+        this.forwardedHeaders = config.forwardedHeaders();
+        this.maxRequestBytes = config.maxRequestBytes();
         this.batches = batches;
         this.observer = observer;
-        this.provenance = new Provenance(id, ComponentKind.EXPORTER, signal);
     }
 
     @Override
@@ -80,7 +63,7 @@ public final class EncodingExporter<T> implements Exporter<T> {
             return refused(data, DeliveryResult.permanent(
                     "OTLP request of " + bytes + " bytes exceeds maxRequestBytes=" + maxRequestBytes, provenance));
         }
-        return delegate.consume(queued, encoded);
+        return queue.consume(queued, encoded);
     }
 
     /// The context of `request` with only the client headers the exporter forwards.
@@ -109,21 +92,21 @@ public final class EncodingExporter<T> implements Exporter<T> {
 
     @Override
     public void start() throws Exception {
-        delegate.start();
+        queue.start();
     }
 
     @Override
     public FlushReport flush(TimeBudget budget) throws Exception {
-        return delegate.flush(budget);
+        return queue.flush(budget);
     }
 
     @Override
     public void shutdown(TimeBudget budget) throws Exception {
-        delegate.shutdown(budget);
+        queue.shutdown(budget);
     }
 
     @Override
     public String toString() {
-        return delegate.toString();
+        return queue.toString();
     }
 }

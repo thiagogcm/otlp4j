@@ -2,21 +2,18 @@ package dev.nthings.otlp4j.transport.internal.client;
 
 import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
-import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.transport.Compression;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.internal.client.Wire.Outcome;
-import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -27,34 +24,29 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /// Delivers payloads to one endpoint, whichever protocol it speaks. It prepares each request on the
-/// calling thread, has the configured [Wire] make one attempt after another until an attempt settles
-/// the request or the retry policy or the time budget runs out, and drains what is in flight at
-/// shutdown.
-///
-/// Every outcome of the wire is a typed [DeliveryResult]. What the last attempt ended with is classified
-/// by the decision of [RetryRules] that the retry loop used, so the result tells the caller whether
-/// sending the payload again can help.
-///
-/// **Internal.** Part of the transport layer.
+/// calling thread, has an [ExportDelivery] carry it over the configured [Wire], measures it, and drains
+/// what is in flight at shutdown.
 public final class OtlpClient {
 
     private static final Logger log = LoggerFactory.getLogger(OtlpClient.class);
 
+    private final ComponentId id;
     private final OtlpExporterConfig config;
     private final ExporterMetrics metrics;
     private final RequestEncoder encoder;
-    private final Set<Delivery> inFlight = ConcurrentHashMap.newKeySet();
+    private final Set<ExportDelivery> inFlight = ConcurrentHashMap.newKeySet();
     private final CountDownLatch stopped = new CountDownLatch(1);
     private @Nullable Wire wire;
     private boolean closing;
 
     /// Builds a client; it acquires network resources only on [#start()].
     ///
-    /// @param metrics the exporter's instrument owner
-    public OtlpClient(OtlpExporterConfig config, ExporterMetrics metrics) {
+    /// @param id the exporter that results and instruments are attributed to
+    public OtlpClient(ComponentId id, OtlpExporterConfig config, GatewayMetrics telemetry) {
+        this.id = id;
         this.config = config;
-        this.metrics = metrics;
-        this.encoder = new RequestEncoder(config.maxRequestBytes(), config.compression() == Compression.GZIP);
+        this.metrics = new ExporterMetrics(telemetry, id);
+        this.encoder = new RequestEncoder(config);
     }
 
     /// Creates the protocol's resources, without connecting. Idempotent until shutdown begins.
@@ -73,22 +65,33 @@ public final class OtlpClient {
     }
 
     /// Whether the client has started and shutdown has not begun.
-    ///
-    /// @return true while the client accepts exports
     public synchronized boolean isStarted() {
         return wire != null && !closing;
     }
 
-    /// Exports one `payload`. Never throws an exception, and the stage completes exceptionally only for
-    /// an exporter that was never started: any other failure is a typed result.
+    /// Exports one payload. Every failure is a typed result, except that of an exporter that was never
+    /// started, which fails the future.
     ///
-    /// @param client     the metadata of the client that sent it, for the headers the config forwards
-    /// @param provenance the provenance to attribute the result to
-    /// @param budget     the time the export may take, retries included
-    /// @return a stage completing with the export outcome; cancelling its future abandons the export
-    public <T> CompletionStage<DeliveryResult> export(
-            Payload<T> payload, ClientMetadata client, Provenance provenance, TimeBudget budget) {
-        final Delivery delivery;
+    /// @param client the metadata of the client that sent it, for the headers the config forwards
+    /// @param budget the time the export may take, retries included
+    /// @return the outcome; cancelling the future abandons the export
+    public CompletableFuture<DeliveryResult> export(Payload<?> payload, ClientMetadata client, TimeBudget budget) {
+        var provenance = new Provenance(id, ComponentKind.EXPORTER, payload.signal());
+        final Payload<?> encoded;
+        try {
+            encoded = PayloadWire.encoded(payload);
+        } catch (RuntimeException e) {
+            return CompletableFuture.completedFuture(unprepared(e, provenance));
+        }
+        var startedAt = System.nanoTime();
+        var settled = deliver(encoded, client, provenance, budget);
+        settled.whenComplete((result, _) -> metrics.recordExport(encoded, System.nanoTime() - startedAt, result));
+        return settled;
+    }
+
+    private CompletableFuture<DeliveryResult> deliver(
+            Payload<?> encoded, ClientMetadata client, Provenance provenance, TimeBudget budget) {
+        final ExportDelivery delivery;
         synchronized (this) {
             if (closing) {
                 return CompletableFuture.completedFuture(
@@ -98,18 +101,18 @@ public final class OtlpClient {
                 return CompletableFuture.failedFuture(new IllegalStateException("exporter has not been started"));
             }
             // Under the lock, so that shutdown waits for every export that was accepted.
-            delivery = new Delivery(wire, provenance, budget);
+            delivery = new ExportDelivery(
+                    wire, config, () -> metrics.recordRetry(encoded.signal()), provenance, budget);
             inFlight.add(delivery);
         }
-        var settled = delivery.settled;
-        settled.whenComplete((result, failure) -> inFlight.remove(delivery));
+        var settled = delivery.settled();
+        settled.whenComplete((_, _) -> inFlight.remove(delivery));
         try {
             delivery.start(new Wire.Request(
-                    SignalCodec.forDescriptor(payload.signal()), encoder.encode(PayloadWire.bytes(payload)),
+                    SignalCodec.forDescriptor(encoded.signal()), encoder.encode(PayloadWire.bytes(encoded)),
                     ExportHeaders.resolve(config, client), provenance));
         } catch (RuntimeException e) {
-            // Nothing has been sent, and the same request would fail the same way again.
-            settled.complete(DeliveryResult.permanentFrom("failed to prepare the OTLP request", e, provenance));
+            settled.complete(unprepared(e, provenance));
         } catch (Error fatal) {
             settled.completeExceptionally(fatal);
             throw fatal;
@@ -117,85 +120,9 @@ public final class OtlpClient {
         return settled;
     }
 
-    /// One export. Its attempts, and the waits between them, follow one another, and each step starts
-    /// from the completion of the one before.
-    private final class Delivery {
-
-        private final Wire wire;
-        private final Provenance provenance;
-        private final TimeBudget budget;
-        private final CompletableFuture<DeliveryResult> settled = new CompletableFuture<>();
-
-        /// The attempt or the wait under way, which has no purpose once the delivery has settled.
-        private volatile @Nullable CompletableFuture<?> step;
-
-        Delivery(Wire wire, Provenance provenance, TimeBudget budget) {
-            this.wire = wire;
-            this.provenance = provenance;
-            this.budget = budget;
-        }
-
-        void start(Wire.Request request) {
-            settled.completeOnTimeout(timedOut(null), budget.remainingNanos(), TimeUnit.NANOSECONDS);
-            settled.whenComplete((result, failure) -> cancel(step));
-            attempt(request, 1);
-        }
-
-        private void attempt(Wire.Request request, int number) {
-            var timeout = Math.min(budget.remainingNanos(), TimeUnit.NANOSECONDS.convert(config.timeout().perAttempt()));
-            if (timeout == 0) {
-                settled.complete(timedOut(null));
-            }
-            if (settled.isDone()) {
-                return;
-            }
-            var attempt = wire.send(request, Duration.ofNanos(timeout));
-            enter(attempt);
-            attempt.thenAccept(outcome -> {
-                switch (outcome) {
-                    case Outcome.Settled(var result) -> settled.complete(result);
-                    case Outcome.Failed failure -> retry(request, number, failure);
-                }
-            });
-        }
-
-        private void retry(Wire.Request request, int failed, Outcome.Failed failure) {
-            if (budget.isSpent()) {
-                settled.complete(timedOut(failure.cause()));
-                return;
-            }
-            var decision = failure.decision();
-            var wait = decision.waitAfter(failed, config.retry().backoff());
-            if (!decision.retryable() || failed >= config.retry().maxAttempts()
-                    || wait.compareTo(budget.remaining()) >= 0) {
-                settled.complete(decision.toResult(failure.message(), failure.cause(), provenance));
-                return;
-            }
-            var waiting = new CompletableFuture<Void>().completeOnTimeout(null, wait.toNanos(), TimeUnit.NANOSECONDS);
-            enter(waiting);
-            waiting.thenRun(() -> {
-                metrics.recordRetries(provenance.signal(), 1);
-                attempt(request, failed + 1);
-            });
-        }
-
-        private void enter(CompletableFuture<?> next) {
-            step = next;
-            if (settled.isDone()) {
-                cancel(next);
-            }
-        }
-
-        private static void cancel(@Nullable CompletableFuture<?> step) {
-            if (step != null) {
-                step.cancel(false);
-            }
-        }
-
-        private DeliveryResult timedOut(@Nullable Throwable cause) {
-            return new DeliveryResult.Rejected(Disposition.RETRYABLE, DeliveryReason.TIMEOUT,
-                    "OTLP export exceeded the total deadline", cause, null, provenance);
-        }
+    /// Nothing has been sent, and the same payload would fail the same way again.
+    private static DeliveryResult unprepared(RuntimeException failure, Provenance provenance) {
+        return DeliveryResult.permanentFrom("failed to prepare the OTLP request", failure, provenance);
     }
 
     /// Waits for the exports accepted before this call to settle.
@@ -205,10 +132,10 @@ public final class OtlpClient {
         awaitSettled(List.copyOf(inFlight), budget);
     }
 
-    private static void awaitSettled(List<Delivery> deliveries, TimeBudget budget)
+    private static void awaitSettled(List<ExportDelivery> deliveries, TimeBudget budget)
             throws InterruptedException, TimeoutException {
-        var all = CompletableFuture.allOf(deliveries.stream()
-                .map(delivery -> delivery.settled).toArray(CompletableFuture[]::new));
+        var all = CompletableFuture.allOf(
+                deliveries.stream().map(ExportDelivery::settled).toArray(CompletableFuture[]::new));
         try {
             all.get(budget.remainingNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException late) {
@@ -236,8 +163,7 @@ public final class OtlpClient {
             log.warn("the exports in flight did not settle before the shutdown deadline");
             throw late;
         } finally {
-            deliveries.forEach(delivery -> delivery.settled.complete(
-                    DeliveryResult.shuttingDown("exporter stopped before the export ended", delivery.provenance)));
+            deliveries.forEach(ExportDelivery::abandon);
             try {
                 if (wire != null) {
                     wire.close(budget);

@@ -3,7 +3,9 @@ package dev.nthings.otlp4j.transport.internal.client;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.TimeBudget;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.testing.conformance.TlsTestMaterial;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.Tls;
@@ -17,8 +19,9 @@ import org.junit.jupiter.api.Timeout;
 @DisplayName("OtlpClient lifecycle")
 class OtlpClientLifecycleTest {
 
-    private static OtlpExporterConfig config(Tls tls) {
-        return OtlpExporterConfig.builder().endpoint("localhost", 4317).tls(tls).build();
+    private static OtlpClient client(Tls tls) {
+        return new OtlpClient(ComponentId.parse("otlp"),
+                OtlpExporterConfig.builder().endpoint("localhost", 4317).tls(tls).build(), GatewayMetrics.noop());
     }
 
     private static void startAndShutdown(OtlpClient client) throws Exception {
@@ -29,7 +32,7 @@ class OtlpClientLifecycleTest {
     @DisplayName("a plaintext gRPC client builds and drains")
     @Test
     void plaintextGrpcDrains() {
-        var client = new OtlpClient(config(Tls.disabled()), ExporterMetrics.noop());
+        var client = client(Tls.disabled());
         assertThatCode(() -> startAndShutdown(client)).doesNotThrowAnyException();
         assertThatThrownBy(client::start).isInstanceOf(IllegalStateException.class);
         assertThatCode(() -> client.shutdown(TimeBudget.of(Duration.ZERO)))
@@ -41,7 +44,7 @@ class OtlpClientLifecycleTest {
     void incompleteMutualRejected() {
         var tls = Tls.custom(TlsTestMaterial.clientCertPem(), (byte[]) null, TlsTestMaterial.caPem());
         assertThatThrownBy(() -> {
-            var client = new OtlpClient(config(tls), ExporterMetrics.noop());
+            var client = client(tls);
             client.start();
         })
                 .isInstanceOf(IllegalArgumentException.class)
