@@ -509,7 +509,8 @@ class PersistentQueueTest {
         for (var sender : senders) {
             assertThat(sender.join(Duration.ofSeconds(30))).isTrue();
         }
-        stopped(queue);
+        assertThat(stopped(queue).isSuccess()).isTrue();
+        assertThat(lost).hasValue(0);
 
         destination.up.set(true);
         var restarted = queue(directory, batching, 4096, destination.consumer());
