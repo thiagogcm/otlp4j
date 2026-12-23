@@ -112,6 +112,10 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
         } catch (InvalidProtocolBufferException e) {
             permit.close();
             return CompletableFuture.completedStage(new Reply.Malformed("malformed request: " + e.getMessage()));
+        } catch (RuntimeException | Error failure) {
+            // Not the sender's fault: for example, there was no memory left for the request.
+            permit.close();
+            return CompletableFuture.completedStage(reply(WireFailures.rejection(failure, provenance), encoding));
         }
         var context = RequestContext.open(
                 new ClientMetadata(Optional.empty(), headers), Deadline.after(budget, clock), clock, cancelledBy);
