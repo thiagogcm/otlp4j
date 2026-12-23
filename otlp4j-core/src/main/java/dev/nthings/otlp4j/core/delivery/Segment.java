@@ -61,7 +61,6 @@ final class Segment {
 
     /// Starts an empty segment at `path`, where no file may exist.
     static Segment create(Path path) throws IOException {
-        Files.createFile(path);
         var segment = new Segment(path, FORMAT.length);
         try {
             segment.file.write(FORMAT);
