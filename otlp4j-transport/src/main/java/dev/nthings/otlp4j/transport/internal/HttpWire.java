@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.transport.internal;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.rpc.Status;
+import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
@@ -118,7 +119,7 @@ final class HttpWire implements Wire {
         request.headers().forEach(message.headers()::set);
         message.headers()
                 .set(HttpHeaderNames.HOST, authority)
-                .set(HttpHeaderNames.CONTENT_TYPE, OtlpHttpPaths.CONTENT_TYPE)
+                .set(HttpHeaderNames.CONTENT_TYPE, OtlpHttpPaths.contentType(WireEncoding.PROTOBUF))
                 .setInt(HttpHeaderNames.CONTENT_LENGTH, request.body().length);
         if (gzip) {
             message.headers().set(HttpHeaderNames.CONTENT_ENCODING, HttpHeaderValues.GZIP);
@@ -252,7 +253,7 @@ final class HttpWire implements Wire {
         }
         // The status says the endpoint has the data. A body that is no OTLP response adds nothing to it.
         var contentType = HttpUtil.getMimeType(response);
-        if (body.length == 0 || contentType == null || !OtlpHttpPaths.isProtobuf(contentType)) {
+        if (body.length == 0 || contentType == null || OtlpHttpPaths.encoding(contentType) != WireEncoding.PROTOBUF) {
             return new Outcome.Settled(DeliveryResult.accepted(request.provenance()));
         }
         try {

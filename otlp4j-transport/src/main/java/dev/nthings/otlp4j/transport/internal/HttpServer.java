@@ -2,6 +2,8 @@ package dev.nthings.otlp4j.transport.internal;
 
 import com.google.rpc.Status;
 import dev.nthings.otlp4j.codec.DeliveryResultStatuses;
+import dev.nthings.otlp4j.codec.JsonResponses;
+import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.internal.ExportEndpoint.Reply;
 import io.grpc.Status.Code;
@@ -56,13 +58,15 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.zip.GZIPInputStream;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/// OTLP/HTTP with binary protobuf over HTTP/1.1, on Netty.
+/// OTLP/HTTP over HTTP/1.1, on Netty. The content type of a request says whether it is binary protobuf or
+/// JSON, and the answer uses the same.
 ///
 /// | Reply | HTTP status |
 /// | --- | --- |
@@ -155,7 +159,7 @@ final class HttpServer implements WireServer {
 
     /// Stands in for a request whose body exceeds the limit. The rest of that body is discarded, not
     /// cut off: a client that is still sending would miss the answer and send the same request again.
-    private record Oversized(boolean keepAlive) {}
+    private record Oversized(boolean keepAlive, WireEncoding encoding) {}
 
     /// Collects the body of each request, and hands an oversized one on for [Connection] to answer in
     /// its turn.
@@ -167,16 +171,17 @@ final class HttpServer implements WireServer {
 
         @Override
         protected void handleOversizedMessage(ChannelHandlerContext ctx, HttpMessage oversized) {
-            ctx.fireChannelRead(new Oversized(HttpUtil.isKeepAlive(oversized)));
+            ctx.fireChannelRead(new Oversized(HttpUtil.isKeepAlive(oversized), answerEncoding(oversized)));
         }
     }
 
     /// What to answer a request.
     ///
     /// @param status     the response status
-    /// @param body       the encoded OTLP response, or the [Status] message of an error
+    /// @param body       encodes the OTLP response, or the [Status] message of an error
     /// @param retryAfter the wait to ask of the client, or null for none
-    private record Answer(HttpResponseStatus status, byte[] body, @Nullable Duration retryAfter) {
+    private record Answer(
+            HttpResponseStatus status, Function<WireEncoding, byte[]> body, @Nullable Duration retryAfter) {
 
         static Answer error(HttpResponseStatus status, String message) {
             return error(status, message, null);
@@ -184,7 +189,7 @@ final class HttpServer implements WireServer {
 
         static Answer of(Reply reply) {
             return switch (reply) {
-                case Reply.Answered(var response) -> new Answer(HttpResponseStatus.OK, response, null);
+                case Reply.Answered(var response) -> new Answer(HttpResponseStatus.OK, _ -> response, null);
                 case Reply.AtCapacity(var retryAfter) ->
                     error(HttpResponseStatus.TOO_MANY_REQUESTS, "receiver at capacity", retryAfter);
                 case Reply.Malformed(var message) -> error(HttpResponseStatus.BAD_REQUEST, message);
@@ -202,15 +207,18 @@ final class HttpServer implements WireServer {
                 case 503 -> Code.UNAVAILABLE;
                 default -> Code.UNKNOWN;
             };
-            var body = Status.newBuilder().setCode(code.value()).setMessage(message).build();
-            return new Answer(status, body.toByteArray(), retryAfter);
+            return new Answer(status, encoding -> switch (encoding) {
+                case PROTOBUF -> Status.newBuilder().setCode(code.value()).setMessage(message).build().toByteArray();
+                case JSON -> JsonResponses.status(code.value(), message);
+            }, retryAfter);
         }
 
-        FullHttpResponse response(boolean keepAlive) {
-            var response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, Unpooled.wrappedBuffer(body));
+        FullHttpResponse response(WireEncoding encoding, boolean keepAlive) {
+            var content = body.apply(encoding);
+            var response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, Unpooled.wrappedBuffer(content));
             var headers = response.headers()
-                    .set(HttpHeaderNames.CONTENT_TYPE, OtlpHttpPaths.CONTENT_TYPE)
-                    .setInt(HttpHeaderNames.CONTENT_LENGTH, body.length);
+                    .set(HttpHeaderNames.CONTENT_TYPE, OtlpHttpPaths.contentType(encoding))
+                    .setInt(HttpHeaderNames.CONTENT_LENGTH, content.length);
             if (retryAfter != null) {
                 headers.set(HttpHeaderNames.RETRY_AFTER, DeliveryResultStatuses.retryAfterSeconds(retryAfter));
             }
@@ -227,13 +235,17 @@ final class HttpServer implements WireServer {
 
         private final boolean keepAlive;
 
+        /// The encoding of the answer.
+        private final WireEncoding encoding;
+
         /// Completes when nobody waits for the answer any more.
         private final CompletableFuture<Void> abandoned = new CompletableFuture<>();
 
         private @Nullable Future<?> limit;
 
-        Exchange(boolean keepAlive) {
+        Exchange(boolean keepAlive, WireEncoding encoding) {
             this.keepAlive = keepAlive;
+            this.encoding = encoding;
         }
 
         void end() {
@@ -323,18 +335,18 @@ final class HttpServer implements WireServer {
 
         private void serve(ChannelHandlerContext ctx, Object message) {
             switch (message) {
-                case Oversized(var keepAlive) -> {
-                    current = new Exchange(keepAlive);
+                case Oversized(var keepAlive, var encoding) -> {
+                    current = new Exchange(keepAlive, encoding);
                     respond(ctx, current, tooLarge());
                 }
                 // What follows a broken request on the connection cannot be made out.
                 case FullHttpRequest broken when broken.decoderResult().isFailure() -> {
-                    current = new Exchange(false);
+                    current = new Exchange(false, answerEncoding(broken));
                     respond(ctx, current, Answer.error(HttpResponseStatus.BAD_REQUEST,
                             "malformed HTTP request: " + broken.decoderResult().cause().getMessage()));
                 }
                 case FullHttpRequest request -> {
-                    current = new Exchange(HttpUtil.isKeepAlive(request));
+                    current = new Exchange(HttpUtil.isKeepAlive(request), answerEncoding(request));
                     serve(ctx, current, request);
                 }
                 default -> throw new IllegalStateException("unexpected message: " + message);
@@ -359,7 +371,7 @@ final class HttpServer implements WireServer {
             }, timeoutNanos, TimeUnit.NANOSECONDS);
             var body = ByteBufUtil.getBytes(request.content());
             Thread.ofVirtual().name("otlp-http-request").start(() ->
-                    answer(endpoint, headers, body, exchange.abandoned)
+                    answer(endpoint, headers, body, exchange)
                             .thenAcceptAsync(answer -> finish(ctx, exchange, answer), ctx.executor()));
         }
 
@@ -375,7 +387,7 @@ final class HttpServer implements WireServer {
             exchange.end();
             current = null;
             closing = !exchange.keepAlive || draining;
-            var written = ctx.writeAndFlush(answer.response(!closing));
+            var written = ctx.writeAndFlush(answer.response(exchange.encoding, !closing));
             if (closing) {
                 written.addListener(ChannelFutureListener.CLOSE);
             }
@@ -414,20 +426,31 @@ final class HttpServer implements WireServer {
         if (!HttpMethod.POST.equals(request.method())) {
             return Answer.error(HttpResponseStatus.METHOD_NOT_ALLOWED, "OTLP/HTTP requests use POST");
         }
-        // Some clients leave the header out.
-        var contentType = HttpUtil.getMimeType(request);
-        if (contentType != null && !OtlpHttpPaths.isProtobuf(contentType)) {
+        if (encoding(request) == null) {
             return Answer.error(HttpResponseStatus.UNSUPPORTED_MEDIA_TYPE,
-                    "unsupported Content-Type '" + contentType + "'; this receiver accepts only "
-                            + OtlpHttpPaths.CONTENT_TYPE + " (OTLP/JSON is not supported)");
+                    "unsupported Content-Type '" + HttpUtil.getMimeType(request) + "'; this receiver accepts "
+                            + OtlpHttpPaths.contentType(WireEncoding.PROTOBUF) + " and "
+                            + OtlpHttpPaths.contentType(WireEncoding.JSON));
         }
         var refusal = endpoint.refusal(headers);
         return refusal == null ? null : Answer.error(HttpResponseStatus.BAD_REQUEST, refusal);
     }
 
+    /// The encoding of the request's body, or null when it is none that OTLP/HTTP has. Some clients leave
+    /// the content type of binary protobuf out.
+    private static @Nullable WireEncoding encoding(HttpMessage request) {
+        var contentType = HttpUtil.getMimeType(request);
+        return contentType == null ? WireEncoding.PROTOBUF : OtlpHttpPaths.encoding(contentType);
+    }
+
+    /// The encoding to answer the request in, also when it is refused for its own.
+    private static WireEncoding answerEncoding(HttpMessage request) {
+        return encoding(request) == WireEncoding.JSON ? WireEncoding.JSON : WireEncoding.PROTOBUF;
+    }
+
     /// Inflates the body when it is compressed and has `endpoint` serve it.
     private CompletionStage<Answer> answer(ExportEndpoint<?, ?, ?> endpoint, Map<String, List<String>> headers,
-            byte[] body, CompletionStage<?> abandoned) {
+            byte[] body, Exchange exchange) {
         var gzip = headers.getOrDefault("content-encoding", List.of()).stream()
                 .anyMatch(encoding -> encoding.toLowerCase(Locale.ROOT).contains("gzip"));
         if (gzip) {
@@ -442,7 +465,8 @@ final class HttpServer implements WireServer {
                         HttpResponseStatus.BAD_REQUEST, "could not read the request body: " + e.getMessage()));
             }
         }
-        return endpoint.serve(headers, body, config.maxClientTimeout(), abandoned).thenApply(Answer::of);
+        return endpoint.serve(headers, body, exchange.encoding, config.maxClientTimeout(), exchange.abandoned)
+                .thenApply(Answer::of);
     }
 
     private Answer tooLarge() {

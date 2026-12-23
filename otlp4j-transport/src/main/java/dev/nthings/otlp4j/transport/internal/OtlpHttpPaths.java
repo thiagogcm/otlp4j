@@ -1,12 +1,12 @@
 package dev.nthings.otlp4j.transport.internal;
 
+import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
-/// The media type of OTLP/HTTP with binary protobuf and the request path of each signal.
+/// The request path of each signal and the media type of each encoding in OTLP/HTTP.
 final class OtlpHttpPaths {
-
-    static final String CONTENT_TYPE = "application/x-protobuf";
 
     private static final Map<SignalDescriptor<?>, String> PATHS = Map.of(
             SignalDescriptor.TRACES, "/v1/traces",
@@ -20,8 +20,22 @@ final class OtlpHttpPaths {
         return PATHS.get(signal);
     }
 
-    /// Whether `mimeType`, a content type without its parameters, is binary protobuf.
-    static boolean isProtobuf(CharSequence mimeType) {
-        return CONTENT_TYPE.equalsIgnoreCase(mimeType.toString().strip());
+    static String contentType(WireEncoding encoding) {
+        return switch (encoding) {
+            case PROTOBUF -> "application/x-protobuf";
+            case JSON -> "application/json";
+        };
+    }
+
+    /// The encoding that `mimeType`, a content type without its parameters, names, or null when OTLP/HTTP
+    /// has no such encoding.
+    static @Nullable WireEncoding encoding(CharSequence mimeType) {
+        var name = mimeType.toString().strip();
+        for (var encoding : WireEncoding.values()) {
+            if (contentType(encoding).equalsIgnoreCase(name)) {
+                return encoding;
+            }
+        }
+        return null;
     }
 }

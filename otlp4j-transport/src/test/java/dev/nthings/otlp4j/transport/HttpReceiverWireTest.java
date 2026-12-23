@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.transport;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.PROFILES;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -11,7 +12,9 @@ import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
 import io.opentelemetry.proto.profiles.v1development.Profile;
@@ -65,6 +68,66 @@ class HttpReceiverWireTest {
             assertThat(client.receive().status()).isEqualTo(404);
             assertThat(client.receive().status()).isEqualTo(400);
             assertThat(client.receive().status()).isEqualTo(200);
+        }
+    }
+
+    @DisplayName("a JSON request reaches the consumer as the same telemetry")
+    @Test
+    void jsonRequest() throws Exception {
+        var received = new AtomicReference<TracesData>();
+        var port = receiver(OtlpReceiverConfig.builder(), TRACES, Consumers.record(TRACES, received)).port();
+        var body = """
+                {"resourceSpans": [{
+                  "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "checkout"}}]},
+                  "scopeSpans": [{
+                    "scope": {"name": "browser"},
+                    "spans": [{
+                      "traceId": "5B8EFFF798038103D269B633813FC60C",
+                      "spanId": "EEE19B7EC3C1B174",
+                      "name": "café",
+                      "kind": 3,
+                      "startTimeUnixNano": "1544712660000000000",
+                      "endTimeUnixNano": 1544712661000000000,
+                      "attributes": [{"key": "retries", "value": {"intValue": "2"}}]
+                    }]
+                  }]
+                }]}
+                """.getBytes(UTF_8);
+        try (var client = new Client(port)) {
+            client.send(concat(
+                    typedHead("/v1/traces", "application/json; charset=utf-8", "Content-Length: " + body.length),
+                    body));
+
+            assertThat(client.receive().status()).isEqualTo(200);
+        }
+        var resource = received.get().resourceSpans().getFirst();
+        assertThat(resource.resource()).isEqualTo(Fixtures.checkoutResource());
+        assertThat(resource.scopeSpans().getFirst().spans()).containsExactly(
+                Span.builder()
+                        .traceId("5b8efff798038103d269b633813fc60c")
+                        .spanId("eee19b7ec3c1b174")
+                        .name("café")
+                        .kind(Span.Kind.CLIENT)
+                        .startEpochNanos(1_544_712_660_000_000_000L)
+                        .endEpochNanos(1_544_712_661_000_000_000L)
+                        .attributes(Attributes.builder().put("retries", 2L).build())
+                        .build());
+    }
+
+    @DisplayName("a request in JSON that is refused before it is decoded gets the reason in JSON")
+    @Test
+    void jsonErrors() throws Exception {
+        try (var client = new Client(receiver(OtlpReceiverConfig.builder().maxInboundMessageSizeBytes(8)).port())) {
+            client.send(concat(
+                    typedHead("/v1/unknown", "application/json", "Content-Length: 2"), "{}".getBytes(US_ASCII),
+                    typedHead("/v1/traces", "application/json", "Content-Length: 9"), new byte[9]));
+
+            for (var status : new int[] {404, 413}) {
+                var refused = client.receive();
+                assertThat(refused.status()).isEqualTo(status);
+                assertThat(refused.headers()).containsEntry("content-type", "application/json");
+                assertThat(new String(refused.body(), UTF_8)).startsWith("{\"code\":").contains("\"message\":\"");
+            }
         }
     }
 
@@ -231,7 +294,11 @@ class HttpReceiverWireTest {
     }
 
     private static byte[] head(String path, String... headers) {
-        return ("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-protobuf\r\n"
+        return typedHead(path, "application/x-protobuf", headers);
+    }
+
+    private static byte[] typedHead(String path, String contentType, String... headers) {
+        return ("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: " + contentType + "\r\n"
                 + String.join("\r\n", headers) + "\r\n\r\n").getBytes(US_ASCII);
     }
 

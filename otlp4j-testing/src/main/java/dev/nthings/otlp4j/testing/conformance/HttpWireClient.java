@@ -17,6 +17,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.zip.GZIPOutputStream;
@@ -32,6 +33,9 @@ public final class HttpWireClient implements AutoCloseable {
 
     /// The OTLP/HTTP binary-protobuf media type.
     public static final String PROTOBUF_CONTENT_TYPE = "application/x-protobuf";
+
+    /// The OTLP/HTTP JSON media type.
+    public static final String JSON_CONTENT_TYPE = "application/json";
 
     private final URI baseUri;
     private final HttpClient client;
@@ -82,6 +86,15 @@ public final class HttpWireClient implements AutoCloseable {
     /// @return the captured response
     public WireResponse exportWithContentType(ConformanceSignal signal, String contentType) {
         return post(signal, emptyRequest(signal), contentType, false);
+    }
+
+    /// Posts a JSON body with the JSON content type.
+    ///
+    /// @param signal the signal to post to
+    /// @param json the body
+    /// @return the captured response
+    public WireResponse exportJson(ConformanceSignal signal, String json) {
+        return post(signal, json.getBytes(StandardCharsets.UTF_8), JSON_CONTENT_TYPE, false);
     }
 
     /// Posts an arbitrary byte body with the protobuf content type, for the malformed case.
@@ -165,8 +178,9 @@ public final class HttpWireClient implements AutoCloseable {
     }
 
     private static WireResponse capture(HttpResponse<byte[]> response) {
+        var contentType = response.headers().firstValue("Content-Type").orElse(null);
         var retryAfter = response.headers().firstValue("Retry-After").orElse(null);
-        return WireResponse.http(response.statusCode(), retryAfter, response.body());
+        return WireResponse.http(response.statusCode(), contentType, retryAfter, response.body());
     }
 
     private static byte[] gzip(byte[] body) {
