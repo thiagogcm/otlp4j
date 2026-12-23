@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executor;
@@ -281,6 +282,38 @@ class OwnedExporterLifecycleTest {
             assertThatThrownBy(() -> exporter.export(context, Payload.of(TRACES, EMPTY)).toCompletableFuture().join())
                     .isInstanceOf(RuntimeException.class);
             assertThat(preparations.get()).isZero();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anExportCancelledDuringItsPreparationIsNotSent(boolean grpc) throws Exception {
+        var received = new AtomicInteger();
+        var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (_, _) -> {
+            received.incrementAndGet();
+            return CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV));
+        }).build().start());
+        var context = new CallerContext(Deadline.never());
+        var preparations = new AtomicInteger();
+        var listeners = new AtomicInteger();
+        var config = exporter(grpc).endpoint("localhost", receiver.port()).headers(() -> {
+            if (preparations.incrementAndGet() == 2) {
+                listeners.set(context.cancelled.getNumberOfDependents());
+                context.cancelled.complete(null);
+            }
+            return Map.of();
+        }).build();
+        try (var exporter = OtlpExporter.builder().config(config).build().start()) {
+            // Opens the connection, over which a request would leave at once.
+            exporter.export(TRACES, EMPTY).toCompletableFuture().get(5, TimeUnit.SECONDS);
+
+            var cancelled = exporter.export(context, Payload.of(TRACES, EMPTY)).toCompletableFuture();
+
+            assertThatThrownBy(cancelled::join).isInstanceOf(CancellationException.class);
+            // An export that only listens once it is sent can still be cancelled before it leaves, by luck.
+            assertThat(listeners).hasValue(1);
+            exporter.export(TRACES, EMPTY).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertThat(received).hasValue(2);
         }
     }
 

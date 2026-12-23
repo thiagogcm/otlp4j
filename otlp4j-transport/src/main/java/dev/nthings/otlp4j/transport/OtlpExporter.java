@@ -73,14 +73,7 @@ public final class OtlpExporter implements AutoCloseable {
                     new CancellationException("the export context was cancelled or its deadline has passed"));
         }
         var budget = TimeBudget.of(remaining.compareTo(timeout) < 0 ? remaining : timeout);
-        var delivery = client.export(payload, context.metadata(), budget);
-        context.onCancel(() -> {
-            // A context also reports its deadline this way, which the budget turns into a timeout result.
-            if (!context.deadline().isExpired(Clock.systemUTC())) {
-                delivery.cancel(true);
-            }
-        });
-        return delivery;
+        return client.export(context, payload, budget);
     }
 
     /// Waits for the exports in flight. Each has reported its own outcome.

@@ -5,12 +5,13 @@ import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import java.time.Clock;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -72,10 +73,10 @@ public final class OtlpClient {
     /// Exports one payload. Every failure is a typed result, except that of an exporter that was never
     /// started, which fails the future.
     ///
-    /// @param client the metadata of the client that sent it, for the headers the config forwards
-    /// @param budget the time the export may take, retries included
+    /// @param context has the client's headers, for those the config forwards, and can cancel the export
+    /// @param budget  the time the export may take, retries included
     /// @return the outcome; cancelling the future abandons the export
-    public CompletableFuture<DeliveryResult> export(Payload<?> payload, ClientMetadata client, TimeBudget budget) {
+    public CompletableFuture<DeliveryResult> export(ConsumeContext context, Payload<?> payload, TimeBudget budget) {
         var provenance = new Provenance(id, ComponentKind.EXPORTER, payload.signal());
         final Payload<?> encoded;
         try {
@@ -84,13 +85,13 @@ public final class OtlpClient {
             return CompletableFuture.completedFuture(unprepared(e, provenance));
         }
         var startedAt = System.nanoTime();
-        var settled = deliver(encoded, client, provenance, budget);
+        var settled = deliver(context, encoded, provenance, budget);
         settled.whenComplete((result, _) -> metrics.recordExport(encoded, System.nanoTime() - startedAt, result));
         return settled;
     }
 
     private CompletableFuture<DeliveryResult> deliver(
-            Payload<?> encoded, ClientMetadata client, Provenance provenance, TimeBudget budget) {
+            ConsumeContext context, Payload<?> encoded, Provenance provenance, TimeBudget budget) {
         final ExportDelivery delivery;
         synchronized (this) {
             if (closing) {
@@ -108,9 +109,16 @@ public final class OtlpClient {
         var settled = delivery.settled();
         settled.whenComplete((_, _) -> inFlight.remove(delivery));
         try {
+            // Before the request is prepared, so that one cancelled meanwhile is not sent.
+            context.onCancel(() -> {
+                // A context also reports its deadline this way, which the budget turns into a timeout result.
+                if (!context.deadline().isExpired(Clock.systemUTC())) {
+                    settled.cancel(true);
+                }
+            });
             delivery.start(new Wire.Request(
                     SignalCodec.forDescriptor(encoded.signal()), encoder.encode(PayloadWire.bytes(encoded)),
-                    ExportHeaders.resolve(config, client), provenance));
+                    ExportHeaders.resolve(config, context.metadata()), provenance));
         } catch (RuntimeException e) {
             settled.complete(unprepared(e, provenance));
         } catch (Error fatal) {
