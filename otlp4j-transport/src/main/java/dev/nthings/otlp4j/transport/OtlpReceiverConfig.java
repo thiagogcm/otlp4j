@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 /// decoded request size, the longest deadline a gRPC client may request, the optional global admission
 /// caps on in-flight requests and decoded bytes, and the optional throttle retry-after hint. No
 /// third-party type appears on it. The wire server
-/// ([dev.nthings.otlp4j.transport.internal.OtlpServer]) consumes it directly.
+/// ([dev.nthings.otlp4j.transport.internal.server.OtlpServer]) consumes it directly.
 ///
 /// A receiver serves one protocol. A port left unset is the protocol's own: `4317` for gRPC and `4318`
 /// for HTTP.

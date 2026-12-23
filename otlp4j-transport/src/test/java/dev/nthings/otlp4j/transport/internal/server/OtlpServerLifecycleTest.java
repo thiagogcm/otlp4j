@@ -1,0 +1,99 @@
+package dev.nthings.otlp4j.transport.internal.server;
+
+import java.time.Clock;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.ComponentKind;
+import dev.nthings.otlp4j.core.component.TimeBudget;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
+import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.result.Provenance;
+import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
+import dev.nthings.otlp4j.transport.Tls;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/// Lifecycle contract for [OtlpServer] in isolation, on each protocol.
+@Timeout(60)
+@DisplayName("OtlpServer lifecycle")
+class OtlpServerLifecycleTest {
+
+    private static final Provenance PROV =
+            new Provenance(ComponentId.parse("sink"), ComponentKind.EXPORTER, SignalDescriptor.TRACES);
+
+    private static final PayloadDispatch NO_OP = new PayloadDispatch() {
+        @Override
+        public CompletionStage<DeliveryResult> dispatch(ConsumeContext context, Payload<?> payload) {
+            return CompletableFuture.completedStage(DeliveryResult.accepted(PROV));
+        }
+    };
+
+    private static OtlpServer server(OtlpReceiverConfig.Builder config) {
+        return new OtlpServer(ComponentId.parse("otlp"), config.ephemeralPort().build(), NO_OP,
+                GatewayMetrics.noop(), Clock.systemUTC());
+    }
+
+    @DisplayName("shutdown before start is a safe no-op")
+    @Test
+    void shutdownBeforeStartIsANoOp() throws Exception {
+        var server = server(OtlpReceiverConfig.builder());
+        server.shutdown(TimeBudget.of(Duration.ZERO));
+        assertThatThrownBy(server::start).isInstanceOf(IllegalStateException.class);
+    }
+
+    @DisplayName("a second start keeps the bound server")
+    @Test
+    void secondStartKeepsTheBoundServer() throws Exception {
+        var server = server(OtlpReceiverConfig.builder());
+        server.start();
+        try {
+            var port = server.port();
+            server.start();
+            assertThat(server.isStarted()).isTrue();
+            assertThat(server.port()).isPositive().isEqualTo(port);
+        } finally {
+            server.shutdown(TimeBudget.of(Duration.ofSeconds(5)));
+        }
+    }
+
+    @DisplayName("SystemTrust TLS is rejected for a server")
+    @Test
+    void systemTrustRejected() {
+        var server = server(OtlpReceiverConfig.builder().tls(Tls.systemTrust()));
+        assertThatThrownBy(server::start)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("SystemTrust");
+    }
+
+    @DisplayName("in-memory server TLS missing the key is rejected")
+    @Test
+    void incompleteInlineRejected() {
+        var server = server(OtlpReceiverConfig.builder()
+                .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                .tls(Tls.custom(new byte[] {1, 2, 3}, (byte[]) null, null)));
+        assertThatThrownBy(server::start)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("certificate and a key");
+    }
+
+    @DisplayName("Custom server TLS missing the key is rejected")
+    @Test
+    void incompleteCustomRejected() {
+        var server = server(OtlpReceiverConfig.builder()
+                .tls(Tls.custom(Path.of("server.crt"), null, null)));
+        assertThatThrownBy(server::start)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("certificate and a key");
+    }
+}

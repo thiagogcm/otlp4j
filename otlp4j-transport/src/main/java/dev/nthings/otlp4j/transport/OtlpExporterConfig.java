@@ -5,6 +5,7 @@ import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.policy.TimeoutPolicy;
+import dev.nthings.otlp4j.transport.internal.client.Headers;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
@@ -29,7 +30,7 @@ import org.jspecify.annotations.Nullable;
 ///
 /// An endpoint without a port uses the protocol's default port: `4317` for gRPC, `4318` for HTTP. The
 /// wire client
-/// ([dev.nthings.otlp4j.transport.internal.OtlpClient]) consumes it directly.
+/// ([dev.nthings.otlp4j.transport.internal.client.OtlpClient]) consumes it directly.
 ///
 /// `path` is an OTLP/HTTP endpoint path prefix (e.g. `/otlp`) prepended to the per-signal paths; gRPC
 /// ignores it.

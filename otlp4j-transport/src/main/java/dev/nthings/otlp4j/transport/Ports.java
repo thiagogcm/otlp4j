@@ -1,5 +1,7 @@
 package dev.nthings.otlp4j.transport;
 
+import dev.nthings.otlp4j.transport.internal.client.Headers;
+
 /// The validation for a TCP port, shared by the OTLP exporter and receiver configs so both reject an
 /// out-of-range port with one message. Mirrors the [Headers] validation idiom.
 final class Ports {
