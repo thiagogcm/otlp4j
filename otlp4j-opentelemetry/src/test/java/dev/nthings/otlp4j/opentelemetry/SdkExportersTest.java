@@ -12,6 +12,7 @@ import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Metric;
+import dev.nthings.otlp4j.model.TracesData;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.Value;
@@ -50,6 +51,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
@@ -346,6 +348,33 @@ final class SdkExportersTest {
 
         assertThat(export.isSuccess()).isTrue();
         assertThat(shutdown.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
+        assertThat(input.flushCalls).isEqualTo(1);
+    }
+
+    @Test
+    void shutdownFlushesAnExportThatWasStillTakingItsBatch() throws Exception {
+        var other = new RecordingInput<>(SignalDescriptor.TRACES);
+        SdkExporters.spans(other).export(List.of(minimalSpan()));
+        var input = new RecordingInput<>(SignalDescriptor.TRACES);
+        var exporter = new InputExporter<>(input) {};
+        var taking = new CountDownLatch(1);
+        var taken = new CompletableFuture<TracesData>();
+        var export = CompletableFuture.supplyAsync(() -> exporter.submit(() -> {
+            taking.countDown();
+            return taken.join();
+        }));
+        assertThat(taking.await(5, TimeUnit.SECONDS)).isTrue();
+
+        var shutdown = exporter.shutdown();
+        assertThat(shutdown.join(100, TimeUnit.MILLISECONDS).isDone()).isFalse();
+        assertThat(input.flushCalls).isZero();
+        assertThat(exporter.submit(() -> {
+            throw new AssertionError("an export after the shutdown must not take a batch");
+        }).isSuccess()).isFalse();
+
+        taken.complete(other.onlyBatch());
+        assertThat(export.get(5, TimeUnit.SECONDS).isSuccess()).isTrue();
+        assertThat(shutdown.join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(input.flushCalls).isEqualTo(1);
     }
 
