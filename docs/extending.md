@@ -89,7 +89,9 @@ The exception counts as a [retryable failure](delivery.md#submission-results), s
 
 **Losses.** A component that acknowledges telemetry before it delivers it must report what it loses afterwards. Record each loss in a `LossLedger`, and return the contents of the ledger from a flush that completes. Each loss is then reported exactly once, even when a flush times out. `QueuedExporter` does this for you.
 
-**Context.** Pass the `ConsumeContext` on until you take ownership of the payload. `consume` runs on a virtual thread and blocks until it has a result. When the client goes away or the time limit passes, the receiver interrupts that thread: let the `InterruptedException` through. Do not share a `FileChannel` between requests, because an interruption during an operation closes it for all of them. See [Request context and ownership](delivery.md#request-context-and-ownership).
+**Context.** Pass the `ConsumeContext` on until you take ownership of the payload. `consume` runs on a virtual thread and blocks until it has a result. When the client goes away or the time limit passes, the receiver interrupts that thread: let the `InterruptedException` through. See [Request context and ownership](delivery.md#request-context-and-ownership).
+
+**Interruption.** An interruption closes the `FileChannel` that the thread is using, also for the other requests that share it, and the socket of a blocking connection, which a database pool then has to replace. A stream from `Files.newOutputStream` stays open. Wrap a consumer in `SignalConsumer.uninterrupted(...)` to let it finish each payload on a thread of its own while the caller leaves at once. An exporter behind a `QueuedExporter` does not need this, because clients that go away do not reach the threads of the queue.
 
 **Fan-out.** A payload that goes to several components reaches those that wait for a destination on threads of their own. A consumer that only stores the payload, as a queue does, returns true from `answersAtOnce()` and runs on the caller's thread, which costs less. `QueuedExporter` does this for you.
 
