@@ -73,7 +73,7 @@ public final class OtlpServer {
         }
         admission = control;
         keepProcessRunning();
-        log.info("OTLP server ({}) listening on port {}", config.protocol(), server.port());
+        log.info("receiver {} listens for OTLP over {} on {}, port {}", id, config.protocol(), config.bindHost(), server.port());
     }
 
     private WireServer wireServer(List<ExportEndpoint<?>> endpoints) {

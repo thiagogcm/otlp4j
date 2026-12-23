@@ -40,6 +40,10 @@ final class SignalSource<T> {
                 "time from a decoded request to its result", receiver, signal);
     }
 
+    ComponentId receiver() {
+        return provenance.componentId();
+    }
+
     /// Delivers `payload`. The stage fails only for an [Error] of the consumer.
     CompletionStage<DeliveryResult> dispatch(ConsumeContext context, Payload<T> payload) {
         if (metrics == null) {

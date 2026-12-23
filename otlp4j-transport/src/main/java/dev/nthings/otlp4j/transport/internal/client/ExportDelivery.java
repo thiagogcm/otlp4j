@@ -11,11 +11,15 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// One export. Its attempts, and the waits between them, follow one another, and each step starts from the
 /// completion of the one before, until an attempt settles the request or the retry policy or the time
 /// budget runs out.
 final class ExportDelivery {
+
+    private static final Logger log = LoggerFactory.getLogger(ExportDelivery.class);
 
     private final Wire wire;
     private final OtlpExporterConfig config;
@@ -83,6 +87,8 @@ final class ExportDelivery {
             settled.complete(decision.toResult(failure.message(), failure.cause(), provenance));
             return;
         }
+        log.debug("exporter {} repeats a {} request in {} ms, after attempt {}: {}", provenance.componentId(),
+                provenance.signal(), wait.toMillis(), failed, failure.message());
         var waiting = new CompletableFuture<Void>().completeOnTimeout(null, wait.toNanos(), TimeUnit.NANOSECONDS);
         enter(waiting);
         waiting.thenRun(() -> {

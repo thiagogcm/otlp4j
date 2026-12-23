@@ -17,12 +17,16 @@ import io.netty.handler.codec.http.HttpVersion;
 import java.time.Duration;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// What to answer an OTLP/HTTP request.
 ///
 /// @param body       encodes the OTLP response, or the [Status] message of an error
 /// @param retryAfter the wait to ask of the client, or null for none
 record HttpAnswer(HttpResponseStatus status, Function<WireEncoding, byte[]> body, @Nullable Duration retryAfter) {
+
+    private static final Logger log = LoggerFactory.getLogger(HttpAnswer.class);
 
     static HttpAnswer error(HttpResponseStatus status, String message) {
         return error(status, message, null);
@@ -47,6 +51,7 @@ record HttpAnswer(HttpResponseStatus status, Function<WireEncoding, byte[]> body
     }
 
     private static HttpAnswer error(HttpResponseStatus status, String message, @Nullable Duration retryAfter) {
+        log.debug("answering an OTLP/HTTP request with {}: {}", status, message);
         var code = switch (status.code()) {
             case 400, 415 -> Code.INVALID_ARGUMENT;
             case 413, 429 -> Code.RESOURCE_EXHAUSTED;

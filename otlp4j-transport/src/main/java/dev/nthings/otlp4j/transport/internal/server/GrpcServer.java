@@ -29,6 +29,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// OTLP/gRPC on grpc-java's Netty server.
 ///
@@ -43,6 +45,8 @@ import org.jspecify.annotations.Nullable;
 /// grpc-java itself answers `RESOURCE_EXHAUSTED` to an oversized message. Requests run on virtual
 /// threads, so neither a blocking consumer nor a large parse holds up a connection's event loop.
 final class GrpcServer implements WireServer {
+
+    private static final Logger log = LoggerFactory.getLogger(GrpcServer.class);
 
     /// A decompressed request message, or why it could not be read. grpc-java turns an exception from a
     /// marshaller into `UNKNOWN`, so the failure travels to the call, which knows the status for it.
@@ -148,6 +152,8 @@ final class GrpcServer implements WireServer {
             if (response != null) {
                 call.sendHeaders(new Metadata());
                 call.sendMessage(response);
+            } else {
+                log.debug("ending an OTLP/gRPC call with {}", status);
             }
             call.close(status, trailers);
         }
