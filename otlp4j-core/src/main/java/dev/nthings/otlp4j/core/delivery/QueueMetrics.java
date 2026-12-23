@@ -2,16 +2,24 @@ package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import dev.nthings.otlp4j.core.telemetry.LogThrottle;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-/// The `otlp4j.exporter.queue.*` instruments of one queue.
+/// The `otlp4j.exporter.queue.*` instruments of one queue. It logs what they throw, because they must not stop
+/// the worker that delivers what waits.
 final class QueueMetrics {
 
+    private static final Logger log = LoggerFactory.getLogger(QueueMetrics.class);
+
+    private final LogThrottle throttle = new LogThrottle();
     private final GatewayMetrics metrics;
     private final Map<String, String> attributes;
     private final GatewayMetrics.LongCounter refused;
     private final GatewayMetrics.LongCounter lost;
+    private final GatewayMetrics.DurationHistogram wait;
 
     QueueMetrics(GatewayMetrics metrics, Provenance provenance) {
         this.metrics = metrics;
@@ -20,6 +28,8 @@ final class QueueMetrics {
                 "items an exporter queue refused to its sender", attributes);
         this.lost = metrics.counter("otlp4j.exporter.queue.lost.items", "{item}",
                 "items an exporter queue acknowledged and then lost", attributes);
+        this.wait = metrics.durationHistogram("otlp4j.exporter.queue.wait.duration",
+                "time the oldest payload of a batch waited for its first delivery", attributes);
     }
 
     void refused(long items) {
@@ -27,7 +37,19 @@ final class QueueMetrics {
     }
 
     void lost(long items) {
-        lost.add(items);
+        report(() -> lost.add(items));
+    }
+
+    void waited(long nanos) {
+        report(() -> wait.record(nanos));
+    }
+
+    private void report(Runnable measurement) {
+        try {
+            measurement.run();
+        } catch (RuntimeException broken) {
+            throttle.warn(log).setCause(broken).log("the metrics {} failed", attributes);
+        }
     }
 
     /// Reports the bytes the queue holds until the registration is closed.

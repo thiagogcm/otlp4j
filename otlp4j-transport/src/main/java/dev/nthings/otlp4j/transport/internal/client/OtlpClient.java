@@ -80,16 +80,18 @@ public final class OtlpClient {
     /// @return the outcome; cancelling the future abandons the export
     public CompletableFuture<DeliveryResult> export(ConsumeContext context, Payload<?> payload, TimeBudget budget) {
         var provenance = new Provenance(id, ComponentKind.EXPORTER, payload.signal());
+        var startedAt = System.nanoTime();
         final Payload<?> encoded;
         try {
             encoded = ExportRequests.encoded(payload);
         } catch (RuntimeException e) {
-            return CompletableFuture.completedFuture(unprepared(e, provenance));
+            var result = unprepared(e, provenance);
+            metrics.recordExport(payload, 0, System.nanoTime() - startedAt, result);
+            return CompletableFuture.completedFuture(result);
         }
-        var startedAt = System.nanoTime();
         var settled = deliver(context, encoded, provenance, budget);
         settled.whenComplete((result, _) -> {
-            metrics.recordExport(encoded, System.nanoTime() - startedAt, result);
+            metrics.recordExport(encoded, ExportRequests.size(encoded), System.nanoTime() - startedAt, result);
             outages.ended(result);
         });
         return settled;

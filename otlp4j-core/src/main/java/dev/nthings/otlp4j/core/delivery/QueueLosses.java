@@ -65,12 +65,7 @@ final class QueueLosses {
     void tell(long items, String reason) {
         throttle.warn(log).log("exporter {} ({}) lost {} items after acknowledging them: {}",
                 provenance.componentId(), provenance.signal(), items, reason);
-        try {
-            metrics.lost(items);
-        } catch (RuntimeException broken) {
-            // It must not stop the worker that delivers what waits.
-            log.warn("the metrics of exporter {} failed", provenance.componentId(), broken);
-        }
+        metrics.lost(items);
     }
 
     /// Hands over the losses since the last call.

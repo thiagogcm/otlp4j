@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
-import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
@@ -29,21 +28,21 @@ final class ExporterMetrics {
 
     /// Records an export that ended.
     ///
-    /// @param encoded the payload, as its encoded request
+    /// @param bytes   the size of the encoded request, or 0 when the payload could not be encoded
     /// @param nanos   the time from the first attempt to the last
     /// @param result  how it ended, or null when the caller abandoned it or the exporter was not started,
     ///                which says nothing against the payload and so counts as retryable
-    void recordExport(Payload<?> encoded, long nanos, @Nullable DeliveryResult result) {
+    void recordExport(Payload<?> payload, long bytes, long nanos, @Nullable DeliveryResult result) {
         // Without a registry an export must not pay for counting the items.
         if (telemetry == GatewayMetrics.noop()) {
             return;
         }
-        var metrics = of(encoded.signal());
-        metrics.bytes().add(ExportRequests.size(encoded));
+        var metrics = of(payload.signal());
+        metrics.bytes().add(bytes);
         if (result == null) {
-            metrics.deliveries().record(encoded.itemCount(), nanos, DeliveryMetrics.Outcome.RETRYABLE);
+            metrics.deliveries().record(payload.itemCount(), nanos, DeliveryMetrics.Outcome.RETRYABLE);
         } else {
-            metrics.deliveries().record(encoded.itemCount(), nanos, result);
+            metrics.deliveries().record(payload.itemCount(), nanos, result);
         }
     }
 

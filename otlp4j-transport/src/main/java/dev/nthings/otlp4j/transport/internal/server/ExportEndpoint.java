@@ -11,6 +11,7 @@ import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.core.telemetry.LogThrottle;
 import java.time.Clock;
 import java.time.Duration;
@@ -54,15 +55,19 @@ final class ExportEndpoint<T> {
     private final SignalSource<T> source;
     private final AdmissionControl admission;
     private final Clock clock;
+    private final GatewayMetrics.LongCounter malformedRequests;
     private final LogThrottle atCapacity = new LogThrottle();
     private final LogThrottle malformed = new LogThrottle();
     private final LogThrottle refused = new LogThrottle();
 
-    ExportEndpoint(SignalDescriptor<T> signal, SignalSource<T> source, AdmissionControl admission, Clock clock) {
+    ExportEndpoint(SignalDescriptor<T> signal, SignalSource<T> source, AdmissionControl admission, Clock clock,
+            GatewayMetrics metrics) {
         this.signal = signal;
         this.source = source;
         this.admission = admission;
         this.clock = clock;
+        this.malformedRequests = metrics.counter("otlp4j.receiver.request.malformed", "{request}",
+                "requests a receiver could not decode", GatewayMetrics.attributes(source.receiver(), signal));
     }
 
     SignalDescriptor<T> signal() {
@@ -98,6 +103,7 @@ final class ExportEndpoint<T> {
             payload = ExportRequests.decode(signal, body, encoding);
         } catch (InvalidProtocolBufferException e) {
             permit.close();
+            malformedRequests.add(1);
             malformed.warn(log).log("receiver {} could not decode a {} request: {}",
                     source.receiver(), signal, e.getMessage());
             return CompletableFuture.completedStage(new Reply.Malformed("malformed request: " + e.getMessage()));

@@ -88,6 +88,8 @@ class DeliveryQueueBatchingTest {
         q.offer(ANYONE, traces(1));
 
         await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> assertThat(next.totalItems()).isEqualTo(3));
+        assertThat(measured.waits()).singleElement().satisfies(
+                wait -> assertThat(wait).isGreaterThanOrEqualTo(Duration.ofMillis(50).toNanos()));
     }
 
     @Test

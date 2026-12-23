@@ -67,6 +67,7 @@ final class DeliveryQueue<T> {
     private final PayloadSizer sizer;
     private final QueueStorage<T> storage;
     private final Provenance provenance;
+    private final QueueMetrics metrics;
     private final QueueLosses losses;
     private final BatchDelivery<T> delivery;
     private final StopSignal stop = new StopSignal();
@@ -88,7 +89,7 @@ final class DeliveryQueue<T> {
     /// @param storage     holds the admitted payloads
     /// @param destination every admitted payload is delivered to it
     /// @param provenance  the component identity attached to results
-    /// @param metrics     counts every loss after admission
+    /// @param metrics     counts every loss after admission and measures how long payloads wait
     DeliveryQueue(
             DeliveryQueuePolicy policy,
             @Nullable RedeliveryPolicy redelivery,
@@ -102,6 +103,7 @@ final class DeliveryQueue<T> {
         this.sizer = sizer;
         this.storage = storage;
         this.provenance = provenance;
+        this.metrics = metrics;
         this.losses = new QueueLosses(provenance, metrics);
         this.backlog = new Backlog<>(policy);
         this.delivery = new BatchDelivery<>(
@@ -281,6 +283,7 @@ final class DeliveryQueue<T> {
     private void deliverBatches() {
         try {
             for (var batch = take(); batch != null; batch = take()) {
+                metrics.waited(System.nanoTime() - batch.openedAt());
                 try {
                     delivery.deliver(batch);
                 } catch (Error fatal) {

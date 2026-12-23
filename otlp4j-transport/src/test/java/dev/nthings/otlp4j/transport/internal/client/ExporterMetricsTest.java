@@ -62,7 +62,7 @@ class ExporterMetricsTest {
     @ParameterizedTest(name = "{0}: {1}")
     @MethodSource("settledSends")
     void sendReportsUnderItsOutcome(String outcome, @Nullable DeliveryResult result) {
-        new ExporterMetrics(registry, EXPORTER).recordExport(FOUR_SPANS, 4_242L, result);
+        new ExporterMetrics(registry, EXPORTER).recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 4_242L, result);
 
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, outcome))).isEqualTo(4);
         assertThat(registry.counterValue(ITEMS)).isEqualTo(4);
@@ -75,7 +75,7 @@ class ExporterMetricsTest {
     @Test
     void partialSuccessSplitsItems() {
         new ExporterMetrics(registry, EXPORTER)
-                .recordExport(FOUR_SPANS, 7L, DeliveryResult.partial(3, "too old", PROV));
+                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 7L, DeliveryResult.partial(3, "too old", PROV));
 
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "accepted"))).isEqualTo(1);
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "permanent"))).isEqualTo(3);
@@ -87,7 +87,7 @@ class ExporterMetricsTest {
     @Test
     void overstatedPartialSuccessIsBounded() {
         new ExporterMetrics(registry, EXPORTER)
-                .recordExport(FOUR_SPANS, 7L, DeliveryResult.partial(9, "all of them", PROV));
+                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 7L, DeliveryResult.partial(9, "all of them", PROV));
 
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "accepted"))).isZero();
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "permanent"))).isEqualTo(4);
@@ -98,12 +98,12 @@ class ExporterMetricsTest {
     void eachExporterAndSignalReportsItsOwnSeries() {
         var other = ComponentId.parse("otlp/other");
         var metrics = new ExporterMetrics(registry, EXPORTER);
-        metrics.recordExport(FOUR_SPANS, 1, DeliveryResult.accepted(PROV));
+        metrics.recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 1, DeliveryResult.accepted(PROV));
         metrics.recordRetry(TRACES);
         metrics.recordRetry(TRACES);
         metrics.recordRetry(METRICS);
         new ExporterMetrics(registry, other)
-                .recordExport(FOUR_SPANS, 1, DeliveryResult.permanent("no", PROV));
+                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 1, DeliveryResult.permanent("no", PROV));
 
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "accepted"))).isEqualTo(4);
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "permanent"))).isZero();
