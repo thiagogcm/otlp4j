@@ -16,9 +16,8 @@ import java.time.format.DateTimeParseException;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/// Decides from one failed attempt whether sending the request again can help and how long to wait, by
-/// the retry rules of the OTLP specification. The same decision classifies the failure for the caller
-/// once no attempt is left, so the retry loop and the result it ends with always agree.
+/// Decides from one failed attempt whether another can help and how long to wait for it, by the retry rules of
+/// the OTLP specification. The same decision classifies the failure for the caller once no attempt is left.
 final class RetryRules {
 
     /// `RESOURCE_EXHAUSTED` also needs a [com.google.rpc.RetryInfo]: without one, the client cannot
@@ -31,9 +30,6 @@ final class RetryRules {
 
     private RetryRules() {}
 
-    /// Whether a retry can help, and the wait the server asked for.
-    ///
-    /// @param retryable  whether to send the request again
     /// @param serverWait the wait the server asked for, or null to use the policy's backoff
     record Decision(boolean retryable, @Nullable Duration serverWait) {
 
@@ -54,12 +50,9 @@ final class RetryRules {
         }
     }
 
-    /// Decides for a gRPC call that ended with `status`, which is also how grpc-java reports a failed
-    /// connection. A negative pushback always stops the retries. Among positive hints, `RetryInfo` wins
-    /// over the pushback.
+    /// Decides for a gRPC call that failed, which is also how grpc-java reports a failed connection. A negative
+    /// pushback always stops the retries. Among positive hints, `RetryInfo` wins over the pushback.
     ///
-    /// @param status       the call's status, other than `OK`
-    /// @param trailers     the call's trailers
     /// @param respectHints whether the policy honours the waits a server asks for
     static Decision grpc(Status status, Metadata trailers, boolean respectHints) {
         var pushback = GrpcPushback.pushbackMillis(trailers);
@@ -81,8 +74,7 @@ final class RetryRules {
 
     /// Decides for an HTTP response other than `2xx`.
     ///
-    /// @param code         the response status code
-    /// @param retryAfter   the `Retry-After` header, or null when absent
+    /// @param retryAfter   the `Retry-After` header, or null without one
     /// @param respectHints whether the policy honours the waits a server asks for
     static Decision http(int code, @Nullable String retryAfter, boolean respectHints) {
         if (!RETRYABLE_HTTP.contains(code)) {

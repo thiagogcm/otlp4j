@@ -49,7 +49,8 @@ class OtlpEnvTest {
     void endpointPortFollowsScheme(String url, int expected) {
         assertThat(OtlpExporterConfig.builder().fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
                 .build().port()).isEqualTo(expected);
-        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
+        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP)
+                .fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
                 .build().port()).isEqualTo(expected);
     }
 
@@ -88,7 +89,8 @@ class OtlpEnvTest {
     void noEndpointKeepsSeedPort() {
         assertThat(OtlpExporterConfig.builder().fromEnvironment(Map.<String, String>of()::get).build().port())
                 .isEqualTo(4317);
-        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).fromEnvironment(Map.of(OtlpEnv.INSECURE, "true")::get)
+        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP)
+                .fromEnvironment(Map.of(OtlpEnv.INSECURE, "true")::get)
                 .build().port()).isEqualTo(4318);
     }
 

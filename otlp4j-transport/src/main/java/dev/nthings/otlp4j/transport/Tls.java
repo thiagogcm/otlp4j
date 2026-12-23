@@ -4,72 +4,62 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
-/// TLS configuration for an OTLP transport.
-///
-/// Sealed family covering disabled TLS, system-trust TLS, and two ways to supply custom credentials:
-/// PEM files ([Custom]) or in-memory PEM bytes ([Inline]). The bundled transports honour every client
-/// variant; a server honours [Custom] and [Inline] (which supply its certificate and key) and rejects
-/// [SystemTrust], as a server has no certificate of its own.
+/// The TLS of a transport: none, the trust of the JVM, or certificates of its own in PEM form, from files or from
+/// memory. A server needs a certificate and a key. A client that has them presents them, for mutual TLS.
 public sealed interface Tls
         permits Tls.Disabled, Tls.SystemTrust, Tls.Custom, Tls.Inline {
 
-    /// Plaintext transport (no TLS).
+    /// Plaintext.
     static Tls disabled() {
         return Disabled.INSTANCE;
     }
 
-    /// TLS using the JVM's default trust store; no client certificate.
+    /// A client that trusts what the JVM trusts.
     static Tls systemTrust() {
         return SystemTrust.INSTANCE;
     }
 
-    /// Client-side TLS trusting `trustFile` for the server's certificate; no client certificate.
+    /// A client that trusts the certificates in `trustFile` only.
     static Tls trust(Path trustFile) {
         return new Custom(null, null, trustFile);
     }
 
-    /// TLS with a caller-supplied certificate, key, and (optional) trust material. On a server the
-    /// certificate and key are required; on a client they enable mutual TLS and `trustFile`, when
-    /// non-null, overrides the default trust store.
+    /// A server or a client with a certificate.
+    ///
+    /// @param trustFile what a client trusts in place of what the JVM trusts, and what a server checks client
+    ///                  certificates against, or null
     static Tls custom(Path certFile, Path keyFile, @Nullable Path trustFile) {
         return new Custom(certFile, keyFile, trustFile);
     }
 
-    /// Client-side TLS trusting in-memory PEM `trust` bytes; no client certificate. In-memory twin
-    /// of [#trust(Path)] for material loaded from a secret manager or vault.
+    /// A client that trusts the PEM certificates in `trust` only.
     static Tls trust(byte[] trust) {
         return new Inline(null, null, trust);
     }
 
-    /// TLS from in-memory PEM bytes: the in-memory twin of [#custom(Path, Path, Path)]. On a server
-    /// the certificate and key are required; on a client they enable mutual TLS and `trust`, when
-    /// non-null, overrides the default trust store.
+    /// As [#custom(Path, Path, Path)], with the PEM bytes.
     static Tls custom(byte[] cert, byte[] key, byte @Nullable [] trust) {
         return new Inline(cert, key, trust);
     }
 
-    /// Prefer [Tls#disabled()].
     record Disabled() implements Tls {
         private static final Disabled INSTANCE = new Disabled();
     }
 
-    /// Prefer [Tls#systemTrust()].
     record SystemTrust() implements Tls {
         private static final SystemTrust INSTANCE = new SystemTrust();
     }
 
-    /// Prefer the [Tls#custom(Path, Path, Path)] and [Tls#trust(Path)] factories.
     record Custom(@Nullable Path certFile, @Nullable Path keyFile, @Nullable Path trustFile) implements Tls {}
 
-    /// In-memory PEM material; prefer the [Tls#custom(Path, Path, Path)] and [Tls#trust(Path)] byte
-    /// factories. Arrays are copied on construction and on every accessor, preserving the
-    /// configuration's immutability.
+    /// Copies the arrays on the way in and out, so it cannot be changed.
     record Inline(byte @Nullable [] cert, byte @Nullable [] key, byte @Nullable [] trust) implements Tls {
         public Inline {
             cert = cert == null ? null : cert.clone();
             key = key == null ? null : key.clone();
             trust = trust == null ? null : trust.clone();
         }
+
         @Override
         public byte @Nullable [] cert() {
             return cert == null ? null : cert.clone();

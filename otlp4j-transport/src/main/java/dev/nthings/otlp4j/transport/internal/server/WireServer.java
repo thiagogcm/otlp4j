@@ -16,7 +16,6 @@ interface WireServer {
     /// @throws IOException when the port cannot be bound
     void start() throws IOException;
 
-    /// The bound port.
     int port();
 
     /// Stops accepting work, waits for the requests in flight, and aborts what is left after `limit`.

@@ -13,10 +13,11 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
 
-/** An owned OTLP receiver runtime backed by one server. */
+/// Receives telemetry over OTLP, for an application that owns the receiver. In a gateway, use
+/// [OtlpReceiverFactory].
 public final class OtlpReceiver implements AutoCloseable {
 
-    private static final Duration DEFAULT_CLOSE_TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(10);
 
     private final OtlpServer server;
 
@@ -25,12 +26,16 @@ public final class OtlpReceiver implements AutoCloseable {
         this.server = new OtlpServer(id, config, consumers, telemetry, clock);
     }
 
-    /** Returns a receiver builder, serving OTLP/gRPC on localhost port 4317 unless configured otherwise. */
+    /// A receiver builder, for OTLP/gRPC on localhost port 4317 unless configured otherwise. Building a receiver
+    /// binds no port.
     public static Builder builder() {
         return new Builder();
     }
 
-    /** Starts the socket synchronously. Calls after a successful start are idempotent. */
+    /// Binds the port and starts serving. Calls after the first successful start change nothing.
+    ///
+    /// @throws IllegalStateException when the port cannot be bound, and after a shutdown
+    /// @throws IllegalArgumentException when the TLS material is incomplete or invalid
     public OtlpReceiver start() {
         try {
             server.start();
@@ -44,30 +49,25 @@ public final class OtlpReceiver implements AutoCloseable {
         return server.isStarted();
     }
 
+    /// The bound port, or `0` before the start.
     public int port() {
         return server.port();
     }
 
-    /**
-     * Stops serving and waits for the requests in flight.
-     *
-     * @throws TimeoutException when they outlast {@code timeout}; they are still answered, for as long as
-     *     the server's own drain window lasts
-     */
+    /// Stops serving and waits for the requests in flight.
+    ///
+    /// @throws TimeoutException when they outlast `timeout`; they are still answered, for up to 30 seconds
     public void shutdown(Duration timeout) throws InterruptedException, TimeoutException {
         server.shutdown(TimeBudget.of(timeout));
     }
 
-    /** Shuts down within ten seconds. */
+    /// Shuts down within ten seconds.
     @Override
     public void close() {
-        Closing.within(DEFAULT_CLOSE_TIMEOUT, this::shutdown);
+        Closing.within(CLOSE_TIMEOUT, this::shutdown);
     }
 
-    /**
-     * Builds an owned receiver from its {@link OtlpReceiverConfig}, the one place its transport
-     * settings live, plus a consumer per routed signal.
-     */
+    /// Builds an [OtlpReceiver].
     public static final class Builder {
 
         private OtlpReceiverConfig config = OtlpReceiverConfig.defaults();
@@ -78,17 +78,20 @@ public final class OtlpReceiver implements AutoCloseable {
 
         private Builder() {}
 
-        /** The transport settings; {@link OtlpReceiverConfig#defaults()} when not set. */
+        /// The transport settings; [OtlpReceiverConfig#defaults()] when not set.
         public Builder config(OtlpReceiverConfig config) {
             this.config = Objects.requireNonNull(config, "config");
             return this;
         }
 
+        /// Sets who gets the telemetry of a signal. That of a signal without a route is refused, and its sender may
+        /// send it again.
         public <T> Builder route(SignalDescriptor<T> signal, SignalConsumer<T> consumer) {
             routes.add(signal, consumer);
             return this;
         }
 
+        /// The id the receiver's results and instruments are attributed to; `otlp` when not set.
         public Builder componentId(ComponentId id) {
             this.id = Objects.requireNonNull(id, "id");
             return this;
@@ -99,6 +102,7 @@ public final class OtlpReceiver implements AutoCloseable {
             return this;
         }
 
+        /// The registry the receiver's instruments report to; none when not set.
         public Builder telemetry(GatewayMetrics telemetry) {
             this.telemetry = Objects.requireNonNull(telemetry, "telemetry");
             return this;

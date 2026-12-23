@@ -8,20 +8,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/// The headers of one export request, for both protocols.
 public final class ExportHeaders {
 
     private ExportHeaders() {}
 
-    /// Resolves the headers of one export from its three sources. For a name in several, the per-export
-    /// supplier wins over the static headers, and a forwarded client header wins over both: a configured
-    /// value is what the destination gets when the client did not send the header.
+    /// The headers of one export by lower-case name, from three sources: the headers of the configuration, its
+    /// supplier, which wins over them, and the forwarded headers of `client`, which win over both.
     ///
-    /// The static headers were validated when the config was built. The other two change per export, so
-    /// they are validated here, and an invalid one fails the export, which is not retried.
-    ///
-    /// @param client the metadata of the client whose telemetry is exported
-    /// @return the header values by lower-case name
+    /// @throws IllegalArgumentException when a supplied or forwarded header cannot be sent
     static Map<String, List<String>> resolve(OtlpExporterConfig config, ClientMetadata client) {
         var resolved = new HashMap<String, List<String>>();
         config.headers().forEach((name, value) -> resolved.put(name, List.of(value)));
@@ -36,9 +30,8 @@ public final class ExportHeaders {
 
     /// The headers among `names` that the client sent, with every value it sent for them.
     ///
-    /// @param names  the lower-case names of the headers to forward
-    /// @param client the metadata of the client whose telemetry is exported
-    /// @throws IllegalArgumentException when a value cannot be sent unchanged over both protocols
+    /// @param names the lower-case names of the headers to forward
+    /// @throws IllegalArgumentException when a value cannot be sent over both protocols
     public static Map<String, List<String>> forwarded(Set<String> names, ClientMetadata client) {
         var forwarded = new HashMap<String, List<String>>();
         for (var name : names) {

@@ -67,7 +67,8 @@ class ExporterMetricsTest {
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, outcome))).isEqualTo(4);
         assertThat(registry.counterValue(ITEMS)).isEqualTo(4);
         assertThat(registry.durations(DURATION, series(EXPORTER, outcome))).containsExactly(4_242L);
-        assertThat(registry.counterValue(BYTES, GatewayMetrics.attributes(EXPORTER, TRACES))).isEqualTo(PayloadWire.size(FOUR_SPANS));
+        assertThat(registry.counterValue(BYTES, GatewayMetrics.attributes(EXPORTER, TRACES)))
+                .isEqualTo(PayloadWire.size(FOUR_SPANS));
     }
 
     @DisplayName("a partial success splits the items and is one accepted export")

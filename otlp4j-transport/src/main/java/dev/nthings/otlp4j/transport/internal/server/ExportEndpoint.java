@@ -20,12 +20,8 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/// Serves the export requests of one signal, whichever protocol carried them: admission, decoding, and
-/// dispatch under a request context. The outcome is a [Reply], which each protocol renders in its own
-/// terms.
-///
-/// @param <REQ>  the export request message
-/// @param <RESP> the export response message
+/// Serves the export requests of one signal, whichever protocol carried them: it admits, decodes and dispatches
+/// each, and tells the protocol what to [reply][Reply].
 final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite> {
 
     private static final Logger log = LoggerFactory.getLogger(ExportEndpoint.class);
@@ -33,14 +29,10 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
     /// What to tell the client.
     sealed interface Reply {
 
-        /// The payload was taken, in full or in part.
-        ///
-        /// @param response the encoded OTLP response
+        /// The payload was taken, in full or in part. `response` is the encoded OTLP response.
         record Answered(byte[] response) implements Reply {}
 
-        /// Admission refused the request.
-        ///
-        /// @param retryAfter the wait to ask of the client, or null for none
+        /// Admission refused the request. `retryAfter` is the wait to ask of the client, or null.
         record AtCapacity(@Nullable Duration retryAfter) implements Reply {}
 
         /// The body is not an export request.
@@ -80,8 +72,8 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
     /// @param body        the encoded request, already decompressed
     /// @param encoding    the encoding of `body`, which the response uses as well
     /// @param budget      the time the consumer may take
-    /// @param cancelledBy a stage that completes when nobody waits for the reply any more
-    /// @return a stage completing with the reply, never exceptionally
+    /// @param cancelledBy completes when nobody waits for the reply any more
+    /// @return the reply, never an exceptional stage
     CompletionStage<Reply> serve(Map<String, List<String>> headers, byte[] body, WireEncoding encoding,
             Duration budget, CompletionStage<?> cancelledBy) {
         var permit = admission.tryAcquire(body.length);

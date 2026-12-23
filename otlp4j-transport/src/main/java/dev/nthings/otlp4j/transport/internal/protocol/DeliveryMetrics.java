@@ -9,12 +9,11 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/// The items a component delivered for one signal and how long each delivery took, both told apart by
-/// [GatewayMetrics#OUTCOME]. The receiver and the exporter share it, so an outcome means the same on
-/// both sides of a gateway and their item counts can be compared.
+/// The items a component delivered for one signal and how long each delivery took, by
+/// [outcome][GatewayMetrics#OUTCOME]. The receiver and the exporter share it, so an outcome means the same on
+/// both sides of a gateway and their counts can be compared.
 public final class DeliveryMetrics {
 
-    /// How a delivery ended, reported in lower case.
     public enum Outcome { ACCEPTED, RETRYABLE, PERMANENT }
 
     private record Series(GatewayMetrics.LongCounter items, GatewayMetrics.DurationHistogram duration) {}
@@ -22,13 +21,6 @@ public final class DeliveryMetrics {
     private final Map<Outcome, Series> byOutcome = new EnumMap<>(Outcome.class);
 
     /// Registers `<prefix>.items` and `<prefix>.duration`.
-    ///
-    /// @param telemetry           the registry the instruments report to
-    /// @param prefix              the instruments' common name
-    /// @param itemsDescription    what the item counter counts
-    /// @param durationDescription what the histogram times
-    /// @param component           the component the instruments are attributed to
-    /// @param signal              the signal they cover
     public DeliveryMetrics(GatewayMetrics telemetry, String prefix, String itemsDescription, String durationDescription,
             ComponentId component, SignalDescriptor<?> signal) {
         for (var outcome : Outcome.values()) {
@@ -40,12 +32,8 @@ public final class DeliveryMetrics {
         }
     }
 
-    /// Records a delivery that ended with `result`. A partial success is an accepted delivery whose
-    /// rejected items are permanent, because OTLP forbids sending them again.
-    ///
-    /// @param items  the items in the payload
-    /// @param nanos  how long the delivery took
-    /// @param result how it ended
+    /// Records a delivery that ended with `result`. A partial success is an accepted delivery whose rejected
+    /// items are permanent, because OTLP forbids sending them again.
     public void record(long items, long nanos, DeliveryResult result) {
         switch (result) {
             case DeliveryResult.Accepted _ -> record(items, nanos, Outcome.ACCEPTED);

@@ -1,15 +1,8 @@
 package dev.nthings.otlp4j.transport;
 
-/// Body compression algorithm for an OTLP transport.
-///
-/// This is a client-side request knob. The server side is decode-only: gRPC and HTTP receivers
-/// transparently decompress gzip request bodies and do not expose a compression switch.
-/// Response compression is intentionally absent because OTLP export responses are negligible.
+/// How an exporter compresses its requests. A receiver has no such setting: it reads gzip requests whenever a
+/// client sends them, and its responses are too small to compress.
 public enum Compression {
 
-    /// No compression.
-    NONE,
-
-    /// gzip compression.
-    GZIP
+    NONE, GZIP
 }

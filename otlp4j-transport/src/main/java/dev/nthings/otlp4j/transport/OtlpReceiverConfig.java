@@ -5,30 +5,15 @@ import java.time.Duration;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-/// The configuration for an OTLP receiver. It is the single source of truth the transport is built
-/// from: the protocol served, the bind address, TLS mode, and the hardening limits: the maximum
-/// decoded request size, the longest deadline a gRPC client may request, the optional global admission
-/// caps on in-flight requests and decoded bytes, and the optional throttle retry-after hint. No
-/// third-party type appears on it. The wire server
-/// ([dev.nthings.otlp4j.transport.internal.server.OtlpServer]) consumes it directly.
+/// The configuration of an OTLP receiver. It serves one protocol on one port, and reads gzip requests without a
+/// setting for it.
 ///
-/// A receiver serves one protocol. A port left unset is the protocol's own: `4317` for gRPC and `4318`
-/// for HTTP.
-///
-/// The gRPC-only per-connection concurrency cap is deliberately not modelled here; the transport's own
-/// runtime handles it (HTTP has no equivalent). Compression is asymmetric: the server transparently
-/// decodes gzip requests but response compression is not configured (OTLP responses are negligible);
-/// gzip is selected by the client via [Compression].
-///
-/// @param protocol                   the protocol served
-/// @param port                       the bind port (`0` binds an ephemeral port)
-/// @param tls                        the server TLS mode
-/// @param clientAuth                 how the server treats a client certificate (enforced mutual TLS)
-/// @param maxInboundMessageSizeBytes the cap on a single decoded export request
-/// @param maxClientTimeout           the longest time one request may take
-/// @param maxInFlightRequests        the global in-flight request cap (`0` disables it)
-/// @param maxInFlightBytes           the global in-flight decoded-byte cap (`0` disables it)
-/// @param throttleRetryAfter         the hint attached to at-capacity rejections, may be null
+/// @param port                       the port to bind, or `0` for any free one
+/// @param maxInboundMessageSizeBytes the largest request, after decompression
+/// @param maxClientTimeout           the longest time a request may take, whatever the client asks for
+/// @param maxInFlightRequests        the most requests served at a time, or `0` for no limit
+/// @param maxInFlightBytes           the most decoded bytes of requests served at a time, or `0` for no limit
+/// @param throttleRetryAfter         the wait asked of a client that is refused at those limits, or null
 public record OtlpReceiverConfig(
         OtlpProtocol protocol,
         String bindHost,
@@ -42,14 +27,10 @@ public record OtlpReceiverConfig(
         @Nullable Duration throttleRetryAfter)
         implements ComponentConfig {
 
-    /// Default decoded request cap (64 MiB); used when the builder is left untouched.
     public static final int DEFAULT_MAX_INBOUND_MESSAGE_SIZE_BYTES = 64 * 1024 * 1024;
 
-    /// Default cap on the time one request may take (30 seconds); used when the builder is left
-    /// untouched.
     public static final Duration DEFAULT_MAX_CLIENT_TIMEOUT = Duration.ofSeconds(30);
 
-    /// Validates the components and the hardening limits.
     public OtlpReceiverConfig {
         Objects.requireNonNull(protocol, "protocol");
         Objects.requireNonNull(bindHost, "bindHost");
@@ -75,21 +56,18 @@ public record OtlpReceiverConfig(
         }
     }
 
-    /// The default receiver config: OTLP/gRPC bound to `localhost:4317`, plaintext, the shared 64 MiB
-    /// decoded-request cap, the 30 second client-timeout cap, no admission limits, and no throttle
-    /// hint.
+    /// OTLP/gRPC on `localhost:4317` without TLS, requests of up to 64 MiB and 30 seconds, and no limits on those
+    /// in flight.
     public static OtlpReceiverConfig defaults() {
         return builder().build();
     }
 
-    /// A builder seeded with the [#defaults()].
+    /// A builder that starts from the [#defaults()].
     public static Builder builder() {
         return new Builder();
     }
 
-    /// A builder seeded with this config's fields.
-    ///
-    /// @return a builder pre-populated from this config
+    /// A builder that starts from this configuration.
     public Builder toBuilder() {
         var b = new Builder();
         b.protocol = protocol;
@@ -105,18 +83,16 @@ public record OtlpReceiverConfig(
         return b;
     }
 
-    /// A copy of this config bound to an ephemeral port (`0`); read the OS-assigned port from the
-    /// runtime after startup.
+    /// This configuration on any free port, which the started receiver tells.
     public OtlpReceiverConfig withEphemeralPort() {
         return toBuilder().ephemeralPort().build();
     }
 
-    /// A fluent builder for [OtlpReceiverConfig].
+    /// Builds an [OtlpReceiverConfig].
     public static final class Builder {
 
         private OtlpProtocol protocol = OtlpProtocol.GRPC;
         private String bindHost = "localhost";
-        // Null until set: build() then picks the protocol's port.
         private @Nullable Integer port;
         private Tls tls = Tls.disabled();
         private ClientAuth clientAuth = ClientAuth.NONE;
@@ -128,119 +104,76 @@ public record OtlpReceiverConfig(
 
         private Builder() {}
 
-        /// Selects the protocol served; OTLP/gRPC when not set.
-        ///
-        /// @return this builder
+        /// The protocol; OTLP/gRPC when not set.
         public Builder protocol(OtlpProtocol protocol) {
             this.protocol = Objects.requireNonNull(protocol, "protocol");
             return this;
         }
 
-        /// Sets the bind host.
-        ///
-        /// @return this builder
+        /// The address to bind; `localhost` when not set, and every interface for `0.0.0.0` or `::`.
         public Builder bindHost(String host) {
             this.bindHost = host;
             return this;
         }
 
-        /// Sets the bind port.
-        ///
-        /// @param port the bind port
-        /// @return this builder
+        /// The port; the default port of the protocol when not set.
         public Builder port(int port) {
             this.port = port;
             return this;
         }
 
-        /// Sets the bind host and port.
-        ///
-        /// @param host the bind host
-        /// @param port the bind port
-        /// @return this builder
         public Builder endpoint(String host, int port) {
             return bindHost(host).port(port);
         }
 
-        /// Binds an ephemeral port; read the OS-assigned port after startup.
-        ///
-        /// @return this builder
+        /// Binds any free port, which the started receiver tells.
         public Builder ephemeralPort() {
             return port(0);
         }
 
-        /// Selects the server TLS mode.
-        ///
-        /// @param tls the TLS mode
-        /// @return this builder
         public Builder tls(Tls tls) {
             this.tls = tls;
             return this;
         }
 
-        /// Sets how the server treats a client certificate during the TLS handshake (enforced mutual
-        /// TLS). Under [ClientAuth#REQUIRE] a certless client is rejected at the handshake; under
-        /// [ClientAuth#OPTIONAL] a presented certificate is verified but a certless client still
-        /// succeeds; under the default [ClientAuth#NONE] no client certificate is requested. Requesting
-        /// or requiring a client certificate needs a trust anchor, supplied through the server TLS mode
-        /// ([Tls.Custom] `trustFile` or [Tls.Inline] `trust`); its absence fails at start.
-        ///
-        /// @param clientAuth the client-authentication mode
-        /// @return this builder
+        /// What to ask of a client's certificate. Anything but [ClientAuth#NONE] needs trust material in the [Tls],
+        /// without which the receiver does not start.
         public Builder clientAuth(ClientAuth clientAuth) {
             this.clientAuth = Objects.requireNonNull(clientAuth, "clientAuth");
             return this;
         }
 
-        /// Caps the size of a single decoded export request (default 64 MiB); guards against
-        /// memory-exhausting oversized requests.
-        ///
-        /// @param bytes the decoded-request cap
-        /// @return this builder
+        /// The largest request, after decompression.
         public Builder maxInboundMessageSizeBytes(int bytes) {
             this.maxInboundMessageSizeBytes = bytes;
             return this;
         }
 
-        /// Caps the time one request may take (default 30 seconds). It replaces an absent or longer
-        /// `grpc-timeout` of a gRPC client. Over OTLP/HTTP, which has no such header, it bounds how long
-        /// a request may take to arrive and then how long it may take to be processed.
-        ///
-        /// @param timeout the cap
-        /// @return this builder
+        /// The longest time a request may take. It caps the deadline of a gRPC client. OTLP/HTTP has none, so there it
+        /// bounds how long a request may take to arrive, and then how long it may take to be served.
         public Builder maxClientTimeout(Duration timeout) {
             this.maxClientTimeout = timeout;
             return this;
         }
 
-        /// Caps the requests admitted and in flight at once (`0`, the default, disables the cap).
-        ///
-        /// @param max the in-flight request cap
-        /// @return this builder
+        /// The most requests served at a time; `0`, the default, for no limit.
         public Builder maxInFlightRequests(int max) {
             this.maxInFlightRequests = max;
             return this;
         }
 
-        /// Caps the decoded bytes admitted and in flight at once (`0`, the default, disables the cap).
-        ///
-        /// @param bytes the in-flight byte cap
-        /// @return this builder
+        /// The most decoded bytes of requests served at a time; `0`, the default, for no limit.
         public Builder maxInFlightBytes(long bytes) {
             this.maxInFlightBytes = bytes;
             return this;
         }
 
-        /// Sets the retry-after hint attached to an at-capacity rejection.
-        ///
-        /// @param throttleRetryAfter the hint
-        /// @return this builder
+        /// The wait to ask of a client that is refused at those limits.
         public Builder throttleRetryAfter(Duration throttleRetryAfter) {
             this.throttleRetryAfter = throttleRetryAfter;
             return this;
         }
 
-        /// Builds the config.
         public OtlpReceiverConfig build() {
             var resolvedPort = port != null ? port : protocol.defaultPort();
             return new OtlpReceiverConfig(
