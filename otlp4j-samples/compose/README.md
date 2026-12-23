@@ -12,7 +12,7 @@ flowchart LR
     Collector --> ClickHouse[(ClickHouse)]
 ```
 
-[CollectorDemo](../src/main/java/dev/nthings/otlp4j/samples/CollectorDemo.java) holds both the simulated shop and the gateway. The gateway drops the spans of `synthetic-monitor`, masks `enduser.id`, and adds `deployment.environment.name` to every resource. It also reports [its own metrics](../../docs/metrics.md) as the service `otlp4j-gateway`.
+[CollectorDemo](../src/main/java/dev/nthings/otlp4j/samples/CollectorDemo.java) holds both the simulated shop and the gateway. The gateway drops the spans of `synthetic-monitor`, masks `enduser.id`, adds `deployment.environment.name` to every resource, and derives [metrics from the spans](../../docs/components.md#span-metrics). It also reports [its own metrics](../../docs/metrics.md) as the service `otlp4j-gateway`.
 
 ## Run it
 
@@ -55,6 +55,27 @@ SELECT Timestamp, ServiceName, SpanName, StatusCode, Duration / 1e6 AS ms
 FROM otel_traces
 WHERE TraceId = (SELECT TraceId FROM otel_logs WHERE SeverityText = 'ERROR' LIMIT 1)
 ORDER BY Timestamp;
+```
+
+Read the calls, errors, and mean duration of every operation from the span metrics:
+
+```sql
+SELECT
+    ServiceName,
+    Attributes['span.name'] AS operation,
+    Attributes['span.kind'] AS kind,
+    sum(count) AS calls,
+    sumIf(count, Attributes['status.code'] = 'STATUS_CODE_ERROR') AS errors,
+    round(1000 * sum(seconds) / calls, 1) AS mean_ms
+FROM (
+    -- The points are cumulative, so the highest one of a series is its total.
+    SELECT ServiceName, Attributes, max(Count) AS count, max(Sum) AS seconds
+    FROM otel_metrics_histogram
+    WHERE MetricName = 'traces.span.metrics.duration'
+    GROUP BY ServiceName, Attributes
+)
+GROUP BY ServiceName, operation, kind
+ORDER BY ServiceName, operation, kind;
 ```
 
 Compare what the gateway exported with what ClickHouse stored. The gateway reports every ten seconds, so the first number trails the second while the demo runs:

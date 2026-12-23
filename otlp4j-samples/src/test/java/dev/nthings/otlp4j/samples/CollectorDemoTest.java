@@ -80,7 +80,9 @@ class CollectorDemoTest {
         assertThat(received(received, LogsData.class).flatMap(logs -> logs.logRecords().stream()))
                 .containsExactlyElementsOf(order.logs().logRecords());
         assertThat(received(received, MetricsData.class).flatMap(metrics -> metrics.metrics().stream()))
-                .extracting(metric -> metric.name()).containsExactly(ShopTraffic.ORDERS_METRIC, "shop.carts.open");
+                .extracting(metric -> metric.name())
+                .containsOnlyOnce(ShopTraffic.ORDERS_METRIC, "shop.carts.open")
+                .contains("traces.span.metrics.calls", "traces.span.metrics.duration");
         assertThat(received(received, ProfilesData.class).mapToInt(ProfilesData::profileCount).sum()).isEqualTo(1);
         assertThat(received.stream().flatMap(CollectorDemoTest::resources))
                 .extracting(resource -> resource.attributes().getString("deployment.environment.name"))

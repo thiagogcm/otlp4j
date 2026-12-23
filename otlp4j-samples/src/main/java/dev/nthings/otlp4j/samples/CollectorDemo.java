@@ -5,6 +5,8 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.PROFILES;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 
+import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorConfig;
+import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorFactory;
 import dev.nthings.otlp4j.components.routing.FilterConfig;
 import dev.nthings.otlp4j.components.routing.FilterProcessorFactory;
 import dev.nthings.otlp4j.components.routing.MatchRule;
@@ -42,8 +44,9 @@ import org.slf4j.LoggerFactory;
 /// A gateway in front of an OpenTelemetry Collector, with live traffic of every signal.
 ///
 /// A client sends the telemetry of a [ShopTraffic] to the gateway over OTLP/gRPC. The gateway drops the
-/// monitor's probes, masks user ids, names the deployment environment, and exports to the Collector. It
-/// reports its own metrics there too, through a pipeline of their own.
+/// monitor's probes, masks user ids, names the deployment environment, derives the rate, errors, and
+/// duration of every operation from its spans, and exports to the Collector. It reports its own metrics
+/// there too, through a pipeline of their own.
 ///
 /// The standard `OTEL_EXPORTER_OTLP_*` variables select the Collector, and `DEMO_ORDERS_PER_SECOND` the
 /// load (5 by default). The demo runs until the process is asked to stop, and then delivers what it
@@ -121,8 +124,12 @@ public final class CollectorDemo {
         var tagProfiles = graph.processor(ComponentId.parse("tag-profiles"),
                 ProcessorFactory.map("tag", PROFILES, profiles -> profiles.mapResources(CollectorDemo::tag)));
 
-        graph.pipeline(PipelineId.of(TRACES), path -> path.from(in).via(dropMonitor, maskUsers, tagTraces).to(out));
-        graph.pipeline(PipelineId.of(METRICS), path -> path.from(in).via(tagMetrics).to(out));
+        var spanMetrics = graph.connector(ComponentId.parse("span_metrics"), new SpanMetricsConnectorFactory(),
+                SpanMetricsConnectorConfig.builder().interval(REPORT_INTERVAL).build());
+
+        graph.pipeline(PipelineId.of(TRACES),
+                path -> path.from(in).via(dropMonitor, maskUsers, tagTraces).to(out, spanMetrics));
+        graph.pipeline(PipelineId.of(METRICS), path -> path.from(in, spanMetrics).via(tagMetrics).to(out));
         graph.pipeline(PipelineId.of(LOGS), path -> path.from(in).via(tagLogs).to(out));
         graph.pipeline(PipelineId.of(PROFILES), path -> path.from(in).via(tagProfiles).to(out));
         return graph.build(context);
