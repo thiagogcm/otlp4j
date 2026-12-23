@@ -124,4 +124,47 @@
         </plugins>
     </build>
 
+    <profiles>
+        <!-- Runs the conformance and exporter tests again as a GraalVM native image, which fails where
+             the JVM does not: on reflection, resources or run-time class generation that the image
+             build could not see. Requires a GraalVM JDK on JAVA_HOME. -->
+        <profile>
+            <id>native</id>
+            <build>
+                <plugins>
+                    <!-- The native run repeats what Surefire ran and has no retry, so it leaves out the
+                         tests that need one. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>policy-timing</id>
+                                <phase>none</phase>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <extensions>true</extensions>
+                        <executions>
+                            <execution>
+                                <id>test-native</id>
+                                <goals>
+                                    <goal>test</goal>
+                                </goals>
+                                <phase>test</phase>
+                            </execution>
+                        </executions>
+                        <configuration>
+                            <!-- The tests check behaviour, not speed, so build the image fast. -->
+                            <quickBuild>true</quickBuild>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

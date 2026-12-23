@@ -78,6 +78,10 @@ coverage:
 native:
     {{ mvn }} {{ batch }} -pl {{ sample_module }} -am package -Pnative
 
+# Run the conformance tests as a GraalVM native image. The filter skips the other modules' tests.
+native-test:
+    {{ mvn }} {{ batch }} -pl otlp4j-conformance -am test -Pnative -Dtest='dev.nthings.otlp4j.conformance.*Test' -Dsurefire.failIfNoSpecifiedTests=false
+
 # Regenerate the conformance TLS material by running the committed openssl script directly, so its
 # `#!/usr/bin/env bash` shebang is honored rather than the recipe interpreter. Only needed if the
 # test CA is rotated.

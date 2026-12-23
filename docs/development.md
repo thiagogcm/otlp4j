@@ -74,13 +74,26 @@ Retain upstream license headers and keep project-specific notes [outside the mir
 
 The default reactor excludes JMH benchmarks. Build and run them through `just bench`, or use the commands and measurement guidance in [Performance measurements](../otlp4j-benchmarks/baselines/README.md). Performance claims need measurements for the relevant workload and environment.
 
-To package the end-to-end sample as a GraalVM native image:
+### Native images
+
+Both commands below need a GraalVM 25 JDK on `JAVA_HOME`. They are separate from JPMS runtime-image packaging.
+
+| Task                                                                 | Command                                             |
+| -------------------------------------------------------------------- | --------------------------------------------------- |
+| Run the conformance tests as a native image                          | `just native-test`                                  |
+| Package the end-to-end sample, with `OtlpE2eDemo` as the entry point | `./mvnw -B -pl otlp4j-samples -am package -Pnative` |
+
+Without `just`, the native conformance run is:
 
 ```sh
-./mvnw -B -pl otlp4j-samples -am package -Pnative
+./mvnw -B -pl otlp4j-conformance -am test -Pnative \
+  -Dtest='dev.nthings.otlp4j.conformance.*Test' \
+  -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-This profile requires a GraalVM JDK and selects `OtlpE2eDemo` as the entry point. It is separate from JPMS runtime-image packaging.
+A native image can build and still fail when it runs, because it has no reflection, resources, or generated classes beyond what the build could see. Run the conformance tests natively after upgrading Armeria, Netty, gRPC, or protobuf, and after changing how the transport uses them. The `Native image` workflow does so for pull requests that touch those parts, on the latest GraalVM 25 release.
+
+When a native test fails and its JVM counterpart passes, prefer a direct call over reflection. Where a dependency leaves no such choice, add reachability metadata under the module's `META-INF/native-image/`, or a substitution such as `UnframedGrpcErrorHandlerSubstitution`.
 
 ## Maintain the guides
 
