@@ -37,6 +37,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import org.assertj.core.data.Offset;
@@ -169,6 +170,32 @@ class SpanMetricsConnectorTest {
         destination = provenance -> DeliveryResult.permanent("unauthorized", provenance);
 
         assertThatThrownBy(gateway::close).hasStackTraceContaining("unauthorized");
+    }
+
+    @DisplayName("a shutdown that runs out of time during an emission still emits the last window")
+    @Test
+    void lastWindowIsEmittedAfterTheShutdownTimedOut() {
+        var delivering = new CountDownLatch(1);
+        var answered = new CompletableFuture<Void>();
+        destination = provenance -> {
+            delivering.countDown();
+            answered.join();
+            return DeliveryResult.accepted(provenance);
+        };
+        start(SpanMetricsConnectorConfig.builder()
+                .temporality(AggregationTemporality.DELTA)
+                .interval(Duration.ofMillis(1)));
+
+        submit(service("checkout"), span("pay"));
+        await().until(() -> delivering.getCount() == 0);
+        submit(service("checkout"), span("refund"));
+        var stopping = gateway.shutdown(Duration.ofMillis(100)).toCompletableFuture();
+        assertThatThrownBy(stopping::join).hasMessageContaining("Timeout");
+        answered.complete(null);
+
+        await().untilAsserted(() -> assertThat(emitted).flatExtracting(SpanMetricsConnectorTest::calls)
+                .extracting(point -> text(point.attributes(), "span.name"))
+                .containsExactly("pay", "refund"));
     }
 
     @DisplayName("spans beyond the series limit are counted in the overflow series")

@@ -147,11 +147,14 @@ final class SpanMetricsConnector implements Connector<TracesData> {
         }, emitter);
     }
 
-    /// Refuses further spans and emits the last window.
+    /// Refuses further spans and emits the last window, even when an earlier emission outlasts the deadline.
     @Override
     public synchronized CompletionStage<Void> shutdown(ShutdownContext context) {
         if (shutdown == null) {
+            // The timeout ends only the copy. Ending the task's own future would skip a task that is still
+            // waiting for an earlier emission.
             shutdown = CompletableFuture.runAsync(() -> stop(context.deadline()), emitter)
+                    .copy()
                     .orTimeout(TimeUnit.NANOSECONDS.convert(context.deadline()), TimeUnit.NANOSECONDS);
             // Ends the periodic emission. The last one, already submitted, still runs.
             emitter.shutdown();
