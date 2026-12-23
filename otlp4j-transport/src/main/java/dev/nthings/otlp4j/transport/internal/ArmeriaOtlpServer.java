@@ -125,7 +125,7 @@ public final class ArmeriaOtlpServer {
         var admissionControl = AdmissionControl.of(config, telemetry, id);
         this.admission = admissionControl;
 
-        if (config.protocols().contains(OtlpProtocol.GRPC)) {
+        if (config.protocol() == OtlpProtocol.GRPC) {
             var grpc = GrpcService.builder()
                     // OTLP/gRPC messages are always protobuf. Armeria's JSON formats would generate a class
                     // for every message type at startup, which a native image cannot do.
@@ -146,8 +146,7 @@ public final class ArmeriaOtlpServer {
                     .useBlockingTaskExecutor(true);
             GrpcServiceAdapters.create(id, dispatch, admissionControl, clock).forEach(grpc::addService);
             sb.service(grpc.build());
-        }
-        if (config.protocols().contains(OtlpProtocol.HTTP_PROTOBUF)) {
+        } else {
             // Cap the wire request length on each HTTP route at the decoded-size limit, so Armeria
             // rejects an oversize body at the framing layer before aggregating it into heap. A gzip
             // body is bounded here by its compressed size (never larger than the decoded size it must
@@ -182,7 +181,7 @@ public final class ArmeriaOtlpServer {
             throw failure;
         }
         this.server = built;
-        log.info("OTLP Armeria server ({}) listening on port {}", config.protocols(), built.activeLocalPort());
+        log.info("OTLP Armeria server ({}) listening on port {}", config.protocol(), built.activeLocalPort());
     }
 
     /// The event loop that accepts connections. Armeria ends it last, after the port is closed and every

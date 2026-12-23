@@ -105,7 +105,7 @@ class ArmeriaGracefulShutdownTest {
 
     private OtlpReceiver startReceiver(boolean grpc, SignalConsumer<TracesData> consumer) {
         var receiver = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder().protocols(protocol(grpc)).ephemeralPort().build())
+                .config(OtlpReceiverConfig.builder().protocol(protocol(grpc)).ephemeralPort().build())
                 .route(TRACES, consumer)
                 .build();
         cleanup.receiver(receiver);

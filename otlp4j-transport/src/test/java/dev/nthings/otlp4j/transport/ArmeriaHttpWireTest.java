@@ -53,7 +53,7 @@ class ArmeriaHttpWireTest {
     }
 
     private WebClient startAccepting() {
-        return client(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF)).route(TRACES, Consumers.accepting()));
+        return client(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)).route(TRACES, Consumers.accepting()));
     }
 
     private WebClient client(OtlpReceiver.Builder builder) {
@@ -87,7 +87,7 @@ class ArmeriaHttpWireTest {
     @DisplayName("an oversized gzip body is inflated and capped with 413")
     @Test
     void oversizedGzipBodyYields413() throws Exception {
-        var client = client(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF).maxInboundMessageSizeBytes(16))
+        var client = client(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).maxInboundMessageSizeBytes(16))
                 .route(TRACES, Consumers.accepting()));
         var request = HttpRequest.builder().post(PATH)
                 .content(PROTOBUF, gzip(traceBytes()))
@@ -113,7 +113,7 @@ class ArmeriaHttpWireTest {
                 .content(PROTOBUF, garbage)
                 .build();
 
-        var response = client(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF)).route(PROFILES, Consumers.accepting()))
+        var response = client(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)).route(PROFILES, Consumers.accepting()))
                 .execute(request).aggregate().join();
 
         assertThat(response.status().code()).isEqualTo(400);
@@ -124,7 +124,7 @@ class ArmeriaHttpWireTest {
     @Test
     void danglingReferenceYields400() {
         var profile = new AtomicReference<ProfilesData>();
-        var response = client(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF)).route(PROFILES, Consumers.record(PROFILES, profile)))
+        var response = client(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)).route(PROFILES, Consumers.record(PROFILES, profile)))
                 .execute(HttpRequest.builder().post("/v1development/profiles")
                         .content(PROTOBUF, danglingProfilesRequest().toByteArray())
                         .build())

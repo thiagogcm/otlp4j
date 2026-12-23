@@ -542,7 +542,7 @@ class ExporterFailureClassificationTest {
         var builder = Gateway.builder();
         var receiverFactory = new OtlpReceiverFactory();
         var receiver = builder.receiver(
-                ComponentId.parse("otlp"), receiverFactory, OtlpReceiverConfig.builder().protocols(otlp(protocol)).ephemeralPort().build());
+                ComponentId.parse("otlp"), receiverFactory, OtlpReceiverConfig.builder().protocol(otlp(protocol)).ephemeralPort().build());
         var exporter = builder.exporter(ComponentId.parse("out"), new OtlpExporterFactory(),
                 downstream.toBuilder().protocol(otlp(protocol)).build());
         builder.pipeline(PipelineId.of(SignalDescriptor.TRACES), p -> p.from(receiver).to(exporter));
@@ -553,7 +553,7 @@ class ExporterFailureClassificationTest {
         var builder = Gateway.builder();
         var receiverFactory = new OtlpReceiverFactory();
         var receiver = builder.receiver(
-                ComponentId.parse("otlp"), receiverFactory, OtlpReceiverConfig.builder().protocols(otlp(protocol)).ephemeralPort().build());
+                ComponentId.parse("otlp"), receiverFactory, OtlpReceiverConfig.builder().protocol(otlp(protocol)).ephemeralPort().build());
         var exporter = builder.exporter(ComponentId.parse("out"), exporterFactory);
         builder.pipeline(PipelineId.of(SignalDescriptor.TRACES), p -> p.from(receiver).to(exporter));
         return started(builder);

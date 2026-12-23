@@ -99,7 +99,7 @@ class ArmeriaTlsTest {
         var received = new AtomicReference<TracesData>();
         var receiver = OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
-                        .protocols(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
                         .tls(Tls.custom(certFile, keyFile, null))
                         .ephemeralPort()
                         .build())

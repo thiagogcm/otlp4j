@@ -2,27 +2,25 @@ package dev.nthings.otlp4j.transport;
 
 import dev.nthings.otlp4j.core.component.ComponentConfig;
 import java.time.Duration;
-import java.util.EnumSet;
 import java.util.Objects;
-import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /// The configuration for an OTLP receiver. It is the single source of truth the transport is built
-/// from: the protocols served, the bind address, TLS mode, and the hardening limits: the maximum
+/// from: the protocol served, the bind address, TLS mode, and the hardening limits: the maximum
 /// decoded request size, the longest deadline a gRPC client may request, the optional global admission
 /// caps on in-flight requests and decoded bytes, and the optional throttle retry-after hint. No
 /// third-party type appears on it. The wire server
 /// ([dev.nthings.otlp4j.transport.internal.ArmeriaOtlpServer]) consumes it directly.
 ///
-/// One receiver serves every protocol in `protocols` on one port. A port left unset is `4318` when
-/// the receiver serves OTLP/HTTP alone and `4317` otherwise.
+/// A receiver serves one protocol. A port left unset is the protocol's own: `4317` for gRPC and `4318`
+/// for HTTP.
 ///
 /// The gRPC-only per-connection concurrency cap is deliberately not modelled here; the transport's own
 /// runtime handles it (HTTP has no equivalent). Compression is asymmetric: the server transparently
 /// decodes gzip requests but response compression is not configured (OTLP responses are negligible);
 /// gzip is selected by the client via [Compression].
 ///
-/// @param protocols                  the protocols served, at least one
+/// @param protocol                   the protocol served
 /// @param bindHost                   the bind host
 /// @param port                       the bind port (`0` binds an ephemeral port)
 /// @param tls                        the server TLS mode
@@ -33,7 +31,7 @@ import org.jspecify.annotations.Nullable;
 /// @param maxInFlightBytes           the global in-flight decoded-byte cap (`0` disables it)
 /// @param throttleRetryAfter         the hint attached to at-capacity rejections, may be null
 public record OtlpReceiverConfig(
-        Set<OtlpProtocol> protocols,
+        OtlpProtocol protocol,
         String bindHost,
         int port,
         Tls tls,
@@ -54,11 +52,7 @@ public record OtlpReceiverConfig(
 
     /// Validates the components and the hardening limits.
     public OtlpReceiverConfig {
-        Objects.requireNonNull(protocols, "protocols");
-        if (protocols.isEmpty()) {
-            throw new IllegalArgumentException("a receiver must serve at least one protocol");
-        }
-        protocols = Set.copyOf(protocols);
+        Objects.requireNonNull(protocol, "protocol");
         Objects.requireNonNull(bindHost, "bindHost");
         Objects.requireNonNull(tls, "tls");
         Objects.requireNonNull(clientAuth, "clientAuth");
@@ -103,7 +97,7 @@ public record OtlpReceiverConfig(
     /// @return a builder pre-populated from this config
     public Builder toBuilder() {
         var b = new Builder();
-        b.protocols = EnumSet.copyOf(protocols);
+        b.protocol = protocol;
         b.bindHost = bindHost;
         b.port = port;
         b.tls = tls;
@@ -127,9 +121,9 @@ public record OtlpReceiverConfig(
     /// A fluent builder for [OtlpReceiverConfig].
     public static final class Builder {
 
-        private Set<OtlpProtocol> protocols = EnumSet.of(OtlpProtocol.GRPC);
+        private OtlpProtocol protocol = OtlpProtocol.GRPC;
         private String bindHost = "localhost";
-        // Null until set: build() then picks the port of the protocols served.
+        // Null until set: build() then picks the protocol's port.
         private @Nullable Integer port;
         private Tls tls = Tls.disabled();
         private ClientAuth clientAuth = ClientAuth.NONE;
@@ -141,13 +135,12 @@ public record OtlpReceiverConfig(
 
         private Builder() {}
 
-        /// Selects the protocols served on the one port; OTLP/gRPC alone when not set.
+        /// Selects the protocol served; OTLP/gRPC when not set.
         ///
-        /// @param first the first protocol
-        /// @param rest  further protocols
+        /// @param protocol the protocol
         /// @return this builder
-        public Builder protocols(OtlpProtocol first, OtlpProtocol... rest) {
-            this.protocols = EnumSet.of(first, rest);
+        public Builder protocol(OtlpProtocol protocol) {
+            this.protocol = Objects.requireNonNull(protocol, "protocol");
             return this;
         }
 
@@ -259,13 +252,9 @@ public record OtlpReceiverConfig(
         ///
         /// @return the config
         public OtlpReceiverConfig build() {
-            var resolvedPort = port != null
-                    ? port
-                    : protocols.equals(Set.of(OtlpProtocol.HTTP_PROTOBUF))
-                            ? OtlpProtocol.HTTP_PROTOBUF.defaultPort()
-                            : OtlpProtocol.GRPC.defaultPort();
+            var resolvedPort = port != null ? port : protocol.defaultPort();
             return new OtlpReceiverConfig(
-                    protocols, bindHost, resolvedPort, tls, clientAuth, maxInboundMessageSizeBytes,
+                    protocol, bindHost, resolvedPort, tls, clientAuth, maxInboundMessageSizeBytes,
                     maxClientTimeout, maxInFlightRequests, maxInFlightBytes, throttleRetryAfter);
         }
     }

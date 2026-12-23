@@ -45,7 +45,7 @@ class ForwardedHeadersWireTest {
 
     private OtlpExporterConfig.Builder toDestination(OtlpProtocol protocol) {
         var destination = cleanup.receiver(OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder().protocols(protocol).ephemeralPort().build())
+                .config(OtlpReceiverConfig.builder().protocol(protocol).ephemeralPort().build())
                 .route(TRACES, (context, payload) -> {
                     requests.add(new Received(
                             context.metadata(), payload.data().spans().stream().map(Span::name).toList()));
@@ -59,7 +59,7 @@ class ForwardedHeadersWireTest {
     private static GatewayRuntime gateway(OtlpProtocol protocol, OtlpExporterConfig exporter) {
         var graph = Gateway.builder();
         var in = graph.receiver(ComponentId.parse("in"), new OtlpReceiverFactory(),
-                OtlpReceiverConfig.builder().protocols(protocol).ephemeralPort().build());
+                OtlpReceiverConfig.builder().protocol(protocol).ephemeralPort().build());
         var out = graph.exporter(ComponentId.parse("out"), new OtlpExporterFactory(), exporter);
         graph.pipeline(PipelineId.of(TRACES), path -> path.from(in).to(out));
         var runtime = cleanup.runtime(graph.build());

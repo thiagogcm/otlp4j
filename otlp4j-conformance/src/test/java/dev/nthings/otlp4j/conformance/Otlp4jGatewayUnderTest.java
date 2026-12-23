@@ -22,7 +22,6 @@ import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 import java.net.URI;
 import java.time.Duration;
-import java.util.Set;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -134,7 +133,7 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
                 ? Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null)
                 : Tls.disabled();
         return new OtlpReceiverConfig(
-                Set.of(protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF),
+                protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF,
                 "127.0.0.1",
                 0,
                 tls,

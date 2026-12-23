@@ -92,7 +92,7 @@ class QueuedExporterWireTest {
         Destination(boolean grpc, Mode mode) {
             this.mode = mode;
             var config = OtlpReceiverConfig.builder()
-                    .protocols(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
+                    .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
                     .ephemeralPort()
                     .build();
             this.receiver = cleanup.receiver(OtlpReceiver.builder().config(config).route(TRACES, this).build().start());
@@ -159,7 +159,7 @@ class QueuedExporterWireTest {
         var exporterFactory = new OtlpExporterFactory();
         var gw = Gateway.builder();
         var in = gw.receiver(
-                IN, receiverFactory, OtlpReceiverConfig.builder().protocols(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF).ephemeralPort().build());
+                IN, receiverFactory, OtlpReceiverConfig.builder().protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF).ephemeralPort().build());
         var outs = new ArrayList<ExporterHandle>();
         for (var i = 0; i < exporters.size(); i++) {
             var id = exporters.size() == 1 ? OUT : ComponentId.parse("out" + i);

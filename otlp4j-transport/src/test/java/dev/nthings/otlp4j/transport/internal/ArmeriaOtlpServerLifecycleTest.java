@@ -17,16 +17,13 @@ import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.Tls;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.EnumSet;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/// Lifecycle contract for [ArmeriaOtlpServer] in isolation, across the gRPC-only, HTTP-only, and
-/// dual-protocol configurations.
+/// Lifecycle contract for [ArmeriaOtlpServer] in isolation, on each protocol.
 @Timeout(60)
 @DisplayName("ArmeriaOtlpServer lifecycle")
 class ArmeriaOtlpServerLifecycleTest {
@@ -41,25 +38,15 @@ class ArmeriaOtlpServerLifecycleTest {
         }
     };
 
-    private static final Set<OtlpProtocol> GRPC = EnumSet.of(OtlpProtocol.GRPC);
-    private static final Set<OtlpProtocol> HTTP = EnumSet.of(OtlpProtocol.HTTP_PROTOBUF);
-
-    private static ArmeriaOtlpServer server(OtlpReceiverConfig config, PayloadDispatch dispatch, Set<OtlpProtocol> protocols) {
-        var served = new OtlpReceiverConfig(protocols, config.bindHost(), config.port(), config.tls(), config.clientAuth(),
-                config.maxInboundMessageSizeBytes(), config.maxClientTimeout(), config.maxInFlightRequests(),
-                config.maxInFlightBytes(), config.throttleRetryAfter());
-        return new ArmeriaOtlpServer(ComponentId.parse("otlp"), served, dispatch, GatewayMetrics.noop(), Clock.systemUTC());
-    }
-    private static final Set<OtlpProtocol> BOTH = EnumSet.of(OtlpProtocol.GRPC, OtlpProtocol.HTTP_PROTOBUF);
-
-    private static OtlpReceiverConfig ephemeral() {
-        return OtlpReceiverConfig.builder().port(0).build();
+    private static ArmeriaOtlpServer server(OtlpReceiverConfig.Builder config) {
+        return new ArmeriaOtlpServer(ComponentId.parse("otlp"), config.ephemeralPort().build(), NO_OP,
+                GatewayMetrics.noop(), Clock.systemUTC());
     }
 
     @DisplayName("shutdown before start is a safe no-op")
     @Test
     void shutdownBeforeStartIsANoOp() {
-        var server = server(ephemeral(), NO_OP, GRPC);
+        var server = server(OtlpReceiverConfig.builder());
         var shutdown = server.shutdown(Duration.ZERO);
         shutdown.toCompletableFuture().join();
         assertThat(server.shutdown(Duration.ofSeconds(1)) == shutdown).isTrue();
@@ -69,7 +56,7 @@ class ArmeriaOtlpServerLifecycleTest {
     @DisplayName("a second start keeps the bound server")
     @Test
     void secondStartKeepsTheBoundServer() throws Exception {
-        var server = server(ephemeral(), NO_OP, GRPC);
+        var server = server(OtlpReceiverConfig.builder());
         server.start();
         try {
             var port = server.port();
@@ -84,8 +71,7 @@ class ArmeriaOtlpServerLifecycleTest {
     @DisplayName("SystemTrust TLS is rejected for a server")
     @Test
     void systemTrustRejected() {
-        var server = server(
-                OtlpReceiverConfig.builder().port(0).tls(Tls.systemTrust()).build(), NO_OP, GRPC);
+        var server = server(OtlpReceiverConfig.builder().tls(Tls.systemTrust()));
         assertThatThrownBy(server::start)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("SystemTrust");
@@ -94,10 +80,9 @@ class ArmeriaOtlpServerLifecycleTest {
     @DisplayName("in-memory server TLS missing the key is rejected")
     @Test
     void incompleteInlineRejected() {
-        var server = server(
-                OtlpReceiverConfig.builder().port(0)
-                        .tls(Tls.custom(new byte[] {1, 2, 3}, (byte[]) null, null)).build(),
-                NO_OP, HTTP);
+        var server = server(OtlpReceiverConfig.builder()
+                .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                .tls(Tls.custom(new byte[] {1, 2, 3}, (byte[]) null, null)));
         assertThatThrownBy(server::start)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("certificate and a key");
@@ -106,10 +91,8 @@ class ArmeriaOtlpServerLifecycleTest {
     @DisplayName("Custom server TLS missing the key is rejected")
     @Test
     void incompleteCustomRejected() {
-        var server = server(
-                OtlpReceiverConfig.builder().port(0)
-                        .tls(Tls.custom(Path.of("server.crt"), null, null)).build(),
-                NO_OP, GRPC);
+        var server = server(OtlpReceiverConfig.builder()
+                .tls(Tls.custom(Path.of("server.crt"), null, null)));
         assertThatThrownBy(server::start)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("certificate and a key");
