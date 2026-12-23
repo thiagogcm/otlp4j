@@ -1,17 +1,18 @@
 package dev.nthings.otlp4j.core.telemetry;
 
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.event.Level;
 import org.slf4j.spi.LoggingEventBuilder;
 
-/// Keeps a warning that every request can repeat from flooding the log: one gets through every ten seconds, and
+/// Keeps a warning that every request can repeat from flooding the log: one gets through every 30 seconds, and
 /// those in between are logged at debug.
 public final class LogThrottle {
 
-    private static final long INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(10);
+    /// How long a warning stands for those that follow it.
+    public static final Duration INTERVAL = Duration.ofSeconds(30);
 
     private final LongSupplier nanoTime;
     private final AtomicLong nextWarning;
@@ -27,10 +28,12 @@ public final class LogThrottle {
 
     /// Starts a message on `log`, at the level it is due.
     public LoggingEventBuilder warn(Logger log) {
+        return log.atLevel(level());
+    }
+
+    Level level() {
         var now = nanoTime.getAsLong();
         var due = nextWarning.get();
-        return log.atLevel(now - due >= 0 && nextWarning.compareAndSet(due, now + INTERVAL_NANOS)
-                ? Level.WARN
-                : Level.DEBUG);
+        return now - due >= 0 && nextWarning.compareAndSet(due, now + INTERVAL.toNanos()) ? Level.WARN : Level.DEBUG;
     }
 }

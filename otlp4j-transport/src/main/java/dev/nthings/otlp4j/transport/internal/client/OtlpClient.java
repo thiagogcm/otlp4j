@@ -33,6 +33,7 @@ public final class OtlpClient {
     private final ComponentId id;
     private final OtlpExporterConfig config;
     private final ExporterMetrics metrics;
+    private final OutageLog outages;
     private final RequestEncoder encoder;
     private final Set<ExportDelivery> inFlight = ConcurrentHashMap.newKeySet();
     private final CountDownLatch stopped = new CountDownLatch(1);
@@ -46,6 +47,7 @@ public final class OtlpClient {
         this.id = id;
         this.config = config;
         this.metrics = new ExporterMetrics(telemetry, id);
+        this.outages = new OutageLog(log, id, config, System::nanoTime);
         this.encoder = new RequestEncoder(config);
     }
 
@@ -57,6 +59,7 @@ public final class OtlpClient {
             throw new IllegalStateException("exporter is already stopped");
         }
         if (wire == null) {
+            log.info("exporter {} sends OTLP over {} to {}:{}", id, config.protocol(), config.host(), config.port());
             wire = switch (config.protocol()) {
                 case GRPC -> new GrpcWire(config);
                 case HTTP -> new HttpWire(config);
@@ -85,7 +88,10 @@ public final class OtlpClient {
         }
         var startedAt = System.nanoTime();
         var settled = deliver(context, encoded, provenance, budget);
-        settled.whenComplete((result, _) -> metrics.recordExport(encoded, System.nanoTime() - startedAt, result));
+        settled.whenComplete((result, _) -> {
+            metrics.recordExport(encoded, System.nanoTime() - startedAt, result);
+            outages.ended(result);
+        });
         return settled;
     }
 
@@ -146,7 +152,8 @@ public final class OtlpClient {
         try {
             all.get(budget.remainingNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException late) {
-            throw new TimeoutException("exports in flight did not settle in time");
+            var unsettled = deliveries.stream().filter(delivery -> !delivery.settled().isDone()).count();
+            throw new TimeoutException(unsettled + " exports in flight did not settle in time");
         } catch (ExecutionException settled) {
             // How an export ended is its caller's to handle.
         }
@@ -166,9 +173,6 @@ public final class OtlpClient {
         var deliveries = List.copyOf(inFlight);
         try {
             awaitSettled(deliveries, budget);
-        } catch (TimeoutException late) {
-            log.warn("the exports in flight did not settle before the shutdown deadline");
-            throw late;
         } finally {
             deliveries.forEach(ExportDelivery::abandon);
             try {

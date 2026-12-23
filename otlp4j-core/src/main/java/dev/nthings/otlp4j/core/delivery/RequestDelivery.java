@@ -11,6 +11,8 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import java.time.Duration;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// Delivers one request at a time to the destination and records what it did not take.
 ///
@@ -23,6 +25,8 @@ import org.jspecify.annotations.Nullable;
 /// When the queue stops, a wait ends at once and the request gets one last attempt, or stays where it is
 /// when the storage is durable.
 final class RequestDelivery<T> {
+
+    private static final Logger log = LoggerFactory.getLogger(RequestDelivery.class);
 
     private final SignalConsumer<T> destination;
     private final @Nullable RedeliveryPolicy redelivery;
@@ -77,6 +81,8 @@ final class RequestDelivery<T> {
                 return finished(request, result, "redelivery budget of " + redelivery.maxElapsed()
                         + " exhausted after " + attempts + " attempts, the next wait of " + wait + " would pass it");
             }
+            log.debug("exporter {} ({}) redelivers a request in {} ms, after attempt {}: {}",
+                    provenance.componentId(), provenance.signal(), wait.toMillis(), attempts, rejected.message());
             try {
                 if (stop.await(wait) && durable) {
                     return false;

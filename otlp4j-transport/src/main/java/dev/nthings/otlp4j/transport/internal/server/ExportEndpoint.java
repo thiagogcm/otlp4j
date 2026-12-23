@@ -11,6 +11,7 @@ import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.telemetry.LogThrottle;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -53,6 +54,9 @@ final class ExportEndpoint<T> {
     private final SignalSource<T> source;
     private final AdmissionControl admission;
     private final Clock clock;
+    private final LogThrottle atCapacity = new LogThrottle();
+    private final LogThrottle malformed = new LogThrottle();
+    private final LogThrottle refused = new LogThrottle();
 
     ExportEndpoint(SignalDescriptor<T> signal, SignalSource<T> source, AdmissionControl admission, Clock clock) {
         this.signal = signal;
@@ -85,8 +89,8 @@ final class ExportEndpoint<T> {
             Duration budget, CompletionStage<?> cancelledBy) {
         var permit = admission.tryAcquire(body.length);
         if (permit == null) {
-            log.warn("receiver at capacity ({} requests / {} bytes in flight); refusing a {} request",
-                    admission.inFlightRequests(), admission.inFlightBytes(), signal.signalName());
+            atCapacity.warn(log).log("receiver {} is at capacity with {} requests and {} bytes in flight, and refused a"
+                    + " {} request", source.receiver(), admission.inFlightRequests(), admission.inFlightBytes(), signal);
             return CompletableFuture.completedStage(new Reply.AtCapacity(admission.retryAfter()));
         }
         Payload<T> payload;
@@ -94,6 +98,8 @@ final class ExportEndpoint<T> {
             payload = ExportRequests.decode(signal, body, encoding);
         } catch (InvalidProtocolBufferException e) {
             permit.close();
+            malformed.warn(log).log("receiver {} could not decode a {} request: {}",
+                    source.receiver(), signal, e.getMessage());
             return CompletableFuture.completedStage(new Reply.Malformed("malformed request: " + e.getMessage()));
         } catch (RuntimeException | Error failure) {
             // Not the sender's fault: for example, there was no memory left for the request.
@@ -117,7 +123,10 @@ final class ExportEndpoint<T> {
 
     private Reply reply(DeliveryResult result, WireEncoding encoding) {
         if (result instanceof DeliveryResult.Rejected rejection) {
-            log.warn("the whole {} payload was rejected: {}", signal.signalName(), rejection.message());
+            // Only the failure of a component is a fault to find, and its stack trace says where.
+            refused.warn(log)
+                    .setCause(rejection.reason() == DeliveryReason.LOCAL_FAILURE ? rejection.cause() : null)
+                    .log("receiver {} refused a {} request: {}", source.receiver(), signal, rejection.message());
             return new Reply.Refused(rejection);
         }
         return new Reply.Answered(ExportResponses.encode(signal, result, encoding));
