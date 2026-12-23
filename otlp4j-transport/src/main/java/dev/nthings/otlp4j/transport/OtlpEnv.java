@@ -88,7 +88,7 @@ final class OtlpEnv {
             case "grpc" -> OtlpProtocol.GRPC;
             case "http/protobuf" -> OtlpProtocol.HTTP_PROTOBUF;
             case "http/json" -> throw new IllegalArgumentException(
-                    PROTOCOL + "=http/json is not supported; this gateway speaks OTLP over protobuf only");
+                    PROTOCOL + "=http/json is not supported; the exporter sends binary protobuf only");
             default -> throw new IllegalArgumentException(
                     PROTOCOL + " must be 'grpc' or 'http/protobuf': " + raw);
         };

@@ -330,7 +330,7 @@ class OtlpEnvTest {
         assertThat(explicit.protocol()).isEqualTo(OtlpProtocol.GRPC);
     }
 
-    @DisplayName("PROTOCOL=http/json is rejected: this gateway is protobuf-only")
+    @DisplayName("PROTOCOL=http/json is rejected: the exporter sends protobuf only")
     @Test
     void protocolHttpJsonRejected() {
         assertThatThrownBy(() -> fromEnv(Map.of(OtlpEnv.PROTOCOL, "http/json")))

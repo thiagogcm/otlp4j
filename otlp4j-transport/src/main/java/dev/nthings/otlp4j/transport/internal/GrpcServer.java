@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.transport.internal;
 
 import dev.nthings.otlp4j.codec.DeliveryResultStatuses;
+import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.internal.ExportEndpoint.Reply;
@@ -203,7 +204,7 @@ final class GrpcServer implements WireServer {
                     } else if (body.failure() != null) {
                         answer.complete(Answer.error(body.failure()));
                     } else if (!answer.isDone()) {
-                        endpoint.serve(headers, body.bytes(), budget, abandoned)
+                        endpoint.serve(headers, body.bytes(), WireEncoding.PROTOBUF, budget, abandoned)
                                 .thenAccept(reply -> answer.complete(Answer.of(reply)));
                     }
                 }

@@ -4,6 +4,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
@@ -93,11 +94,12 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
     ///
     /// @param headers     the request headers by lower-case name
     /// @param body        the encoded request, already decompressed
+    /// @param encoding    the encoding of `body`, which the response uses as well
     /// @param budget      the time the consumer may take
     /// @param cancelledBy a stage that completes when nobody waits for the reply any more
     /// @return a stage completing with the reply, never exceptionally
-    CompletionStage<Reply> serve(
-            Map<String, List<String>> headers, byte[] body, Duration budget, CompletionStage<?> cancelledBy) {
+    CompletionStage<Reply> serve(Map<String, List<String>> headers, byte[] body, WireEncoding encoding,
+            Duration budget, CompletionStage<?> cancelledBy) {
         var permit = admission.tryAcquire(() -> body.length);
         if (permit == null) {
             log.warn("receiver at capacity ({} requests / {} bytes in flight); refusing a {} request",
@@ -106,10 +108,10 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
         }
         REQ request;
         try {
-            request = codec.parseRequest(body);
+            request = codec.parseRequest(body, encoding);
         } catch (InvalidProtocolBufferException e) {
             permit.close();
-            return CompletableFuture.completedStage(new Reply.Malformed("malformed protobuf: " + e.getMessage()));
+            return CompletableFuture.completedStage(new Reply.Malformed("malformed request: " + e.getMessage()));
         }
         var context = RequestContext.open(
                 new ClientMetadata(Optional.empty(), headers), Deadline.after(budget, clock), clock, cancelledBy);
@@ -122,15 +124,15 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
         return dispatched.handle((result, failure) -> {
             context.close();
             permit.close();
-            return reply(failure == null ? result : WireFailures.rejection(failure, provenance));
+            return reply(failure == null ? result : WireFailures.rejection(failure, provenance), encoding);
         });
     }
 
-    private Reply reply(DeliveryResult result) {
+    private Reply reply(DeliveryResult result, WireEncoding encoding) {
         if (result instanceof DeliveryResult.Rejected rejection) {
             log.warn("the whole {} payload was rejected: {}", signal().signalName(), rejection.message());
             return new Reply.Refused(rejection);
         }
-        return new Reply.Answered(codec.deliveryResponse(result).toByteArray());
+        return new Reply.Answered(codec.encodeResponse(result, encoding));
     }
 }

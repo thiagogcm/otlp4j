@@ -10,6 +10,8 @@ module dev.nthings.otlp4j.codec {
     // The DeliveryResult type the response mapping is built around.
     requires dev.nthings.otlp4j.core;
     requires com.google.protobuf;
+    // Reads and writes the JSON of OTLP/JSON.
+    requires com.google.gson;
 
     exports dev.nthings.otlp4j.codec to dev.nthings.otlp4j.transport;
 }

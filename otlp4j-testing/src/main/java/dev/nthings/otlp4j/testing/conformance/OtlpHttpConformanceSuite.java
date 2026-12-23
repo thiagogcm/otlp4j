@@ -9,11 +9,13 @@ import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceResponse;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceResponse;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceResponse;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.function.BiConsumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /// The reusable OTLP/HTTP conformance suite: one assertion per pinned wire behavior of the current
 /// HTTP server, driven entirely over the wire through [HttpWireClient].
@@ -144,11 +146,57 @@ public abstract class OtlpHttpConformanceSuite {
                 assertThat(client.exportGzip(ConformanceSignal.TRACES).httpStatus()).hasValue(200));
     }
 
+    @ParameterizedTest
+    @EnumSource(ConformanceSignal.class)
+    void acceptedJsonReturns200WithJson(ConformanceSignal signal) {
+        var scenario = Scenario.builder(signal).outcome(new ProgrammedOutcome.Accepted()).build();
+        withHttp(scenario, (client, gw) -> {
+            var response = client.exportJson(signal, "{}");
+            assertThat(response.httpStatus()).hasValue(200);
+            assertThat(json(response)).isEqualTo("{}");
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(ConformanceSignal.class)
+    void partialJsonReturns200WithPartialSuccess(ConformanceSignal signal) {
+        var scenario = Scenario.builder(signal)
+                .outcome(new ProgrammedOutcome.Partial(1, "rejected"))
+                .build();
+        var rejectedItems = switch (signal) {
+            case TRACES -> "rejectedSpans";
+            case METRICS -> "rejectedDataPoints";
+            case LOGS -> "rejectedLogRecords";
+            case PROFILES -> "rejectedProfiles";
+        };
+        withHttp(scenario, (client, gw) -> {
+            var response = client.exportJson(signal, "{}");
+            assertThat(response.httpStatus()).hasValue(200);
+            assertThat(json(response))
+                    .startsWith("{\"partialSuccess\":{")
+                    .contains("\"" + rejectedItems + "\":\"1\"", "\"errorMessage\":\"rejected\"");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"resourceSpans\": [",
+        "{\"resourceSpans\": [{\"scopeSpans\": [{\"spans\": [{\"traceId\": \"not hexadecimal\"}]}]}]}"
+    })
+    void malformedJsonReturns400WithJson(String body) {
+        var scenario = Scenario.builder(ConformanceSignal.TRACES).build();
+        withHttp(scenario, (client, gw) -> {
+            var response = client.exportJson(ConformanceSignal.TRACES, body);
+            assertThat(response.httpStatus()).hasValue(400);
+            assertThat(json(response)).contains("\"code\":3", "\"message\":\"");
+        });
+    }
+
     @Test
-    void jsonContentTypeReturns415() {
+    void unknownContentTypeReturns415() {
         var scenario = Scenario.builder(ConformanceSignal.TRACES).build();
         withHttp(scenario, (client, gw) -> assertThat(
-                client.exportWithContentType(ConformanceSignal.TRACES, "application/json").httpStatus())
+                client.exportWithContentType(ConformanceSignal.TRACES, "text/plain").httpStatus())
                 .hasValue(415));
     }
 
@@ -236,6 +284,12 @@ public abstract class OtlpHttpConformanceSuite {
                         gw.httpBaseUri().orElseThrow(), scenario.tls(), gw.serverTrustPem().orElse(null))) {
             body.accept(client, gw);
         }
+    }
+
+    /// The JSON of a response, without the whitespace that an encoder is free to add.
+    private static String json(WireResponse response) {
+        assertThat(response.contentType()).hasValue(HttpWireClient.JSON_CONTENT_TYPE);
+        return new String(response.body().orElseThrow(), StandardCharsets.UTF_8).replaceAll("\\s", "");
     }
 
     private static boolean hasPartialSuccess(ConformanceSignal signal, WireResponse response) {

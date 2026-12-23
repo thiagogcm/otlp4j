@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
+import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -23,6 +24,7 @@ import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
 
 /// Binds one [SignalDescriptor] to its proto marshalling: decode, encode, delivery-result
@@ -45,7 +47,8 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                     TraceMapper::toDomain, TraceMapper::toProto, TraceMapper::itemCount,
                     TraceMapper::protoResourceAttributes,
                     TraceMapper::deliveryResult, DeliveryResultResponses::traces,
-                    ExportTraceServiceRequest::parseFrom, ExportTraceServiceResponse::parseFrom, true);
+                    ExportTraceServiceRequest::parseFrom, ExportTraceServiceResponse::parseFrom,
+                    ExportTraceServiceRequest::getDescriptor, "rejectedSpans", true);
 
     /// Metrics marshalling.
     public static final SignalCodec<MetricsData, ExportMetricsServiceRequest, ExportMetricsServiceResponse> METRICS =
@@ -53,7 +56,8 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                     MetricsMapper::toDomain, MetricsMapper::toProto, MetricsMapper::itemCount,
                     MetricsMapper::protoResourceAttributes,
                     MetricsMapper::deliveryResult, DeliveryResultResponses::metrics,
-                    ExportMetricsServiceRequest::parseFrom, ExportMetricsServiceResponse::parseFrom, true);
+                    ExportMetricsServiceRequest::parseFrom, ExportMetricsServiceResponse::parseFrom,
+                    ExportMetricsServiceRequest::getDescriptor, "rejectedDataPoints", true);
 
     /// Logs marshalling.
     public static final SignalCodec<LogsData, ExportLogsServiceRequest, ExportLogsServiceResponse> LOGS =
@@ -61,7 +65,8 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                     LogsMapper::toDomain, LogsMapper::toProto, LogsMapper::itemCount,
                     LogsMapper::protoResourceAttributes,
                     LogsMapper::deliveryResult, DeliveryResultResponses::logs,
-                    ExportLogsServiceRequest::parseFrom, ExportLogsServiceResponse::parseFrom, true);
+                    ExportLogsServiceRequest::parseFrom, ExportLogsServiceResponse::parseFrom,
+                    ExportLogsServiceRequest::getDescriptor, "rejectedLogRecords", true);
 
     /// Profiles marshalling (development signal).
     public static final SignalCodec<ProfilesData, ExportProfilesServiceRequest, ExportProfilesServiceResponse> PROFILES =
@@ -69,7 +74,8 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                     ProfilesMapper::toDomain, ProfilesMapper::toProto, ProfilesMapper::itemCount,
                     ProfilesMapper::protoResourceAttributes,
                     ProfilesMapper::deliveryResult, DeliveryResultResponses::profiles,
-                    ExportProfilesServiceRequest::parseFrom, ExportProfilesServiceResponse::parseFrom, false);
+                    ExportProfilesServiceRequest::parseFrom, ExportProfilesServiceResponse::parseFrom,
+                    ExportProfilesServiceRequest::getDescriptor, "rejectedProfiles", false);
 
     private static final List<SignalCodec<?, ?, ?>> VALUES = List.of(TRACES, METRICS, LOGS, PROFILES);
 
@@ -82,6 +88,8 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     private final Function<DeliveryResult, RESP> deliveryResponse;
     private final Parse<REQ> parseRequest;
     private final Parse<RESP> parseResponse;
+    private final Supplier<Descriptor> requestType;
+    private final String rejectedItems;
     private final boolean requestsConcatenate;
 
     private SignalCodec(SignalDescriptor<T> descriptor,
@@ -91,6 +99,7 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
                         BiFunction<RESP, Provenance, DeliveryResult> deliveryResult,
                         Function<DeliveryResult, RESP> deliveryResponse,
                         Parse<REQ> parseRequest, Parse<RESP> parseResponse,
+                        Supplier<Descriptor> requestType, String rejectedItems,
                         boolean requestsConcatenate) {
         this.descriptor = descriptor;
         this.toDomain = toDomain;
@@ -101,6 +110,8 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
         this.deliveryResponse = deliveryResponse;
         this.parseRequest = parseRequest;
         this.parseResponse = parseResponse;
+        this.requestType = requestType;
+        this.rejectedItems = rejectedItems;
         this.requestsConcatenate = requestsConcatenate;
     }
 
@@ -189,6 +200,31 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
     /// Parses a proto export request from its wire bytes.
     public REQ parseRequest(byte[] bytes) throws InvalidProtocolBufferException {
         return parseRequest.parse(bytes);
+    }
+
+    /// Parses a proto export request from its wire bytes in either encoding.
+    ///
+    /// @param bytes    the encoded request
+    /// @param encoding the encoding of `bytes`
+    /// @return the request
+    /// @throws InvalidProtocolBufferException when `bytes` is not an export request in that encoding
+    public REQ parseRequest(byte[] bytes, WireEncoding encoding) throws InvalidProtocolBufferException {
+        return parseRequest(switch (encoding) {
+            case PROTOBUF -> bytes;
+            case JSON -> JsonRequests.toProtobuf(bytes, requestType.get());
+        });
+    }
+
+    /// Encodes the export response for a [DeliveryResult].
+    ///
+    /// @param result   the delivery result
+    /// @param encoding the encoding of the request that the response answers
+    /// @return the encoded response
+    public byte[] encodeResponse(DeliveryResult result, WireEncoding encoding) {
+        return switch (encoding) {
+            case PROTOBUF -> deliveryResponse(result).toByteArray();
+            case JSON -> JsonResponses.export(result, rejectedItems);
+        };
     }
 
     /// Parses a proto export response from its wire bytes.

@@ -4,10 +4,12 @@ Add `otlp4j-transport` for OTLP receivers and exporters. It serves and speaks OT
 
 ## Select a protocol
 
-| Use            | gRPC                | HTTP binary protobuf |
-| -------------- | ------------------- | -------------------- |
-| `OtlpProtocol` | `GRPC`, the default | `HTTP_PROTOBUF`      |
-| Default port   | 4317                | 4318                 |
+| Use              | gRPC                | HTTP                                     |
+| ---------------- | ------------------- | ---------------------------------------- |
+| `OtlpProtocol`   | `GRPC`, the default | `HTTP_PROTOBUF`                          |
+| Default port     | 4317                | 4318                                     |
+| Exporter sends   | Binary protobuf     | Binary protobuf                          |
+| Receiver accepts | Binary protobuf     | Binary protobuf and [JSON](#otlpjson)    |
 
 The protocol is part of the configuration: `OtlpExporterConfig.protocol(...)` (or `OTEL_EXPORTER_OTLP_PROTOCOL`) for an exporter, and `OtlpReceiverConfig.protocol(...)` for a receiver. One `OtlpExporterFactory`, `OtlpReceiverFactory`, `OtlpExporter.builder()` and `OtlpReceiver.builder()` serve every protocol. A configuration without a port uses its protocol's default port.
 
@@ -31,7 +33,7 @@ graph.pipeline(PipelineId.of(TRACES), path -> path.from(grpc, http).to(output));
 
 Each transport keeps its settings in one place, its config record. The owned builders take a config with `config(...)` and add only what is not a transport setting: routes, a component id, a clock, and a metrics registry.
 
-Both protocols carry all four signals. OTLP/HTTP runs over HTTP/1.1, with or without TLS. It uses `POST` and `application/x-protobuf` with these routes:
+Both protocols carry all four signals. OTLP/HTTP runs over HTTP/1.1, with or without TLS. It uses `POST` with these routes:
 
 | Signal   | HTTP path                 |
 | -------- | ------------------------- |
@@ -40,9 +42,46 @@ Both protocols carry all four signals. OTLP/HTTP runs over HTTP/1.1, with or wit
 | Logs     | `/v1/logs`                |
 | Profiles | `/v1development/profiles` |
 
-The HTTP receiver tolerates a missing content-type header. It rejects JSON and other content types with `415`, unsupported methods with `405`, malformed protobuf with `400`, and oversized decoded requests with `413`.
+The `Content-Type` of a request selects its encoding: `application/x-protobuf` or `application/json`. A request without that header is read as protobuf. The receiver answers in the encoding of the request, errors included. It rejects any other content type with `415`, unsupported methods with `405`, a malformed body with `400`, and oversized decoded requests with `413`.
 
 Profiles are a `v1development` signal, and a request can name its schema version in the `OTLP-Profiles-Development-Version` header or `otlp-profiles-development-version` gRPC metadata. The receiver reads version 1, which is also what a request without that metadata means. It refuses a repeated value, a malformed value, or any other version before decoding the request, with `400` over HTTP and `INVALID_ARGUMENT` over gRPC. The exporter sends version 1 and omits the optional metadata.
+
+### OTLP/JSON
+
+An HTTP receiver accepts OTLP/JSON for all four signals, on the same port and paths as binary protobuf and without any setting. The `*-otlp-http` exporters of the OpenTelemetry JavaScript SDK send it, and it is easy to write by hand:
+
+```sh
+curl http://localhost:4318/v1/traces -H 'Content-Type: application/json' -d '{
+  "resourceSpans": [{
+    "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "checkout"}}]},
+    "scopeSpans": [{
+      "spans": [{
+        "traceId": "5b8efff798038103d269b633813fc60c",
+        "spanId": "eee19b7ec3c1b174",
+        "name": "GET /cart",
+        "kind": 2,
+        "startTimeUnixNano": "1544712660000000000",
+        "endTimeUnixNano": "1544712661000000000"
+      }]
+    }]
+  }]
+}'
+```
+
+The encoding is [ProtoJSON](https://protobuf.dev/programming-guides/json/) with the differences that the [OTLP specification](https://opentelemetry.io/docs/specs/otlp/#json-protobuf-encoding) sets:
+
+| Value | Written as |
+| --- | --- |
+| Field names | lowerCamelCase only. Any other name is an unknown field |
+| Trace, span, and profile ids | Hexadecimal, in either case |
+| Other bytes | Base64 |
+| Enums | The number. A name is refused with `400` |
+| 64-bit integers | A string or a number |
+| `NaN` and infinite doubles | The strings `"NaN"`, `"Infinity"`, and `"-Infinity"` |
+
+The receiver ignores unknown fields, so an exporter cannot forward them. Binary protobuf keeps them. The receiver translates JSON to protobuf before it dispatches the request, and everything after that point is the same for both encodings. The [size and admission limits](#receiver-admission-and-size-limits) in bytes count the JSON text, which is about twice as long as the same request in protobuf.
+
+The receiver sends no CORS headers. A web page served from another origin needs a proxy that adds them.
 
 ## Configure an exporter
 

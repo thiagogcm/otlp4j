@@ -2,7 +2,7 @@
 
 otlp4j is a Java 25 library for receiving, processing, and exporting [OpenTelemetry Protocol (OTLP)](https://opentelemetry.io/docs/specs/otlp/) telemetry inside a JVM. Use it to embed telemetry policy in an application, build a custom gateway, or exercise telemetry flows in tests.
 
-Applications work with typed, immutable batches of traces, metrics, logs, and profiles. You can filter and transform batches in Java, queue and batch exports, forward to several destinations, or connect pipelines to derive another signal. The bundled transport receives and exports OTLP over gRPC and HTTP with binary protobuf.
+Applications work with typed, immutable batches of traces, metrics, logs, and profiles. You can filter and transform batches in Java, queue and batch exports, forward to several destinations, or connect pipelines to derive another signal. The bundled transport receives and exports OTLP over gRPC and HTTP with binary protobuf, and also receives OTLP/JSON over HTTP.
 
 ```mermaid
 flowchart LR
