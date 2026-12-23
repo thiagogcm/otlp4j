@@ -1,0 +1,48 @@
+name: otlp4j-demo
+
+services:
+  demo:
+    build:
+      context: ../..
+      dockerfile: otlp4j-samples/compose/Dockerfile
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4317
+      OTEL_EXPORTER_OTLP_COMPRESSION: gzip
+      DEMO_ORDERS_PER_SECOND: ${DEMO_ORDERS_PER_SECOND:-5}
+    ports:
+      - "127.0.0.1:4317:4317"
+    depends_on:
+      - collector
+    # The gateway delivers what it holds before it exits.
+    stop_grace_period: 40s
+
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command:
+      - --config=/etc/otelcol-contrib/config.yaml
+      # Profiles are experimental in the Collector.
+      - --feature-gates=service.profilesSupport
+    volumes:
+      - ./collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.12.4.14
+    environment:
+      CLICKHOUSE_DB: otel
+      CLICKHOUSE_USER: otel
+      CLICKHOUSE_PASSWORD: otel
+    ports:
+      - "127.0.0.1:8123:8123"
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user=otel", "--password=otel", "--query=SELECT 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  clickhouse:

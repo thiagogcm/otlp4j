@@ -62,6 +62,10 @@ test-class module test:
 sample-test:
     {{ mvn }} {{ batch }} -pl {{ sample_module }} -am test -Dtest={{ sample_test }} -Dsurefire.failIfNoSpecifiedTests=false
 
+# Run Docker Compose on the demo with a Collector and ClickHouse, such as `just demo up --build`.
+demo *args:
+    docker compose -f otlp4j-samples/compose/compose.yaml {{ args }}
+
 # Run the full reactor verification, including coverage gates and Javadoc lint.
 verify:
     {{ mvn }} {{ batch }} verify
