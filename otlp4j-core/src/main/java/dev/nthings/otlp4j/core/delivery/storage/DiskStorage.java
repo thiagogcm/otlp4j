@@ -23,6 +23,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// Keeps payloads in files, so that they survive the process and do not occupy the heap: a payload costs
 /// the heap only its place in the queue until a worker reads it back.
@@ -38,7 +40,7 @@ import org.jspecify.annotations.Nullable;
 /// everything in it.
 public final class DiskStorage<T> implements QueueStorage<T> {
 
-    private static final System.Logger LOG = System.getLogger(DiskStorage.class.getName());
+    private static final Logger log = LoggerFactory.getLogger(DiskStorage.class);
     private static final String LOCK = "lock";
     private static final String SEGMENT = "%019d.segment";
     private static final String SEGMENT_PATTERN = "\\d{19}\\.segment";
@@ -105,10 +107,10 @@ public final class DiskStorage<T> implements QueueStorage<T> {
                             SegmentRecord.decodeMetadata(metadata)));
                 });
                 if (unreadable > 0) {
-                    LOG.log(System.Logger.Level.WARNING, "the last " + unreadable + " bytes of " + path
-                            + " are not a complete record and were skipped; a process that died while writing"
-                            + " leaves at most one submission there, which it had not acknowledged, and a machine"
-                            + " that lost power leaves what had not reached its storage device");
+                    log.warn("the last {} bytes of {} are not a complete record and were skipped; a process that died"
+                            + " while writing leaves at most one submission there, which it had not acknowledged, and"
+                            + " a machine that lost power leaves what had not reached its storage device",
+                            unreadable, path);
                 }
                 nextSegment = numberOf(path) + 1;
             }
@@ -200,15 +202,14 @@ public final class DiskStorage<T> implements QueueStorage<T> {
             }
             if (failing) {
                 failing = false;
-                LOG.log(System.Logger.Level.INFO, "writing to " + directory + " works again");
+                log.info("writing to {} works again", directory);
             }
             return stored;
         } catch (IOException failure) {
             if (!failing) {
                 // Every submission fails until the cause is gone, so only the first is worth a line.
                 failing = true;
-                LOG.log(System.Logger.Level.WARNING,
-                        "writing to " + directory + " fails; submissions are refused until it works", failure);
+                log.warn("writing to {} fails; submissions are refused until it works", directory, failure);
             }
             throw failure;
         }
@@ -282,8 +283,8 @@ public final class DiskStorage<T> implements QueueStorage<T> {
                     segments.remove(stored.segment);
                 }
             } catch (IOException failure) {
-                LOG.log(System.Logger.Level.WARNING, "could not record in " + stored.segment
-                        + " that a payload was finished; it is delivered again after a restart", failure);
+                log.warn("could not record in {} that a payload was finished; it is delivered again after a restart",
+                        stored.segment, failure);
             }
             items.addAndGet(-stored.items());
         }
@@ -320,7 +321,7 @@ public final class DiskStorage<T> implements QueueStorage<T> {
         try {
             resource.close();
         } catch (IOException failure) {
-            LOG.log(System.Logger.Level.WARNING, "could not close a file of " + directory, failure);
+            log.warn("could not close a file of {}", directory, failure);
         }
     }
 

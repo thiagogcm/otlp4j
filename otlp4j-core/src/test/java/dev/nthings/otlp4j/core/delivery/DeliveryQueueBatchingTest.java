@@ -27,7 +27,6 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +37,7 @@ class DeliveryQueueBatchingTest {
     private static final Duration NEVER = Duration.ofHours(1);
 
     private final DeliverySupport.Recording next = new DeliverySupport.Recording();
-    private final AtomicLong lost = new AtomicLong();
+    private final DeliverySupport.Measured measured = new DeliverySupport.Measured();
     private final CountDownLatch gate = new CountDownLatch(1);
     private final List<DeliveryQueue<TracesData>> started = new CopyOnWriteArrayList<>();
 
@@ -56,7 +55,7 @@ class DeliveryQueueBatchingTest {
             long capacity, BatchPolicy batch, PayloadSizer sizer, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
                 new DeliveryQueuePolicy(capacity, 1, OverflowPolicy.FAIL, batch, null), null, sizer, new MemoryStorage<>(), next, PROV,
-                (items, reason) -> lost.addAndGet(items));
+                measured.metrics());
         q.start();
         started.add(q);
         return q;
@@ -181,7 +180,7 @@ class DeliveryQueueBatchingTest {
         // Whether the bytes it carries are acceptable is the destination's decision.
         assertThat(next.received()).filteredOn(request -> request == undecodable).hasSize(1);
         assertThat(next.totalItems()).isEqualTo(5);
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
     }
 
     @Test

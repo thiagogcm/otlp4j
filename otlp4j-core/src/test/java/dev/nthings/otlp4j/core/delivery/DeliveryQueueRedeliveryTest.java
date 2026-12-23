@@ -32,7 +32,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -42,8 +41,7 @@ import org.junit.jupiter.api.Test;
 class DeliveryQueueRedeliveryTest {
 
     private final List<DeliveryQueue<TracesData>> started = new CopyOnWriteArrayList<>();
-    private final List<String> reasons = new CopyOnWriteArrayList<>();
-    private final AtomicLong lostItems = new AtomicLong();
+    private final DeliverySupport.Measured measured = new DeliverySupport.Measured();
 
     private static RedeliveryPolicy redelivery(long initialMillis, long maxMillis, long elapsedMillis) {
         return new RedeliveryPolicy(
@@ -55,10 +53,7 @@ class DeliveryQueueRedeliveryTest {
             int consumers, RedeliveryPolicy redelivery, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
                 new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL, null, null), redelivery, SPANS, new MemoryStorage<>(), next, PROV,
-                (items, reason) -> {
-                    lostItems.addAndGet(items);
-                    reasons.add(reason);
-                });
+                measured.metrics());
         q.start();
         started.add(q);
         return q;
@@ -85,7 +80,7 @@ class DeliveryQueueRedeliveryTest {
         assertThat(next.received()).hasSize(4);
         assertThat(next.received()).allSatisfy(p -> assertThat(p).isSameAs(next.received().getFirst()));
         assertThat(report.isSuccess()).isTrue();
-        assertThat(lostItems).hasValue(0);
+        assertThat(measured.lost()).isZero();
     }
 
     @Test
@@ -99,8 +94,7 @@ class DeliveryQueueRedeliveryTest {
 
         assertThat(next.received()).hasSize(1);
         assertThat(report.rejectedItems()).isEqualTo(2);
-        assertThat(lostItems).hasValue(2);
-        assertThat(reasons).singleElement().asString().contains("downstream rejected the delivery");
+        assertThat(measured.lost()).isEqualTo(2);
     }
 
     @Test
@@ -114,11 +108,11 @@ class DeliveryQueueRedeliveryTest {
 
         assertThat(next.received()).hasSize(1);
         assertThat(report.rejectedItems()).isEqualTo(1);
-        assertThat(lostItems).hasValue(1);
+        assertThat(measured.lost()).isEqualTo(1);
     }
 
     @Test
-    void aRequestThatOutlastsTheBudgetIsLostOnceInTheReportAndTheListener() {
+    void aRequestThatOutlastsTheBudgetIsLostOnceInTheReportAndTheMetrics() {
         var next = new DeliverySupport.Recording();
         next.always(DeliveryResult.retryable("still down", PROV));
         var q = started(1, redelivery(10, 10, 120), next);
@@ -129,8 +123,7 @@ class DeliveryQueueRedeliveryTest {
         assertThat(next.received().size()).isBetween(3, 14);
         assertThat(report.rejectedItems()).isEqualTo(4);
         assertThat(report.failedBatches()).isEqualTo(1);
-        assertThat(lostItems).hasValue(4);
-        assertThat(reasons).singleElement().asString().contains("redelivery budget").contains("still down");
+        assertThat(measured.lost()).isEqualTo(4);
     }
 
     @Test
@@ -162,7 +155,7 @@ class DeliveryQueueRedeliveryTest {
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(2));
         assertThat(next.received()).hasSize(1);
         assertThat(report.rejectedItems()).isEqualTo(2);
-        assertThat(lostItems).hasValue(2);
+        assertThat(measured.lost()).isEqualTo(2);
     }
 
     @Test
@@ -240,7 +233,7 @@ class DeliveryQueueRedeliveryTest {
         healthy.set(true);
         var report = flushed(q);
         assertThat(report.isSuccess()).isTrue();
-        assertThat(lostItems).hasValue(0);
+        assertThat(measured.lost()).isZero();
     }
 
     @Test
@@ -266,8 +259,7 @@ class DeliveryQueueRedeliveryTest {
         assertThat(attemptsByItems.get(3L)).hasValue(1);
         assertThat(report.rejectedItems()).isEqualTo(6);
         assertThat(report.failedBatches()).isEqualTo(3);
-        assertThat(lostItems).hasValue(6);
-        assertThat(reasons).hasSize(3).allSatisfy(r -> assertThat(r).contains("shutdown"));
+        assertThat(measured.lost()).isEqualTo(6);
     }
 
     @Test
@@ -290,8 +282,7 @@ class DeliveryQueueRedeliveryTest {
                     .isInstanceOf(TimeoutException.class);
             assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(3));
             // The two requests no worker will ever take are lost, and said to be.
-            assertThat(lostItems).hasValue(6);
-            assertThat(reasons).singleElement().asString().contains("abandoned at shutdown");
+            assertThat(measured.lost()).isEqualTo(6);
         } finally {
             never.complete(DeliveryResult.accepted(PROV));
         }
@@ -324,7 +315,7 @@ class DeliveryQueueRedeliveryTest {
     void withoutARedeliveryPolicyARequestGetsOneAttempt() {
         var next = new DeliverySupport.Recording();
         next.always(DeliveryResult.retryable("down", PROV));
-        var q = queue(new DeliveryQueuePolicy(4, 1, OverflowPolicy.FAIL, null, null), next, QueueObserver.NONE);
+        var q = queue(new DeliveryQueuePolicy(4, 1, OverflowPolicy.FAIL, null, null), next, new DeliverySupport.Measured());
         q.start();
         started.add(q);
 

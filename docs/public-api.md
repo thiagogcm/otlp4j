@@ -35,9 +35,10 @@ All packages below have the prefix `dev.nthings.otlp4j.core`.
 | `.component` | `ComponentContext`, `CreateContext`, `TimeBudget`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |
 | `.result` | `DeliveryResult`, `Disposition`, `DeliveryReason`, `Provenance`, `FlushReport`, `LossLedger` | Delivery and drain outcomes |
 | `.policy` | `BatchPolicy`, `DeliveryQueuePolicy`, `PersistencePolicy`, `OverflowPolicy`, `RetryPolicy`, `RedeliveryPolicy`, `BackoffPolicy`, `TimeoutPolicy` | Immutable policy values |
-| `.delivery` | `QueuedExporter<T>`, `QueueObserver` | Decorator that gives an exporter a byte-bounded queue with batching, optional redelivery, and optional persistence, and the observer of its losses, refusals, restarts, and size |
+| `.delivery` | `QueuedExporter<T>` | Decorator that gives an exporter a byte-bounded queue with batching, optional redelivery, and optional persistence. It logs and counts what it loses |
 | `.pipeline` | `PipelineId` | Signal and optional pipeline name |
 | `.telemetry` | `GatewayMetrics` | Counters, duration histograms, and gauges for component health; see [Gateway metrics](metrics.md) |
+| `.telemetry` | `LogThrottle` | Keeps a warning that every request can repeat from flooding the log |
 
 `SignalDescriptor` has four fixed descriptors with generic batch types. A `SignalPair` identifies a connector's input and output signals. Policies are configuration values; the component or transport implements their behavior.
 

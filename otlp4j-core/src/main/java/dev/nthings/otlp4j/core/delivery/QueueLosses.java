@@ -1,35 +1,38 @@
 package dev.nthings.otlp4j.core.delivery;
 
-import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.LossLedger;
+import dev.nthings.otlp4j.core.result.Provenance;
+import dev.nthings.otlp4j.core.telemetry.LogThrottle;
 import java.util.List;
-import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-/// Accounts for the telemetry a queue loses after acknowledging it. Each loss goes into the next flush
-/// report and to the [QueueObserver], which is where the owner logs and counts it.
+/// Accounts for the telemetry a queue loses after acknowledging it. Each loss is logged, counted, and part of
+/// the next flush report.
 final class QueueLosses {
 
-    private static final System.Logger LOG = System.getLogger(QueueLosses.class.getName());
+    private static final Logger log = LoggerFactory.getLogger(QueueLosses.class);
 
-    private final ComponentId queue;
-    private final QueueObserver observer;
+    private final Provenance provenance;
+    private final QueueMetrics metrics;
+    private final LogThrottle throttle = new LogThrottle();
     private final LossLedger ledger = new LossLedger();
 
-    QueueLosses(ComponentId queue, QueueObserver observer) {
-        this.queue = queue;
-        this.observer = observer;
+    QueueLosses(Provenance provenance, QueueMetrics metrics) {
+        this.provenance = provenance;
+        this.metrics = metrics;
     }
 
     /// Records what an overflow policy discarded, for the report alone. Call [#tell] once the queue's lock
-    /// is released, because the observer must not run under it.
+    /// is released, because neither the log nor the metrics may run under it.
     void dropped(long items, String reason) {
         ledger.dropped(items, () -> new IllegalStateException("telemetry " + reason));
     }
 
-    /// Records requests that never got an answer from the destination, and tells the observer once.
+    /// Records requests that never got an answer from the destination.
     ///
     /// @param items the items of each request
     void failed(List<Long> items, Throwable cause, String reason) {
@@ -58,16 +61,15 @@ final class QueueLosses {
         ledger.add(new FlushReport(0, 0, 1, cause));
     }
 
+    /// Logs and counts a loss.
     void tell(long items, String reason) {
-        notify(target -> target.lost(items, reason));
-    }
-
-    /// Calls the observer. A broken instrument must not stop the worker that delivers what waits.
-    void notify(Consumer<QueueObserver> event) {
+        throttle.warn(log).log("exporter {} ({}) lost {} items after acknowledging them: {}",
+                provenance.componentId(), provenance.signal(), items, reason);
         try {
-            event.accept(observer);
+            metrics.lost(items);
         } catch (RuntimeException broken) {
-            LOG.log(System.Logger.Level.WARNING, "the observer of delivery queue " + queue + " failed", broken);
+            // It must not stop the worker that delivers what waits.
+            log.warn("the metrics of exporter {} failed", provenance.componentId(), broken);
         }
     }
 

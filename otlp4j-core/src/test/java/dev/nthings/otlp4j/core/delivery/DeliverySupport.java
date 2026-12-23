@@ -15,6 +15,7 @@ import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
@@ -23,13 +24,17 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
 
 /// Fixtures for the delivery queue tests: a payload of a given item count, a consume context, and a
@@ -50,8 +55,49 @@ final class DeliverySupport {
 
     /// A queue without batching or redelivery.
     static DeliveryQueue<TracesData> queue(
-            DeliveryQueuePolicy policy, SignalConsumer<TracesData> next, QueueObserver observer) {
-        return new DeliveryQueue<>(policy, null, SPANS, new MemoryStorage<>(), next, PROV, observer);
+            DeliveryQueuePolicy policy, SignalConsumer<TracesData> next, Measured measured) {
+        return new DeliveryQueue<>(policy, null, SPANS, new MemoryStorage<>(), next, PROV, measured.metrics());
+    }
+
+    /// What the instruments of one queue report.
+    static final class Measured implements GatewayMetrics {
+
+        private final Map<String, AtomicLong> counters = new ConcurrentHashMap<>();
+        private volatile @Nullable LongSupplier heldBytes;
+
+        QueueMetrics metrics() {
+            return new QueueMetrics(this, PROV);
+        }
+
+        long lost() {
+            return counters.get("otlp4j.exporter.queue.lost.items").get();
+        }
+
+        long refused() {
+            return counters.get("otlp4j.exporter.queue.refused.items").get();
+        }
+
+        /// The size gauge, or null while none is registered.
+        @Nullable LongSupplier heldBytes() {
+            return heldBytes;
+        }
+
+        @Override
+        public LongCounter counter(String name, String unit, String description, Map<String, String> attributes) {
+            return counters.computeIfAbsent(name, _ -> new AtomicLong())::addAndGet;
+        }
+
+        @Override
+        public DurationHistogram durationHistogram(String name, String description, Map<String, String> attributes) {
+            return _ -> { };
+        }
+
+        @Override
+        public Registration gauge(
+                String name, String unit, String description, Map<String, String> attributes, LongSupplier value) {
+            heldBytes = value;
+            return () -> heldBytes = null;
+        }
     }
 
     /// The report of a flush that must drain within five seconds.

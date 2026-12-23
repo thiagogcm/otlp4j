@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// Turns a batch into requests and delivers them.
 ///
@@ -22,7 +24,7 @@ import java.util.List;
 /// A payload leaves the storage once its request is finished.
 final class BatchDelivery<T> {
 
-    private static final System.Logger LOG = System.getLogger(BatchDelivery.class.getName());
+    private static final Logger log = LoggerFactory.getLogger(BatchDelivery.class);
 
     /// A stored payload and what it holds, read once for however many groups its batch is divided into.
     private record Loaded<T>(StoredPayload<T> stored, Payload<T> payload) {}
@@ -114,8 +116,7 @@ final class BatchDelivery<T> {
             var merged = first.payload().mergedWith(group.stream().skip(1).map(Loaded::payload).toList());
             return sizer.sizeOf(merged) <= splitter.maxBytes() ? List.of(merged) : List.of();
         } catch (RuntimeException unmergeable) {
-            LOG.log(System.Logger.Level.DEBUG,
-                    () -> group.size() + " payloads did not merge and are delivered in smaller groups", unmergeable);
+            log.debug("{} payloads did not merge and are delivered in smaller groups", group.size(), unmergeable);
             return List.of();
         }
     }
@@ -127,8 +128,7 @@ final class BatchDelivery<T> {
         try {
             return splitter.split(whole).stream().map(WeighedPayload::payload).toList();
         } catch (RuntimeException indivisible) {
-            LOG.log(System.Logger.Level.DEBUG,
-                    () -> "a payload above the request limit did not split and is delivered as it is", indivisible);
+            log.debug("a payload above the request limit did not split and is delivered as it is", indivisible);
             return List.of(loaded.payload());
         }
     }
