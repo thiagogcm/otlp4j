@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
 
 /// Keeps payloads in files, so that they survive the process and do not occupy the heap: a payload costs
@@ -56,18 +55,7 @@ final class DiskStorage<T> implements QueueStorage<T> {
     private @Nullable FileChannel lock;
     private @Nullable Segment active;
     private long nextSegment;
-    /// The bytes ever appended, which orders appends against calls to [#commit].
-    private long appended;
-    /// The part of `appended` that may never reach the device, because forcing it failed.
-    private long unforceable;
     private boolean failing;
-
-    /// Held while waiting for the device, never while appending. Taken before `this`. It is fair so that
-    /// the sender served first cannot return and wait for the device again ahead of those it could share
-    /// that wait with.
-    private final ReentrantLock forcing = new ReentrantLock(true);
-    /// The part of `appended` that is on the device. Guarded by `forcing`.
-    private long forced;
 
     /// Builds a storage that touches no file until it is opened.
     ///
@@ -194,7 +182,6 @@ final class DiskStorage<T> implements QueueStorage<T> {
                 stored.add(payload);
                 items.addAndGet(payload.items());
                 position += record.length;
-                appended += record.length;
             }
             if (failing) {
                 failing = false;
@@ -212,16 +199,12 @@ final class DiskStorage<T> implements QueueStorage<T> {
         }
     }
 
-    /// The segment to append to. The one before it is on the device before it is left, so that forcing the
-    /// active segment is enough to commit everything.
+    /// The segment to append to.
     private Segment activeSegment() throws IOException {
         if (lock == null) {
             throw new IOException("the exporter queue in " + directory + " is not open");
         }
-        if (active != null && active.size() >= segmentBytes) {
-            if (fsync) {
-                force(active);
-            }
+        if (active != null && (active.size() >= segmentBytes || active.isUnforceable())) {
             retire(active);
         }
         if (active == null) {
@@ -243,22 +226,6 @@ final class DiskStorage<T> implements QueueStorage<T> {
         }
     }
 
-    /// Forces `segment`. After a failure the system may report the next attempt as successful without
-    /// having written the data, so nothing more goes to that file and what it holds stays uncommitted.
-    private void force(Segment segment) throws IOException {
-        try {
-            segment.force();
-        } catch (IOException failure) {
-            synchronized (this) {
-                unforceable = appended;
-                if (active == segment) {
-                    retire(segment);
-                }
-            }
-            throw failure;
-        }
-    }
-
     /// Puts the entries of `parent` on the device, without which a power loss can take a new file or
     /// directory in it along with everything forced there. Not every platform can open a directory to do so.
     private static void forceEntries(Path parent) throws IOException {
@@ -273,38 +240,12 @@ final class DiskStorage<T> implements QueueStorage<T> {
         }
     }
 
-    /// Waits for the device. Senders that arrive while one waits are served together by the next wait.
     @Override
-    public void commit() throws IOException {
-        if (!fsync) {
-            return;
-        }
-        long target;
-        synchronized (this) {
-            target = appended;
-        }
-        forcing.lock();
-        try {
-            forceThrough(target);
-        } finally {
-            forcing.unlock();
-        }
-    }
-
-    /// Forces at least the first `target` appended bytes. Called holding `forcing`.
-    private void forceThrough(long target) throws IOException {
-        Segment segment;
-        long through;
-        synchronized (this) {
-            if (target <= unforceable) {
-                throw new IOException("the storage device under " + directory + " failed to take what was written");
-            }
-            segment = active;
-            through = appended;
-        }
-        if (forced < target && segment != null) {
-            force(segment);
-            forced = through;
+    public void commit(List<? extends StoredPayload<T>> stored) throws IOException {
+        if (fsync) {
+            // A submission is in one segment.
+            var last = (OnDisk) stored.getLast();
+            last.segment.forceThrough(last.end());
         }
     }
 
@@ -325,29 +266,12 @@ final class DiskStorage<T> implements QueueStorage<T> {
     }
 
     @Override
-    public long close() {
-        forcing.lock();
-        try {
-            return closeForced();
-        } finally {
-            forcing.unlock();
-        }
-    }
-
-    /// Closes the storage once nothing it acknowledged is left to force. Called holding `forcing`.
-    private synchronized long closeForced() {
+    public synchronized long close() {
         if (lock == null) {
             return 0;
         }
-        try {
-            if (fsync && forced < appended) {
-                forceThrough(appended);
-            }
-            if (active != null) {
-                retire(active);
-            }
-        } catch (IOException failure) {
-            LOG.log(System.Logger.Level.WARNING, "could not finish writing to " + directory, failure);
+        if (active != null) {
+            closeQuietly(() -> retire(active));
         }
         release();
         return items.get();
@@ -355,7 +279,7 @@ final class DiskStorage<T> implements QueueStorage<T> {
 
     private void release() {
         active = null;
-        segments.forEach(segment -> closeQuietly(segment::close));
+        segments.forEach(segment -> closeQuietly(() -> segment.close(fsync)));
         if (lock != null) {
             closeQuietly(lock::close);
             lock = null;
@@ -388,6 +312,11 @@ final class DiskStorage<T> implements QueueStorage<T> {
             this.position = position;
             this.metadataLength = metadataLength;
             this.record = record;
+        }
+
+        /// Where the record ends in the segment.
+        long end() {
+            return position + SegmentRecord.HEADER_LENGTH + metadataLength + record.payloadLength();
         }
 
         @Override
