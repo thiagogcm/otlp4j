@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.UnaryOperator;
 
 /// OTLP/HTTP with binary protobuf over HTTP/1.1, on a pool of Netty connections. Each connection
@@ -83,13 +84,16 @@ final class HttpWire implements Wire {
 
     @Override
     public Outcome send(Request request, Duration timeout) throws InterruptedException {
-        var outcome = new CompletableFuture<Outcome>().completeOnTimeout(
-                new Outcome.Failed(
-                        RetryRules.Decision.RETRY, "OTLP/HTTP export got no response within " + timeout, null),
-                timeout.toNanos(), TimeUnit.NANOSECONDS);
+        var outcome = new CompletableFuture<Outcome>();
         dispatch(new HttpExchange(request, message(request), respectHints, outcome));
         try {
-            return outcome.get();
+            return outcome.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException late) {
+            // Cancelling fails when the response has come in the meantime.
+            return outcome.cancel(false)
+                    ? new Outcome.Failed(RetryRules.Decision.RETRY,
+                            "OTLP/HTTP export got no response within " + timeout, null)
+                    : outcome.resultNow();
         } catch (InterruptedException abandoned) {
             outcome.cancel(false);
             throw abandoned;
