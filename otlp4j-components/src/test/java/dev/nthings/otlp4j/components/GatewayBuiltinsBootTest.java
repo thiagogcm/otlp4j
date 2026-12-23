@@ -10,10 +10,10 @@ import dev.nthings.otlp4j.components.routing.FilterProcessorFactory;
 import dev.nthings.otlp4j.components.routing.MatchRule;
 import dev.nthings.otlp4j.components.routing.MatchSpec;
 import dev.nthings.otlp4j.components.support.GraphReceiverFactory;
-import dev.nthings.otlp4j.components.support.TestConsumeContext;
 import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
@@ -32,10 +32,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/// Boots a real [dev.nthings.otlp4j.service.GatewayRuntime] wiring the built-in processors - memory
-/// limiter and filter - fed by an in-process receiver and terminated by capturing exporters, and proves
-/// data flows through both: the memory limiter admits under the configured threshold, and two filter
-/// branches split one mixed-resource payload so each exporter receives exactly its own service.
 @DisplayName("Built-in components booted in a gateway")
 @Timeout(30)
 class GatewayBuiltinsBootTest {
@@ -75,7 +71,7 @@ class GatewayBuiltinsBootTest {
         // One payload mixing both services, billing first: each branch must take only its own.
         var mixed = Payload.of(TRACES, new TracesData(List.of(
                 resourceSpans("billing", 2), resourceSpans("checkout", 3))));
-        var result = recv.deliver(TRACES, new TestConsumeContext(), mixed);
+        var result = recv.deliver(TRACES, ConsumeContext.defaults(), mixed);
 
         // Admitted: the memory limiter is under the configured threshold.
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);

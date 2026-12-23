@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
@@ -19,9 +20,6 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/// End-to-end behaviour of a built runtime: reading a graph-booted receiver's bound port through the
-/// runtime component lookup, the graph dump, a best-effort flush, fan-out delivery with result
-/// merging, and a connector pipeline that builds, starts, and stops.
 class RuntimeBehaviourTest {
 
     private static final ComponentId R = ComponentId.parse("otlp");
@@ -69,12 +67,11 @@ class RuntimeBehaviourTest {
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
         var result = tracesConsumer(receiver.consumers())
-                .consume(new TestConsumeContext(), payload)
+                .consume(ConsumeContext.defaults(), payload)
                 .toCompletableFuture()
                 .join();
 
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
-        // Both exporters were delivered to.
         assertThat(log.events()).contains("consume:otlpexp/a", "consume:otlpexp/b");
         runtime.shutdown(Duration.ofSeconds(5));
     }
@@ -93,7 +90,7 @@ class RuntimeBehaviourTest {
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
         var result = tracesConsumer(receiver.consumers())
-                .consume(new TestConsumeContext(), payload)
+                .consume(ConsumeContext.defaults(), payload)
                 .toCompletableFuture()
                 .join();
 
@@ -115,7 +112,7 @@ class RuntimeBehaviourTest {
         runtime.start();
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
-        tracesConsumer(receiver.consumers()).consume(new TestConsumeContext(), payload).toCompletableFuture().join();
+        tracesConsumer(receiver.consumers()).consume(ConsumeContext.defaults(), payload).toCompletableFuture().join();
 
         assertThat(log.events()).filteredOn(event -> event.startsWith("consume:"))
                 .containsExactlyInAnyOrder("consume:otlpexp/a", "consume:otlpexp/b");
@@ -136,7 +133,7 @@ class RuntimeBehaviourTest {
         runtime.start();
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
-        tracesConsumer(receiver.consumers()).consume(new TestConsumeContext(), payload).toCompletableFuture().join();
+        tracesConsumer(receiver.consumers()).consume(ConsumeContext.defaults(), payload).toCompletableFuture().join();
 
         assertThat(log.events()).filteredOn("create:redact"::equals).hasSize(2);
         assertThat(log.events()).filteredOn(event -> event.startsWith("consume:")).containsExactlyInAnyOrder(
@@ -153,7 +150,7 @@ class RuntimeBehaviourTest {
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
         var result = tracesConsumer(receiver.consumers())
-                .consume(new TestConsumeContext(), payload)
+                .consume(ConsumeContext.defaults(), payload)
                 .toCompletableFuture()
                 .join();
 
@@ -171,7 +168,6 @@ class RuntimeBehaviourTest {
         var exp1 = new Fakes.ExporterFactoryImpl("otlpexp", log, null, null);
         var exp2 = new Fakes.ExporterFactoryImpl("otlpexp", log, null, null);
 
-        // The receiver feeds both a processor branch and a direct exporter branch.
         var gw = Gateway.builder();
         var in = gw.receiver(R, recv, Fakes.Config.ok());
         var redact = gw.processor(p, processor, Fakes.Config.ok());
@@ -184,7 +180,7 @@ class RuntimeBehaviourTest {
 
         var receiver = (Fakes.ReceiverImpl) runtime.component(R).orElseThrow();
         var result = tracesConsumer(receiver.consumers())
-                .consume(new TestConsumeContext(), payload)
+                .consume(ConsumeContext.defaults(), payload)
                 .toCompletableFuture()
                 .join();
 

@@ -1,28 +1,26 @@
 package dev.nthings.otlp4j.components.routing;
 
 import static dev.nthings.otlp4j.components.support.TestPayloads.traces;
+import static dev.nthings.otlp4j.components.support.TestPayloads.withHeader;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.components.support.MaterialisationTrackingPayload;
-import dev.nthings.otlp4j.components.support.TestConsumeContext;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.TracesData;
 import org.junit.jupiter.api.Test;
 
-/// Proves the shared match engine's conjunction semantics over resource attributes, headers, and the
-/// domain-predicate escape hatch, and that only the escape hatch forces domain materialisation. Every
-/// payload here carries one `checkout` resource group, which is the group each rule is tested against.
+/// Every payload here has a single resource, `checkout`.
 class MatchRuleTest {
 
-    private static final TestConsumeContext EMPTY_CONTEXT = new TestConsumeContext();
+    private static final ConsumeContext EMPTY_CONTEXT = ConsumeContext.defaults();
 
     @Test
     void matchAllMatchesEveryPayloadRegardlessOfContext() {
         var rule = MatchRule.matchAll();
         assertThat(matches(rule, traces(1), EMPTY_CONTEXT)).isTrue();
-        assertThat(matches(rule, traces(1), TestConsumeContext.withHeader("x", "y"))).isTrue();
+        assertThat(matches(rule, traces(1), withHeader("x", "y"))).isTrue();
     }
 
     @Test
@@ -64,23 +62,23 @@ class MatchRuleTest {
     void headerExactMatch() {
         var rule = MatchRule.builder().header("X-Tenant", "acme").build();
 
-        assertThat(matches(rule, traces(1), TestConsumeContext.withHeader("x-tenant", "acme"))).isTrue();
-        assertThat(matches(rule, traces(1), TestConsumeContext.withHeader("x-tenant", "other"))).isFalse();
+        assertThat(matches(rule, traces(1), withHeader("x-tenant", "acme"))).isTrue();
+        assertThat(matches(rule, traces(1), withHeader("x-tenant", "other"))).isFalse();
         assertThat(matches(rule, traces(1), EMPTY_CONTEXT)).isFalse();
     }
 
     @Test
     void headerMatchesWhenAnyOfSeveralValuesSatisfiesTheCondition() {
         var rule = MatchRule.builder().header("x-tenant", "b").build();
-        var context = TestConsumeContext.withHeader("x-tenant", "a", "b", "c");
+        var context = withHeader("x-tenant", "a", "b", "c");
         assertThat(matches(rule, traces(1), context)).isTrue();
     }
 
     @Test
     void headerRegexMatch() {
         var rule = MatchRule.builder().headerRegex("x-tenant", "acme-.*").build();
-        assertThat(matches(rule, traces(1), TestConsumeContext.withHeader("x-tenant", "acme-prod"))).isTrue();
-        assertThat(matches(rule, traces(1), TestConsumeContext.withHeader("x-tenant", "other"))).isFalse();
+        assertThat(matches(rule, traces(1), withHeader("x-tenant", "acme-prod"))).isTrue();
+        assertThat(matches(rule, traces(1), withHeader("x-tenant", "other"))).isFalse();
     }
 
     @Test
@@ -90,8 +88,8 @@ class MatchRuleTest {
                 .header("x-tenant", "acme")
                 .build();
 
-        assertThat(matches(rule, traces(1), TestConsumeContext.withHeader("x-tenant", "acme"))).isTrue();
-        assertThat(matches(rule, traces(1), TestConsumeContext.withHeader("x-tenant", "other"))).isFalse();
+        assertThat(matches(rule, traces(1), withHeader("x-tenant", "acme"))).isTrue();
+        assertThat(matches(rule, traces(1), withHeader("x-tenant", "other"))).isFalse();
         assertThat(matches(rule, traces(1), EMPTY_CONTEXT)).isFalse();
     }
 
@@ -113,7 +111,7 @@ class MatchRuleTest {
                 .build();
         var tracked = new MaterialisationTrackingPayload<>(traces(1));
 
-        assertThat(matches(rule, tracked, TestConsumeContext.withHeader("x-tenant", "acme"))).isTrue();
+        assertThat(matches(rule, tracked, withHeader("x-tenant", "acme"))).isTrue();
         assertThat(tracked.domainRequested())
                 .as("a resource-attribute and header rule must not materialise the domain")
                 .isFalse();

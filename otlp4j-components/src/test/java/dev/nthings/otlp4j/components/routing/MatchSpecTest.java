@@ -3,18 +3,16 @@ package dev.nthings.otlp4j.components.routing;
 import static dev.nthings.otlp4j.components.support.TestPayloads.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.components.support.TestConsumeContext;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.TracesData;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
-/// Proves the spec's disjunction semantics per resource group: it matches a group when any one of its
-/// alternative rules matches that group, and an empty spec matches nothing.
 class MatchSpecTest {
 
-    private static final TestConsumeContext CTX = new TestConsumeContext();
+    private static final ConsumeContext CTX = ConsumeContext.defaults();
     private static final Attributes CHECKOUT = service("checkout");
     private static final Attributes BILLING = service("billing");
 

@@ -1,21 +1,22 @@
 package dev.nthings.otlp4j.codec;
 
-import dev.nthings.otlp4j.testing.TransportFixtures;
 import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.InstrumentationScope;
+import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
+import java.util.List;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/// Mapper-unit round-trip coverage for [TraceMapper]: spans with events/links/status present
-/// and absent, an empty `TracesData`, and a multi-resource / multi-scope payload.
 @DisplayName("TraceMapper round-trips")
 class TraceMapperRoundTripTest {
 
@@ -61,7 +62,6 @@ class TraceMapperRoundTripTest {
         return Stream.of(
                 bareSpan(),
                 spanWithEventsAndLinks(),
-                // status present but OK with empty message
                 Span.builder()
                         .traceId("0102030405060708090a0b0c0d0e0f10")
                         .spanId("0102030405060708")
@@ -84,7 +84,15 @@ class TraceMapperRoundTripTest {
     @DisplayName("Multi-resource and multi-scope trace payloads round-trip through TraceMapper")
     @Test
     void roundTripsMultipleResourcesAndScopes() {
-        var sent = TransportFixtures.traceWithScopes(3);
+        var scopes = IntStream.range(0, 3)
+                .mapToObj(i -> new TracesData.ScopeSpans(
+                        new InstrumentationScope("scope-" + i, "1.0." + i, Attributes.empty(), i),
+                        "https://schema/scope/" + i,
+                        List.of(Fixtures.span("op-" + i, Span.Kind.INTERNAL))))
+                .toList();
+        var sent = new TracesData(List.of(
+                new TracesData.ResourceSpans(Fixtures.checkoutResource(), "https://schema/r", scopes),
+                new TracesData.ResourceSpans(Resource.EMPTY, "", scopes)));
         assertThat(TRACES.toDomain(TRACES.toProto(sent)))
                 .as("multi-resource / multi-scope trace payloads must round-trip intact")
                 .isEqualTo(sent);

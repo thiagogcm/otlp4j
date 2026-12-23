@@ -53,7 +53,7 @@ class SignalSourceTest {
     }
 
     private static DeliveryResult dispatch(SignalSource<TracesData> source) {
-        return source.dispatch(new TestConsumeContext(), payload()).toCompletableFuture().join();
+        return source.dispatch(ConsumeContext.defaults(), payload()).toCompletableFuture().join();
     }
 
     @DisplayName("dispatch returns a retryable NO_CONSUMER rejection when no consumer is attached")
@@ -89,7 +89,7 @@ class SignalSourceTest {
                 throw new RuntimeException("boom");
             }
         });
-        var result = source.dispatch(new TestConsumeContext(), payload()).toCompletableFuture().join();
+        var result = source.dispatch(ConsumeContext.defaults(), payload()).toCompletableFuture().join();
         assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.message()).contains("boom");
@@ -105,7 +105,7 @@ class SignalSourceTest {
                 return CompletableFuture.failedFuture(new IllegalStateException("async boom"));
             }
         });
-        var result = source.dispatch(new TestConsumeContext(), payload()).toCompletableFuture().join();
+        var result = source.dispatch(ConsumeContext.defaults(), payload()).toCompletableFuture().join();
         assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.message()).contains("async boom");
@@ -119,7 +119,7 @@ class SignalSourceTest {
         var source = source((context, data) -> pending);
 
         var startedAt = System.nanoTime();
-        var stage = source.dispatch(new TestConsumeContext(), payload());
+        var stage = source.dispatch(ConsumeContext.defaults(), payload());
         assertThat(received("accepted")).isZero();
         var dispatchedAt = System.nanoTime();
 
@@ -139,7 +139,7 @@ class SignalSourceTest {
     void fatalErrorIsPermanent() {
         var source = source((context, data) -> CompletableFuture.failedFuture(new StackOverflowError()));
 
-        assertThat(source.dispatch(new TestConsumeContext(), payload()).toCompletableFuture())
+        assertThat(source.dispatch(ConsumeContext.defaults(), payload()).toCompletableFuture())
                 .isCompletedExceptionally();
         assertThat(received("permanent")).isEqualTo(1);
         assertThat(received("retryable")).isZero();
@@ -151,7 +151,7 @@ class SignalSourceTest {
         var hits = new AtomicInteger();
         var source = source(accepting(hits));
         var result = source.dispatch(
-                new TestConsumeContext(), Payload.of(TRACES, new TracesData(List.of())))
+                ConsumeContext.defaults(), Payload.of(TRACES, new TracesData(List.of())))
                 .toCompletableFuture().join();
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(hits.get()).isEqualTo(1);

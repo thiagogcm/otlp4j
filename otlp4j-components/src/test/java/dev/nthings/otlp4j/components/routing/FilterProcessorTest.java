@@ -1,14 +1,15 @@
 package dev.nthings.otlp4j.components.routing;
 
 import static dev.nthings.otlp4j.components.support.TestPayloads.traces;
+import static dev.nthings.otlp4j.components.support.TestPayloads.withHeader;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.components.support.MaterialisationTrackingPayload;
 import dev.nthings.otlp4j.components.support.RecordingConsumer;
-import dev.nthings.otlp4j.components.support.TestConsumeContext;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.CreateContext;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
@@ -26,7 +27,7 @@ import org.junit.jupiter.api.Test;
 
 class FilterProcessorTest {
 
-    private static final TestConsumeContext CTX = new TestConsumeContext();
+    private static final ConsumeContext CTX = ConsumeContext.defaults();
 
     private final RecordingConsumer<TracesData> next = new RecordingConsumer<>();
     private final RecordingGatewayMetrics metrics = new RecordingGatewayMetrics();
@@ -80,9 +81,9 @@ class FilterProcessorTest {
         var include = MatchSpec.of(MatchRule.builder().header("x-tenant", "acme").build());
         var processor = filterProcessor(include, MatchSpec.none());
 
-        processor.consume(TestConsumeContext.withHeader("x-tenant", "acme"), traces(1))
+        processor.consume(withHeader("x-tenant", "acme"), traces(1))
                 .toCompletableFuture().join();
-        processor.consume(TestConsumeContext.withHeader("x-tenant", "other"), traces(1))
+        processor.consume(withHeader("x-tenant", "other"), traces(1))
                 .toCompletableFuture().join();
 
         assertThat(next.received()).hasSize(1);
@@ -181,10 +182,10 @@ class FilterProcessorTest {
                 .build());
         var processor = filterProcessor(include, MatchSpec.none());
 
-        processor.consume(TestConsumeContext.withHeader("x-tenant", "other"), mixed()).toCompletableFuture().join();
+        processor.consume(withHeader("x-tenant", "other"), mixed()).toCompletableFuture().join();
         assertThat(next.received()).isEmpty();
 
-        processor.consume(TestConsumeContext.withHeader("x-tenant", "acme"), mixed()).toCompletableFuture().join();
+        processor.consume(withHeader("x-tenant", "acme"), mixed()).toCompletableFuture().join();
         assertThat(next.received()).singleElement().satisfies(forwarded ->
                 assertThat(forwarded.data().spans()).extracting(Span::name).containsExactly("c"));
     }
