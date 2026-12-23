@@ -80,7 +80,7 @@ Set request sizes, waiting time, and capacity on the [exporter config](transport
 
 ## Own the runtime
 
-`build()` returns an unstarted pipeline. Call `start()` before submission, then use `flush(timeout)` when you need a drain report and `shutdown(timeout)` or `close()` to release owned components.
+`build()` returns an unstarted pipeline. To [report its metrics](metrics.md), pass a `ComponentContext` to `build(context)`. Call `start()` before submission, then use `flush(timeout)` when you need a drain report and `shutdown(timeout)` or `close()` to release owned components.
 
 A builder freezes its definition after the first build. Further `build()` calls create independent runtimes from that definition. Submissions require a running runtime; a closed pipeline cannot restart.
 

@@ -4,18 +4,20 @@ import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import java.time.Clock;
 import java.util.Objects;
 
-/// The ambient context a gateway hands every factory through its [CreateContext]. It carries the
-/// `GatewayMetrics` handle a component reports its own health through, so no component reaches for a
-/// static registry, and a logical `Clock` a component reads time from, so time-dependent behaviour is
-/// testable with a fixed or offset clock rather than the wall clock.
+/// What a gateway lends every component it creates.
 ///
-/// @param metrics the self-observability registry, never null (use `GatewayMetrics.noop()` for none)
-/// @param clock   the logical clock the component reads time from
+/// @param metrics where the component reports its own health
+/// @param clock   the time as the component sees it
 public record ComponentContext(GatewayMetrics metrics, Clock clock) {
 
-    /// Validates that neither component is null.
+    /// Rejects nulls.
     public ComponentContext {
         Objects.requireNonNull(metrics, "metrics");
         Objects.requireNonNull(clock, "clock");
+    }
+
+    /// @return a context without metrics, on the system clock
+    public static ComponentContext defaults() {
+        return new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC());
     }
 }

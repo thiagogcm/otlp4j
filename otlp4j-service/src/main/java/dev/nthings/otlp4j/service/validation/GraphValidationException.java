@@ -1,42 +1,28 @@
 package dev.nthings.otlp4j.service.validation;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
-/// The exception a [dev.nthings.otlp4j.service.GatewayBuilder] throws when a configuration fails
-/// validation. It carries the full list of [Diagnostic]s so a caller sees every problem at once.
-/// Validation always runs, and this exception is always thrown, before any component is constructed,
-/// so a rejected configuration never leaves a half-built gateway behind. This type reports otlp4j
-/// diagnostics only; a cycle the internal graph refuses is converted to a
-/// [DiagnosticCode#CYCLE_DETECTED] diagnostic rather than escaping.
+/// Thrown when a gateway is wired in a way that cannot work, with every problem found. It is thrown before
+/// any component is created.
 public final class GraphValidationException extends RuntimeException {
 
     private final transient List<Diagnostic> diagnostics;
 
-    /// Builds the exception from a non-empty list of diagnostics.
-    ///
-    /// @param diagnostics the collected diagnostics, at least one
+    /// @param diagnostics the problems, at least one
     public GraphValidationException(List<Diagnostic> diagnostics) {
         super(summarize(diagnostics));
         this.diagnostics = List.copyOf(diagnostics);
     }
 
-    /// The collected diagnostics, in the order they were found.
-    ///
-    /// @return the immutable diagnostic list
+    /// @return the problems, in the order they were found
     public List<Diagnostic> diagnostics() {
         return diagnostics;
     }
 
     private static String summarize(List<Diagnostic> diagnostics) {
-        if (diagnostics == null || diagnostics.isEmpty()) {
-            throw new IllegalArgumentException("a validation exception requires at least one diagnostic");
-        }
-        var sb = new StringBuilder("gateway configuration is invalid (")
-                .append(diagnostics.size())
-                .append(diagnostics.size() == 1 ? " diagnostic):" : " diagnostics):");
-        for (var d : diagnostics) {
-            sb.append("\n  - ").append(d);
-        }
-        return sb.toString();
+        return diagnostics.stream().map(diagnostic -> "\n  - " + diagnostic).collect(Collectors.joining("",
+                "gateway configuration is invalid (" + diagnostics.size()
+                        + (diagnostics.size() == 1 ? " diagnostic):" : " diagnostics):"), ""));
     }
 }

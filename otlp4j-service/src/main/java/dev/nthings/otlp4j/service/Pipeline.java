@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.service;
 
 import dev.nthings.otlp4j.core.component.ComponentConfig;
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
 import dev.nthings.otlp4j.core.component.ProcessorFactory;
@@ -117,10 +118,20 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
             return this;
         }
 
+        /// Creates an unstarted pipeline that reports no metrics.
+        ///
+        /// @return the pipeline
         public Pipeline<T> build() {
+            return build(ComponentContext.defaults());
+        }
+
+        /// Creates an unstarted pipeline.
+        ///
+        /// @param context the metrics and clock its components use
+        /// @return the pipeline
+        public Pipeline<T> build(ComponentContext context) {
+            Objects.requireNonNull(context, "context");
             if (exporters.isEmpty()) {
-                // Checked here so the failure names the pipeline step to add, and so the definition
-                // is not frozen without its exporter.
                 throw new IllegalStateException(
                         "pipeline has no exporter; add at least one with to(...) before build()");
             }
@@ -130,7 +141,7 @@ public final class Pipeline<T> implements TelemetryInput<T>, AutoCloseable {
                         .to(exporters.toArray(ExporterHandle[]::new)));
                 built = true;
             }
-            return new Pipeline<>(gateway.build(), input);
+            return new Pipeline<>(gateway.build(context), input);
         }
 
         private void checkMutable() {

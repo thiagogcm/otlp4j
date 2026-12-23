@@ -58,7 +58,7 @@ public final class GatewayRuntime implements AutoCloseable {
         for (var ref : components) {
             byKey.putIfAbsent(ref.key(), ref.component());
             if (seen.put(ref.component(), Boolean.TRUE) == null) {
-                downstreamFirst.add(new ComponentLifecycle(ref.id(), ref.component(), losses));
+                downstreamFirst.add(new ComponentLifecycle(ref.key().id(), ref.component(), losses));
             }
         }
     }

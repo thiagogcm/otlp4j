@@ -1,8 +1,6 @@
 package dev.nthings.otlp4j.service.validation;
 
-/// The classified reasons a gateway is rejected before any component is constructed. A pipeline is
-/// wired from typed handles, so it cannot name an unregistered component or use one in the wrong
-/// position; these codes cover what the handle types cannot express.
+/// The kinds of problem a [Diagnostic] reports. They cover what the handle types cannot rule out.
 public enum DiagnosticCode {
 
     /// A pipeline has no receivers, no processors, and no exporters.
@@ -34,10 +32,8 @@ public enum DiagnosticCode {
     /// upstream to consume.
     CONNECTOR_USED_AS_RECEIVER_ONLY,
 
-    /// A connector's exporting pipelines span more than one distinct input signal, or its receiving
-    /// pipelines span more than one distinct output signal, so it would bridge more than one distinct
-    /// signal pair. One connector instance bridges one signal pair, so it cannot attribute several
-    /// input or output signals to one shared instance.
+    /// The pipelines that feed a connector, or those it feeds, carry more than one signal. One connector
+    /// bridges one pair of signals.
     CONNECTOR_MULTIPLE_DISTINCT_PAIRS,
 
     /// The same processor id appears more than once in one pipeline's processor list.
