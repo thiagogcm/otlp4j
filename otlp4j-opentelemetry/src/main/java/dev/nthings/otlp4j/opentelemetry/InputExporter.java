@@ -5,6 +5,8 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
@@ -14,6 +16,12 @@ abstract class InputExporter<T> {
     private static final Duration FLUSH_TIMEOUT = Duration.ofSeconds(10);
 
     private final TelemetryInput<T> input;
+
+
+    /// Held for reading while a batch is taken and submitted, so that a shutdown can wait for the
+    /// submissions it did not refuse.
+    private final ReadWriteLock submissions = new ReentrantReadWriteLock();
+
     private volatile @Nullable CompletableResultCode shutdown;
 
     InputExporter(TelemetryInput<T> input) {
@@ -26,6 +34,16 @@ abstract class InputExporter<T> {
         if (shutdown != null) {
             return CompletableResultCode.ofFailure();
         }
+        submissions.readLock().lock();
+        try {
+            // The shutdown may have begun while this thread waited for the lock.
+            return shutdown == null ? submitNow(snapshot) : CompletableResultCode.ofFailure();
+        } finally {
+            submissions.readLock().unlock();
+        }
+    }
+
+    private CompletableResultCode submitNow(Supplier<T> snapshot) {
         var result = new CompletableResultCode();
         try {
             var batch = snapshot.get();
@@ -48,22 +66,25 @@ abstract class InputExporter<T> {
     }
 
     public final CompletableResultCode flush() {
-        return shutdown == null ? flushInput() : CompletableResultCode.ofFailure();
+        return shutdown == null ? flushInput(new CompletableResultCode()) : CompletableResultCode.ofFailure();
     }
 
     /// Refuses further exports and waits for the ones before.
     public final synchronized CompletableResultCode shutdown() {
         var stopping = shutdown;
         if (stopping == null) {
-            stopping = flushInput();
+            stopping = new CompletableResultCode();
             shutdown = stopping;
+            flushInput(stopping);
         }
         return stopping;
     }
 
-    private CompletableResultCode flushInput() {
-        var result = new CompletableResultCode();
+    /// Flushes what was submitted before this call.
+    private CompletableResultCode flushInput(CompletableResultCode result) {
         Thread.ofVirtual().name("otlp4j-sdk-flush").start(() -> {
+            submissions.writeLock().lock();
+            submissions.writeLock().unlock();
             try {
                 var report = input.flush(FLUSH_TIMEOUT);
                 if (report.isSuccess()) {
