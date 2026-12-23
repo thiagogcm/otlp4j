@@ -140,6 +140,16 @@ class OtlpGrpcConformanceTest {
     }
 
     @Test
+    void profileWithUnknownStackReturnsInvalidArgument() {
+        try (var client = accepting()) {
+            var request = WireSignal.profileWithUnknownStack();
+
+            assertThat(client.export(PROFILES, request, new Metadata(), CallOptions.DEFAULT).code())
+                    .isEqualTo(Status.Code.INVALID_ARGUMENT);
+        }
+    }
+
+    @Test
     void gzipRequestReturnsOk() {
         try (var client = accepting()) {
             var gzip = CallOptions.DEFAULT.withCompression("gzip");
