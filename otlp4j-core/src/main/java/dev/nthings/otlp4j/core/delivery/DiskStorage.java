@@ -101,13 +101,7 @@ final class DiskStorage<T> implements QueueStorage<T> {
 
     @Override
     public synchronized List<Recovered<T>> open() throws IOException {
-        if (directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-            // Telemetry and the client headers stored with it are nobody else's to read.
-            Files.createDirectories(directory,
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-        } else {
-            Files.createDirectories(directory);
-        }
+        createDirectory();
         lock = lock();
         try {
             var recovered = new ArrayList<Recovered<T>>();
@@ -130,6 +124,25 @@ final class DiskStorage<T> implements QueueStorage<T> {
         } catch (IOException | RuntimeException failure) {
             release();
             throw failure;
+        }
+    }
+
+    private void createDirectory() throws IOException {
+        var missing = new ArrayList<Path>();
+        for (var path = directory.toAbsolutePath(); path != null && !Files.exists(path); path = path.getParent()) {
+            missing.add(path);
+        }
+        if (directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            // Telemetry and the client headers stored with it are nobody else's to read.
+            Files.createDirectories(directory,
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        } else {
+            Files.createDirectories(directory);
+        }
+        if (fsync) {
+            for (var created : missing) {
+                forceEntries(created.getParent());
+            }
         }
     }
 
@@ -216,7 +229,7 @@ final class DiskStorage<T> implements QueueStorage<T> {
             nextSegment++;
             segments.add(active);
             if (fsync) {
-                forceDirectory();
+                forceEntries(directory);
             }
         }
         return active;
@@ -246,11 +259,12 @@ final class DiskStorage<T> implements QueueStorage<T> {
         }
     }
 
-    /// Puts the entry of a new file on the device, where the platform can open a directory to do so.
-    private void forceDirectory() throws IOException {
+    /// Puts the entries of `parent` on the device, without which a power loss can take a new file or
+    /// directory in it along with everything forced there. Not every platform can open a directory to do so.
+    private static void forceEntries(Path parent) throws IOException {
         FileChannel channel;
         try {
-            channel = FileChannel.open(directory, StandardOpenOption.READ);
+            channel = FileChannel.open(parent, StandardOpenOption.READ);
         } catch (IOException unsupported) {
             return;
         }
