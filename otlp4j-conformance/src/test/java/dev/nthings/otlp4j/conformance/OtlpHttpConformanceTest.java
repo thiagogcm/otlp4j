@@ -200,6 +200,15 @@ class OtlpHttpConformanceTest {
     }
 
     @Test
+    void profileWithUnknownStackReturns400() {
+        try (var client = accepting()) {
+            var request = client.post(PROFILES, PROTOBUF, WireSignal.profileWithUnknownStack());
+
+            assertThat(client.send(request).statusCode()).isEqualTo(400);
+        }
+    }
+
+    @Test
     void unknownContentTypeReturns415() {
         try (var client = accepting()) {
             assertThat(client.send(client.post(TRACES, "text/plain", TRACES.request())).statusCode())

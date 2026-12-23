@@ -17,11 +17,6 @@ import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
-import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
-import io.opentelemetry.proto.profiles.v1development.Profile;
-import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
-import io.opentelemetry.proto.profiles.v1development.Sample;
-import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -242,28 +237,6 @@ class HttpReceiverWireTest {
             assertThat(refused.status()).isEqualTo(400);
             assertThat(Status.parseFrom(refused.body()).getMessage()).contains("otlp-profiles-development-version");
         }
-    }
-
-    @DisplayName("a dangling dictionary reference is the sender's error")
-    @Test
-    void danglingReference() throws Exception {
-        var port = receiver(OtlpReceiverConfig.builder(), PROFILES,
-                Consumers.record(PROFILES, new AtomicReference<>())).port();
-        var body = danglingProfilesRequest().toByteArray();
-        try (var client = new Client(port)) {
-            client.send(concat(head("/v1development/profiles", "Content-Length: " + body.length), body));
-
-            assertThat(client.receive().status()).isEqualTo(400);
-        }
-    }
-
-    /// A well-formed request whose only sample refers to a stack its dictionary does not have.
-    static ExportProfilesServiceRequest danglingProfilesRequest() {
-        return ExportProfilesServiceRequest.newBuilder()
-                .addResourceProfiles(ResourceProfiles.newBuilder().addScopeProfiles(ScopeProfiles.newBuilder()
-                        .addProfiles(Profile.newBuilder()
-                                .addSamples(Sample.newBuilder().setStackIndex(9).addValues(1L)))))
-                .build();
     }
 
     private static byte[] gzip(byte[] body) throws IOException {

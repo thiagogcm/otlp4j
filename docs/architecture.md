@@ -122,7 +122,7 @@ Profiles follow the same rules outside the queue, with one more step in each con
 
 ## JPMS encapsulation
 
-The codec package is qualified-exported to the bundled transport. Generated message packages are qualified-exported to codec and transport. These are implementation permissions, not an application-facing protobuf API.
+The codec is exported only to the transport. The generated messages are exported only to the codec, and the generated services to both. Applications cannot use any of them.
 
 The optional SDK bridge exports the official SDK interfaces that appear in its public adapter signatures. Applications that do not use the bridge do not need those SDK dependencies.
 

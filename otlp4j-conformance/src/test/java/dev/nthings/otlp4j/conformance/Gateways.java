@@ -36,9 +36,12 @@ final class Gateways implements AfterAllCallback {
 
     private final List<GatewayRuntime> running = new CopyOnWriteArrayList<>();
 
-    /// Accepts every payload.
+    /// Reads the batch of every payload and accepts it.
     static ExporterFactory.Terminal accept() {
-        return answer(DeliveryResult::accepted);
+        return (_, payload, provenance) -> {
+            payload.data();
+            return DeliveryResult.acceptedStage(provenance);
+        };
     }
 
     /// Gives every payload the same result.

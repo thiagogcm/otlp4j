@@ -5,7 +5,6 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.PROFILES;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
@@ -27,10 +26,6 @@ import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.TransportFixtures;
 import dev.nthings.otlp4j.transport.Compression;
-import io.grpc.Status;
-import io.grpc.StatusRuntimeException;
-import io.grpc.netty.NettyChannelBuilder;
-import io.opentelemetry.proto.collector.profiles.v1development.ProfilesServiceGrpc;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -84,20 +79,6 @@ class GrpcTransportTest {
         assertThat(metrics.get()).isEqualTo(sentMetrics);
         assertThat(logs.get()).isEqualTo(sentLogs);
         assertThat(profiles.get()).isEqualTo(sentProfiles);
-    }
-
-    @DisplayName("a dangling dictionary reference is the sender's error")
-    @Test
-    void danglingReferenceYieldsInvalidArgument() {
-        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
-                .route(PROFILES, Consumers.record(PROFILES, new AtomicReference<>())));
-        var channel = NettyChannelBuilder.forAddress("localhost", receiver.port()).usePlaintext().build();
-        cleanup.client(channel::shutdownNow);
-        var stub = ProfilesServiceGrpc.newBlockingStub(channel);
-
-        assertThatThrownBy(() -> stub.export(HttpReceiverWireTest.danglingProfilesRequest()))
-                .isInstanceOfSatisfying(StatusRuntimeException.class, failure ->
-                        assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
     }
 
     @DisplayName("a consumer that throws an Error gives its admission permit back")

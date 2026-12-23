@@ -12,7 +12,10 @@ import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.collector.trace.v1.TraceServiceGrpc;
 import io.opentelemetry.proto.logs.v1.ResourceLogs;
 import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
+import io.opentelemetry.proto.profiles.v1development.Profile;
 import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
+import io.opentelemetry.proto.profiles.v1development.Sample;
+import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
 import io.opentelemetry.proto.trace.v1.ResourceSpans;
 import java.io.ByteArrayInputStream;
 import java.util.OptionalLong;
@@ -90,6 +93,16 @@ enum WireSignal {
     /// A valid export request with `padding` bytes added.
     byte[] request(int padding) {
         return request.apply("x".repeat(padding)).toByteArray();
+    }
+
+    /// A profile whose sample names a stack that is not in the request.
+    static byte[] profileWithUnknownStack() {
+        return ExportProfilesServiceRequest.newBuilder()
+                .addResourceProfiles(ResourceProfiles.newBuilder().addScopeProfiles(ScopeProfiles.newBuilder()
+                        .addProfiles(Profile.newBuilder()
+                                .addSamples(Sample.newBuilder().setStackIndex(9).addValues(1L)))))
+                .build()
+                .toByteArray();
     }
 
     /// The number of items that a response in protobuf rejects, or empty when it reports a full success.
