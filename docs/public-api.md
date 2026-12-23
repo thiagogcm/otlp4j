@@ -32,7 +32,7 @@ All packages below have the prefix `dev.nthings.otlp4j.core`.
 | `.consumer` | `ConsumeContext`, `RequestContext`, `ClientMetadata`, `Deadline` | Request metadata, time budget, cancellation |
 | `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector<I>` | Lifecycle and processing components |
 | `.component` | Component factories, `ComponentConfig`, `ComponentId`, `ComponentKind` | Construction, configuration, identity |
-| `.component` | `ComponentContext`, `CreateContext`, `FlushContext`, `ShutdownContext`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |
+| `.component` | `ComponentContext`, `CreateContext`, `TimeBudget`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |
 | `.result` | `DeliveryResult`, `Disposition`, `DeliveryReason`, `Provenance`, `FlushReport`, `LossLedger` | Delivery and drain outcomes |
 | `.policy` | `BatchPolicy`, `DeliveryQueuePolicy`, `PersistencePolicy`, `OverflowPolicy`, `RetryPolicy`, `RedeliveryPolicy`, `BackoffPolicy`, `TimeoutPolicy` | Immutable policy values |
 | `.delivery` | `QueuedExporter<T>`, `QueueObserver` | Decorator that gives an exporter a byte-bounded queue with batching, optional redelivery, and optional persistence, and the observer of its losses, refusals, restarts, and size |
@@ -62,9 +62,11 @@ The core includes helpers for small components:
 
 The [first pipeline](getting-started.md#run-a-first-pipeline) demonstrates a terminal callback. Use a full component implementation when you need owned resources, scheduling, buffering, or custom lifecycle. To give your own exporter a queue, wrap it in a `QueuedExporter` in its factory; see [Exporter queues](delivery.md#exporter-queues).
 
-A component receives its metrics handle and clock through the `CreateContext` its factory is given, so `start()` takes no arguments. A processor, an exporter, and a connector are each a `SignalConsumer` of the signal they accept; a connector emits into the consumer it was created with.
+`start()`, `flush(budget)`, and `shutdown(budget)` may block, because the gateway calls them on virtual threads. Their defaults do nothing, so a component without resources or buffered telemetry implements none of them, and an exporter can be a lambda. A `TimeBudget` counts from the moment the operation began, so pass it on rather than computing deadlines.
 
-Implementations must return non-null completion stages and outcomes, release resources during shutdown, and report delayed losses when flushing buffered work. A buffering component records each loss after acknowledgement in a `LossLedger` and takes its contents into the report of a flush that completes, so a loss is reported exactly once even when a flush times out.
+A component receives its metrics handle and clock through the `CreateContext` its factory is given. A processor, an exporter, and a connector are each a `SignalConsumer` of the signal they accept; a connector emits into the consumer it was created with.
+
+Implementations must return a non-null stage and outcome for each payload, release resources during shutdown, and report delayed losses when flushing buffered work. A buffering component records each loss after acknowledgement in a `LossLedger` and takes its contents into the report of a flush that completes, so a loss is reported exactly once even when a flush times out.
 
 A custom receiver opens a `RequestContext` per request with the request's own cancellation signal, and closes it once the response is settled. Preserve request context until ownership transfers. Use the rules in [Delivery and lifecycle](delivery.md) rather than inventing another acknowledgement contract.
 

@@ -73,9 +73,9 @@ The adapter borrows its `TelemetryInput`. It neither starts nor closes that inpu
 | Export returns `Rejected` | SDK export reports failure |
 | Export throws or completes exceptionally | SDK export reports failure |
 | `flush()` | Flush the input with a ten-second budget; fail if the report is unsuccessful |
-| `shutdown()` | Stop accepting adapter exports, wait for outstanding submissions, and flush within one ten-second budget |
+| `shutdown()` | Stop accepting exports, then flush, which waits for the outstanding ones |
 
-Shutdown is idempotent and preserves its result. It fails if pending submissions do not settle within the budget. A custom input must complete its submission stages and implement meaningful flush behavior. An exporter queue acknowledges on admission, so SDK export reports success at that point and input flush reports later losses. The [OTLP exporter queues by default](delivery.md#exporter-queues).
+Shutdown is idempotent and preserves its result. The adapter flushes on a virtual thread, so neither call blocks the SDK. A custom input must implement the `flush(timeout)` contract: wait for the batches submitted before the call, and return or throw within the timeout. An exporter queue acknowledges on admission, so SDK export reports success at that point and input flush reports later losses. The [OTLP exporter queues by default](delivery.md#exporter-queues).
 
 The direct adapter callback maps partial success to SDK success to avoid replaying accepted items. See [Delivery and lifecycle](delivery.md) for the detailed domain outcomes.
 

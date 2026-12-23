@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.transport;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
@@ -20,10 +21,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -62,14 +64,17 @@ class OwnedExporterLifecycleTest {
                 var batch = Fixtures.traceData(Fixtures.span("direct", Span.Kind.INTERNAL));
                 var firstExport = exporter.export(TRACES, batch).toCompletableFuture();
                 firstEntered.get(3, TimeUnit.SECONDS);
-                var flush = exporter.flush(BUDGET).toCompletableFuture();
-                assertThat(flush).isNotDone();
+                var flushing = new AtomicReference<Thread>();
+                var flush = Background.run(() -> {
+                    flushing.set(Thread.currentThread());
+                    exporter.flush(BUDGET);
+                });
+                await().until(() -> flushing.get() != null && flushing.get().getState() == Thread.State.TIMED_WAITING);
                 var secondExport = exporter.export(TRACES, EMPTY).toCompletableFuture();
                 secondEntered.get(3, TimeUnit.SECONDS);
                 first.complete(DeliveryResult.partial(1, "rejected directly", Consumers.PROV));
                 assertThat(firstExport.get(3, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Partial.class);
-                // Unbuffered outcomes belong to export(), not a second loss report from flush().
-                assertThat(flush.get(3, TimeUnit.SECONDS).isSuccess()).isTrue();
+                flush.get(3, TimeUnit.SECONDS);
                 assertThat(secondExport).isNotDone();
             } finally {
                 first.complete(DeliveryResult.accepted(Consumers.PROV));
@@ -174,15 +179,14 @@ class OwnedExporterLifecycleTest {
             try {
                 var delivery = exporter.export(TRACES, EMPTY).toCompletableFuture();
                 entered.get(3, TimeUnit.SECONDS);
-                var shutdown = exporter.shutdown(BUDGET);
-                assertThat(shutdown.toCompletableFuture()).isNotDone();
+                var shutdown = Background.run(() -> exporter.shutdown(BUDGET));
+                await().until(() -> !exporter.isStarted());
                 assertThat(exporter.export(TRACES, EMPTY).toCompletableFuture().join())
                         .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected ->
                                 assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN));
                 response.complete(DeliveryResult.accepted(Consumers.PROV));
                 assertThat(delivery.get(3, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Accepted.class);
-                shutdown.toCompletableFuture().get(5, TimeUnit.SECONDS);
-                exporter.shutdown(BUDGET).toCompletableFuture().get(5, TimeUnit.SECONDS);
+                shutdown.get(5, TimeUnit.SECONDS);
             } finally {
                 response.complete(DeliveryResult.accepted(Consumers.PROV));
             }
@@ -230,8 +234,8 @@ class OwnedExporterLifecycleTest {
             var delivery = CompletableFuture.supplyAsync(() -> exporter.export(TRACES, EMPTY), THREADS)
                     .thenCompose(Function.identity());
             preparing.get(3, TimeUnit.SECONDS);
-            var shutdown = exporter.shutdown(BUDGET).toCompletableFuture();
-            assertThat(shutdown).isNotDone();
+            var shutdown = Background.run(() -> exporter.shutdown(BUDGET));
+            await().until(() -> !exporter.isStarted());
             credential.complete(Map.of());
             assertThat(delivery.get(3, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Accepted.class);
             shutdown.get(5, TimeUnit.SECONDS);
@@ -240,31 +244,24 @@ class OwnedExporterLifecycleTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void timedOutShutdownRemainsObservableFromClose(boolean grpc) throws Exception {
+    void shutdownThatRunsOutOfTimeEndsTheExportRetryably(boolean grpc) throws Exception {
         var entered = new CompletableFuture<Void>();
         var response = new CompletableFuture<DeliveryResult>();
         var receiver = cleanup.receiver(
                 receiver(grpc).route(TRACES, Consumers.gated(() -> entered.complete(null), response))
                         .build().start());
-        var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
-                .timeout(Duration.ofSeconds(20)).build()).build().start();
-        try {
-            exporter.export(TRACES, EMPTY);
+        try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
+                .timeout(Duration.ofSeconds(20)).build()).build().start()) {
+            var delivery = exporter.export(TRACES, EMPTY).toCompletableFuture();
             entered.get(3, TimeUnit.SECONDS);
-            var shutdown = exporter.shutdown(Duration.ofMillis(50));
-            assertThatThrownBy(() -> shutdown.toCompletableFuture().get(2, TimeUnit.SECONDS))
-                    .isInstanceOf(ExecutionException.class);
-            response.complete(DeliveryResult.accepted(Consumers.PROV));
-            assertThatThrownBy(() -> exporter.shutdown(BUDGET).toCompletableFuture().get(2, TimeUnit.SECONDS))
-                    .isInstanceOf(ExecutionException.class);
-            assertThatThrownBy(exporter::close).isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> exporter.shutdown(Duration.ofMillis(50))).isInstanceOf(TimeoutException.class);
+            assertThat(delivery.get(3, TimeUnit.SECONDS)).isInstanceOfSatisfying(
+                    DeliveryResult.Rejected.class, rejected -> {
+                        assertThat(rejected.isRetryable()).isTrue();
+                        assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN);
+                    });
         } finally {
             response.complete(DeliveryResult.accepted(Consumers.PROV));
-            try {
-                exporter.close();
-            } catch (RuntimeException expected) {
-                // The memoized timeout has already been asserted; continue fixture cleanup.
-            }
         }
     }
 

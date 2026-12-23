@@ -96,14 +96,14 @@ class PersistentExporterWireTest {
         submit(first, "acme", "a1");
         submit(first, "globex", "g1");
         submit(first, "acme", "a2");
-        first.shutdown(BUDGET).toCompletableFuture().join();
+        first.shutdown(BUDGET);
         assertThat(received).isEmpty();
 
         up.set(true);
         var second = pipeline(config);
         second.start();
 
-        assertThat(second.flush(BUDGET).toCompletableFuture().join().isSuccess()).isTrue();
+        assertThat(second.flush(BUDGET).isSuccess()).isTrue();
         assertThat(received).containsExactlyInAnyOrder("acme:a1", "acme:a2", "globex:g1");
     }
 
@@ -118,7 +118,7 @@ class PersistentExporterWireTest {
         assertThatThrownBy(() -> pipeline(config).start()).hasStackTraceContaining("in use by another running exporter");
 
         submit(first, "acme", "still-works");
-        assertThat(first.flush(BUDGET).toCompletableFuture().join().isSuccess()).isTrue();
+        assertThat(first.flush(BUDGET).isSuccess()).isTrue();
         assertThat(received).containsExactly("acme:still-works");
     }
 }

@@ -3,7 +3,6 @@ package dev.nthings.otlp4j.components.routing;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Processor;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -11,7 +10,6 @@ import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.Attributes;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Predicate;
 
@@ -73,15 +71,5 @@ public final class FilterProcessor<T> implements Processor<T> {
         }
         return next.consume(context, data.withData(
                 signal.filterResources(data.data(), resource -> keep.test(resource.attributes()))));
-    }
-
-    @Override
-    public CompletionStage<Void> start() {
-        return CompletableFuture.completedFuture(null);
-    }
-
-    @Override
-    public CompletionStage<Void> shutdown(ShutdownContext context) {
-        return CompletableFuture.completedFuture(null);
     }
 }

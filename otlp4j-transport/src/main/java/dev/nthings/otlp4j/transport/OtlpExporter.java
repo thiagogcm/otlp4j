@@ -4,8 +4,7 @@ import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Exporter;
-import dev.nthings.otlp4j.core.component.FlushContext;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.delivery.QueuedExporter;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
@@ -26,6 +25,7 @@ import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -129,7 +129,7 @@ public final class OtlpExporter implements AutoCloseable {
         // The client's timer bounds the export by the budget and settles it as a retryable timeout, so a
         // deadline the context reports as cancellation is left to that timer: only an explicit
         // cancellation cancels the stage.
-        var delivery = client.export(encoded, context.metadata(), provenance, budget).toCompletableFuture();
+        var delivery = client.export(encoded, context.metadata(), provenance, TimeBudget.of(budget)).toCompletableFuture();
         delivery.whenComplete((result, failure) ->
                 metrics.recordSend(
                         encoded, PayloadWire.size(encoded), System.nanoTime() - startedAt, result, failure));
@@ -141,23 +141,28 @@ public final class OtlpExporter implements AutoCloseable {
         return delivery;
     }
 
-    /** Flushes in-flight exports and returns an empty report because the wire client has no buffer. */
-    public CompletionStage<FlushReport> flush(Duration timeout) {
-        Objects.requireNonNull(timeout, "timeout");
-        if (timeout.isNegative()) {
-            throw new IllegalArgumentException("timeout must be non-negative");
-        }
-        return client.flush(timeout);
+    /**
+     * Waits for the exports in flight. Each has reported its own outcome.
+     *
+     * @throws TimeoutException when they outlast {@code timeout}; they go on
+     */
+    public void flush(Duration timeout) throws InterruptedException, TimeoutException {
+        client.flush(TimeBudget.of(timeout));
     }
 
-    /** Drains in-flight exports and releases wire resources within {@code timeout}. */
-    public CompletionStage<Void> shutdown(Duration timeout) {
-        return client.shutdown(timeout);
+    /**
+     * Refuses further exports, waits for the ones in flight, and closes the connections.
+     *
+     * @throws TimeoutException when exports outlast {@code timeout}; they end with a retryable result
+     */
+    public void shutdown(Duration timeout) throws InterruptedException, TimeoutException {
+        client.shutdown(TimeBudget.of(timeout));
     }
 
+    /** Shuts down within ten seconds. */
     @Override
     public void close() {
-        shutdown(DEFAULT_CLOSE_TIMEOUT).toCompletableFuture().join();
+        Closing.within(DEFAULT_CLOSE_TIMEOUT, this::shutdown);
     }
 
     /** Creates a graph exporter facet for one signal, exporting each payload synchronously. */
@@ -200,9 +205,10 @@ public final class OtlpExporter implements AutoCloseable {
                 queue.persistence());
     }
 
-    private CompletionStage<Void> releaseFacet(Duration timeout) {
-        var remaining = facetReferences.updateAndGet(count -> count > 0 ? count - 1 : 0);
-        return remaining == 0 ? shutdown(timeout) : CompletableFuture.completedFuture(null);
+    private void releaseFacet(TimeBudget budget) throws InterruptedException, TimeoutException {
+        if (facetReferences.updateAndGet(count -> count > 0 ? count - 1 : 0) == 0) {
+            client.shutdown(budget);
+        }
     }
 
     /**
@@ -258,22 +264,21 @@ public final class OtlpExporter implements AutoCloseable {
         }
 
         @Override
-        public CompletionStage<Void> start() {
+        public void start() {
             owner.start();
-            return CompletableFuture.completedFuture(null);
         }
 
         @Override
-        public CompletionStage<FlushReport> flush(FlushContext context) {
-            return owner.flush(context.deadline());
+        public FlushReport flush(TimeBudget budget) throws InterruptedException, TimeoutException {
+            owner.client.flush(budget);
+            return FlushReport.empty();
         }
 
         @Override
-        public CompletionStage<Void> shutdown(ShutdownContext context) {
-            if (!released.compareAndSet(false, true)) {
-                return CompletableFuture.completedFuture(null);
+        public void shutdown(TimeBudget budget) throws InterruptedException, TimeoutException {
+            if (released.compareAndSet(false, true)) {
+                owner.releaseFacet(budget);
             }
-            return owner.releaseFacet(context.deadline());
         }
 
         @Override

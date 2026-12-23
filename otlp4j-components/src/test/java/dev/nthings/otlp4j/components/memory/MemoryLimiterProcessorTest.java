@@ -7,7 +7,7 @@ import dev.nthings.otlp4j.components.internal.MemoryLimiter;
 import dev.nthings.otlp4j.components.support.RecordingConsumer;
 import dev.nthings.otlp4j.components.support.TestConsumeContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class MemoryLimiterProcessorTest {
 
     private static final ConsumeContext CTX = new TestConsumeContext();
-    private static final ShutdownContext SHUTDOWN = new ShutdownContext(Duration.ofSeconds(5));
+    private static final TimeBudget SHUTDOWN = TimeBudget.of(Duration.ofSeconds(5));
     private static final Duration CHECK_INTERVAL = Duration.ofSeconds(1);
     private static final Duration RETRY_AFTER = Duration.ofSeconds(2);
 
@@ -100,16 +100,16 @@ class MemoryLimiterProcessorTest {
     @Test
     void startPerformsAnInitialSampleSoTheFirstPayloadSeesTheCurrentState() {
         used.set(250);
-        processor.start().toCompletableFuture().join();
+        processor.start();
 
         assertThat(consume()).isInstanceOf(DeliveryResult.Rejected.class);
 
-        processor.shutdown(SHUTDOWN).toCompletableFuture().join();
+        processor.shutdown(SHUTDOWN);
     }
 
     @Test
     void refusesAfterShutdownWithARetryableShuttingDownResult() {
-        processor.shutdown(SHUTDOWN).toCompletableFuture().join();
+        processor.shutdown(SHUTDOWN);
 
         var result = consume();
 
@@ -122,8 +122,8 @@ class MemoryLimiterProcessorTest {
 
     @Test
     void shutdownIsIdempotent() {
-        processor.shutdown(SHUTDOWN).toCompletableFuture().join();
-        processor.shutdown(SHUTDOWN).toCompletableFuture().join();
+        processor.shutdown(SHUTDOWN);
+        processor.shutdown(SHUTDOWN);
     }
 
     private DeliveryResult consume() {

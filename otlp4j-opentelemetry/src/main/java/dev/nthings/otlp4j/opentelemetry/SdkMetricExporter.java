@@ -8,11 +8,11 @@ import io.opentelemetry.sdk.metrics.data.AggregationTemporality;
 import io.opentelemetry.sdk.metrics.data.MetricData;
 import io.opentelemetry.sdk.metrics.export.AggregationTemporalitySelector;
 import io.opentelemetry.sdk.metrics.export.MetricExporter;
-import java.time.Duration;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 
-final class SdkMetricExporter extends ExportLifecycle<MetricsData> implements MetricExporter {
+final class SdkMetricExporter extends InputExporter<MetricsData> implements MetricExporter {
 
     private final AggregationTemporalitySelector temporalitySelector;
 
@@ -22,33 +22,14 @@ final class SdkMetricExporter extends ExportLifecycle<MetricsData> implements Me
         this.temporalitySelector = Objects.requireNonNull(temporalitySelector, "temporalitySelector");
     }
 
-    SdkMetricExporter(
-            TelemetryInput<MetricsData> input,
-            AggregationTemporalitySelector temporalitySelector,
-            Duration shutdownTimeout) {
-        super(input, shutdownTimeout);
-        this.temporalitySelector = Objects.requireNonNull(temporalitySelector, "temporalitySelector");
-    }
-
     @Override
     public CompletableResultCode export(Collection<MetricData> metrics) {
-        Objects.requireNonNull(metrics, "metrics");
-        return exportSnapshot(() -> SdkDataMapper.metrics(ListCopy.copy(metrics)));
+        return submit(() -> SdkDataMapper.metrics(List.copyOf(metrics)));
     }
 
     @Override
     public AggregationTemporality getAggregationTemporality(InstrumentType instrumentType) {
         return temporalitySelector.getAggregationTemporality(
                 Objects.requireNonNull(instrumentType, "instrumentType"));
-    }
-
-    @Override
-    public CompletableResultCode flush() {
-        return flushInput();
-    }
-
-    @Override
-    public CompletableResultCode shutdown() {
-        return shutdownAdapter();
     }
 }

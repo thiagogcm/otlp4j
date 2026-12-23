@@ -1,27 +1,23 @@
 package dev.nthings.otlp4j.service;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
+import org.jspecify.annotations.Nullable;
 
-/// Identifies the component that failed, timed out, or was interrupted during a lifecycle operation.
-/// Startup failures trigger rollback; flush and shutdown failures remain observable to the caller.
+/// A gateway could not start, flush, or shut down, because a component failed or ran out of time.
 public final class GatewayLifecycleException extends RuntimeException {
 
-    private final transient ComponentId component;
+    private final transient @Nullable ComponentId component;
 
-    /// Builds the exception for a failed component lifecycle operation.
-    ///
-    /// @param component the component whose lifecycle operation failed
-    /// @param message   the failure explanation
+    /// @param component the component at fault, or null when it is not one component's
+    /// @param message   what went wrong
     /// @param cause     the underlying failure, if any
-    public GatewayLifecycleException(ComponentId component, String message, Throwable cause) {
+    GatewayLifecycleException(@Nullable ComponentId component, String message, @Nullable Throwable cause) {
         super(message, cause);
         this.component = component;
     }
 
-    /// The component whose lifecycle operation failed.
-    ///
-    /// @return the component id
-    public ComponentId component() {
+    /// @return the component at fault, or null when it is not one component's
+    public @Nullable ComponentId component() {
         return component;
     }
 }

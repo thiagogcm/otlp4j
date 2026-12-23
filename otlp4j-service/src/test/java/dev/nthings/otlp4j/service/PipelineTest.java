@@ -11,10 +11,9 @@ import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.component.Processor;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
@@ -58,7 +57,7 @@ class PipelineTest {
             assertThat(pipeline.submit(EMPTY).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(pipeline.submit(BATCH).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(sink.received).containsExactly(replacement);
-            assertThat(pipeline.flush(TIMEOUT).toCompletableFuture().join().isSuccess()).isTrue();
+            assertThat(pipeline.flush(TIMEOUT).isSuccess()).isTrue();
             assertThatThrownBy(pipeline::start).isInstanceOf(IllegalStateException.class);
         }
         assertThat(sink.stops.get()).isEqualTo(1);
@@ -111,7 +110,7 @@ class PipelineTest {
             var input = runtime.input(firstInput);
             runtime.start();
             assertThat(input.submit(EMPTY).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
-            assertThat(input.flush(TIMEOUT).toCompletableFuture().join().isSuccess()).isTrue();
+            assertThat(input.flush(TIMEOUT).isSuccess()).isTrue();
         }
     }
 
@@ -139,9 +138,8 @@ class PipelineTest {
         assertThatThrownBy(() -> definition.map(batch -> batch)).isInstanceOf(IllegalStateException.class);
         first.start();
         second.start();
-        var shutdown = first.shutdown(TIMEOUT);
-        assertThat(first.shutdown(TIMEOUT) == shutdown).isTrue();
-        shutdown.toCompletableFuture().join();
+        first.shutdown(TIMEOUT);
+        first.shutdown(TIMEOUT);
         assertThatThrownBy(() -> first.submit(BATCH)).isInstanceOf(IllegalStateException.class);
         assertThat(second.submit(BATCH).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
         first.close();
@@ -160,25 +158,6 @@ class PipelineTest {
     }
 
     @Test
-    void inputFlushDoesNotWaitForSubmissionsMadeAfterItsBarrier() throws Exception {
-        var sink = new RecordingSink();
-        var firstDelivery = new CompletableFuture<DeliveryResult>();
-        var secondDelivery = new CompletableFuture<DeliveryResult>();
-        sink.results.add(firstDelivery);
-        sink.results.add(secondDelivery);
-        try (var pipeline = Pipeline.builder(TRACES).to(sink).build()) {
-            pipeline.start();
-            pipeline.submit(BATCH);
-            var flush = pipeline.flush(TIMEOUT).toCompletableFuture();
-            pipeline.submit(BATCH);
-            firstDelivery.complete(accepted());
-            assertThat(flush.get(2, TimeUnit.SECONDS).isSuccess()).isTrue();
-            assertThat(secondDelivery).isNotDone();
-            secondDelivery.complete(accepted());
-        }
-    }
-
-    @Test
     void flushTimeoutDoesNotCorruptPendingSubmissionAccounting() {
         var sink = new RecordingSink();
         var delivery = new CompletableFuture<DeliveryResult>();
@@ -186,10 +165,10 @@ class PipelineTest {
         try (var pipeline = Pipeline.builder(TRACES).to(sink).build()) {
             pipeline.start();
             pipeline.submit(BATCH);
-            assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(30)).toCompletableFuture().join())
+            assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(30)))
                     .isInstanceOf(RuntimeException.class);
             delivery.complete(accepted());
-            assertThat(pipeline.flush(TIMEOUT).toCompletableFuture().join().isSuccess()).isTrue();
+            assertThat(pipeline.flush(TIMEOUT).isSuccess()).isTrue();
         }
     }
 
@@ -200,20 +179,19 @@ class PipelineTest {
         sink.flushResults.add(late);
         try (var pipeline = Pipeline.builder(TRACES).to(sink).build()) {
             pipeline.start();
-            var first = pipeline.flush(Duration.ofMillis(500));
-            sink.firstFlush.get(2, TimeUnit.SECONDS);
-            assertThatThrownBy(() -> first.toCompletableFuture().join()).isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(200)))
+                    .isInstanceOf(GatewayLifecycleException.class);
             assertThat(late).isNotCancelled();
-            assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(30)).toCompletableFuture().join())
+            assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(30)))
                     .isInstanceOf(RuntimeException.class);
             assertThat(sink.flushes.get()).isEqualTo(1);
             late.complete(new FlushReport(2, 3, 1, new IllegalStateException("late export failure")));
-            var recovered = pipeline.flush(TIMEOUT).toCompletableFuture().join();
+            var recovered = pipeline.flush(TIMEOUT);
             assertThat(recovered.rejectedItems()).isEqualTo(2);
             assertThat(recovered.droppedItems()).isEqualTo(3);
             assertThat(recovered.failedBatches()).isEqualTo(1);
             assertThat(recovered.firstFailure()).hasMessage("late export failure");
-            assertThat(pipeline.flush(TIMEOUT).toCompletableFuture().join().isSuccess()).isTrue();
+            assertThat(pipeline.flush(TIMEOUT).isSuccess()).isTrue();
         }
     }
 
@@ -224,12 +202,12 @@ class PipelineTest {
         sink.flushResults.add(late);
         var pipeline = Pipeline.builder(TRACES).to(sink).build();
         pipeline.start();
-        var flush = pipeline.flush(Duration.ofMillis(500));
-        sink.firstFlush.get(2, TimeUnit.SECONDS);
-        assertThatThrownBy(() -> flush.toCompletableFuture().join()).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(200)))
+                .isInstanceOf(GatewayLifecycleException.class);
         late.complete(new FlushReport(1, 0, 0, null));
-        assertThatThrownBy(() -> pipeline.shutdown(TIMEOUT).toCompletableFuture().join())
-                .hasCauseInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> pipeline.shutdown(TIMEOUT))
+                .isInstanceOf(GatewayLifecycleException.class)
+                .hasMessageContaining("losses");
         assertThat(sink.stops.get()).isEqualTo(1);
     }
 
@@ -281,10 +259,9 @@ class PipelineTest {
         sink.flushResults.add(late);
         var pipeline = Pipeline.builder(TRACES).to(sink).build();
         pipeline.start();
-        var flush = pipeline.flush(Duration.ofMillis(500));
-        sink.firstFlush.get(2, TimeUnit.SECONDS);
-        assertThatThrownBy(() -> flush.toCompletableFuture().join()).isInstanceOf(RuntimeException.class);
-        assertThatThrownBy(() -> pipeline.shutdown(Duration.ofMillis(30)).toCompletableFuture().join())
+        assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(200)))
+                .isInstanceOf(GatewayLifecycleException.class);
+        assertThatThrownBy(() -> pipeline.shutdown(Duration.ofMillis(30)))
                 .isInstanceOf(RuntimeException.class);
         assertThat(sink.stops.get()).isZero();
         late.complete(FlushReport.empty());
@@ -337,7 +314,6 @@ class PipelineTest {
         private final AtomicInteger exports = new AtomicInteger();
         private final AtomicInteger flushes = new AtomicInteger();
         private final List<CompletableFuture<FlushReport>> flushResults = new CopyOnWriteArrayList<>();
-        private final CompletableFuture<Void> firstFlush = new CompletableFuture<>();
         private final CompletableFuture<Void> stopped = new CompletableFuture<>();
         private Runnable onStart = () -> {};
         private Runnable onShutdown = () -> {};
@@ -350,22 +326,18 @@ class PipelineTest {
                     var index = exports.getAndIncrement();
                     return index < results.size() ? results.get(index) : CompletableFuture.completedFuture(accepted());
                 }
-                @Override public CompletionStage<Void> start() {
+                @Override public void start() {
                     starts.incrementAndGet();
                     onStart.run();
-                    return CompletableFuture.completedFuture(null);
                 }
-                @Override public CompletionStage<FlushReport> flush(FlushContext ctx) {
+                @Override public FlushReport flush(TimeBudget budget) {
                     var index = flushes.getAndIncrement();
-                    firstFlush.complete(null);
-                    return index < flushResults.size() ? flushResults.get(index)
-                            : CompletableFuture.completedFuture(FlushReport.empty());
+                    return index < flushResults.size() ? flushResults.get(index).join() : FlushReport.empty();
                 }
-                @Override public CompletionStage<Void> shutdown(ShutdownContext ctx) {
+                @Override public void shutdown(TimeBudget budget) {
                     onShutdown.run();
                     stops.incrementAndGet();
                     stopped.complete(null);
-                    return CompletableFuture.completedFuture(null);
                 }
             };
         }

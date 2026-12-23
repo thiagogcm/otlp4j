@@ -46,7 +46,7 @@ public final class EmbeddedPipelineDemo {
             var batch = sampleTraces();
             var result = traces.submit(batch).toCompletableFuture().join();
             log.info("submitted {} spans to {}: {}", batch.spanCount(), endpoint, result);
-            traces.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+            traces.shutdown(Duration.ofSeconds(5));
         }
     }
 

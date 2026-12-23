@@ -432,7 +432,7 @@ class ExporterFailureClassificationTest {
     void exportAfterShutdownIsShuttingDown(Protocol protocol) throws Exception {
         var server = http(200);
         var exporter = exporter(protocol, server.getAddress().getPort(), ONCE);
-        exporter.shutdown(Duration.ofSeconds(2)).toCompletableFuture().join();
+        exporter.shutdown(Duration.ofSeconds(2));
 
         var rejected = rejected(send(exporter));
 

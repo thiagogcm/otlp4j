@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.core.delivery;
 
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
@@ -22,9 +23,6 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -193,7 +191,7 @@ final class DeliveryQueue<T> {
 
     /// Attempts bounded admission. An acceptance means only that the payload is in the queue, stored as
     /// durably as its storage promises, or was discarded by a drop policy; downstream failures are
-    /// reported by [#flush(Duration)]. A payload above the batch size cap is admitted as parts within it,
+    /// reported by [#flush]. A payload above the batch size cap is admitted as parts within it,
     /// all or none.
     ///
     /// @param metadata the metadata of the client that sent the payload
@@ -605,90 +603,77 @@ final class DeliveryQueue<T> {
     // --- flush and shutdown ---
 
     /// Delivers what waits without further batching, waits for every payload admitted before this call,
-    /// then reports every loss not yet reported. The stage fails with a timeout when the barrier cannot
-    /// drain before the deadline; its losses stay for the next flush.
-    CompletionStage<FlushReport> flush(Duration deadline) {
-        if (deadline.isNegative()) {
-            throw new IllegalArgumentException("deadline must be non-negative");
+    /// then reports every loss not yet reported.
+    ///
+    /// @throws TimeoutException when the budget ran out first; the losses stay for the next flush
+    FlushReport flush(TimeBudget budget) throws InterruptedException, TimeoutException {
+        if (!awaitDelivery(budget)) {
+            throw new TimeoutException("the delivery queue did not drain in time");
         }
-        var startedAt = System.nanoTime();
-        long barrier;
+        return losses.take();
+    }
+
+    /// Waits until every payload admitted before this call is finished.
+    ///
+    /// @return false when the budget ran out first
+    private boolean awaitDelivery(TimeBudget budget) throws InterruptedException {
         lock.lock();
         try {
             backlog.closeAll();
-            barrier = backlog.lastSequence();
             work.signalAll();
-        } finally {
-            lock.unlock();
-        }
-        var report = new CompletableFuture<FlushReport>();
-        Thread.startVirtualThread(() -> {
-            if (awaitBarrier(barrier, TimeUnit.NANOSECONDS.convert(deadline) - (System.nanoTime() - startedAt))) {
-                report.complete(losses.take());
-            } else {
-                report.completeExceptionally(new TimeoutException("delivery queue flush deadline exceeded"));
-            }
-        });
-        return report;
-    }
-
-    private boolean awaitBarrier(long barrier, long budgetNanos) {
-        lock.lock();
-        try {
-            var remaining = budgetNanos;
+            var barrier = backlog.lastSequence();
             while (!backlog.isFinishedThrough(barrier)) {
-                if (remaining <= 0) {
+                if (budget.isSpent()) {
                     return false;
                 }
-                remaining = progress.awaitNanos(remaining);
+                progress.awaitNanos(budget.remainingNanos());
             }
             return true;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
         } finally {
             lock.unlock();
         }
     }
 
-    /// Stops admission, drains the outstanding batches within the deadline, and terminates workers.
+    /// Stops admission, drains the outstanding batches within the budget, and terminates the workers.
     /// Redelivery stops with it: each request gets at most one attempt more, and one whose backoff was
-    /// running gets it immediately. A timeout is exceptional; the workers are interrupted and the
-    /// batches still waiting for one are lost and reported as such.
+    /// running gets it immediately. With durable storage this only waits for the attempts that are
+    /// running, and everything else stays in the storage, which is closed.
     ///
-    /// With durable storage this only waits for the attempts that are running. Everything else stays in
-    /// the storage, which is closed, and so does a request whose attempt outlasts the deadline, so
-    /// running out of time is not exceptional.
-    CompletionStage<FlushReport> drainAndStop(Duration deadline) {
+    /// @throws TimeoutException when the budget ran out first; the batches still waiting for a worker are
+    ///                          then lost and reported as such. Durable storage never makes this happen.
+    FlushReport drainAndStop(TimeBudget budget) throws InterruptedException, TimeoutException {
         stopAccepting();
         if (storage.isDurable()) {
-            finish(takeWaiting());
+            return stopAndKeep(budget);
         }
-        // Return the stage the cleanup completes, not the flush itself, so a caller told of the timeout
-        // already finds the abandoned batches counted.
-        return flush(deadline).handle((report, failure) -> {
+        try {
+            return flush(budget);
+        } catch (InterruptedException | TimeoutException unfinished) {
+            workers.forEach(Thread::interrupt);
+            abandonWaiting(0,
+                    new IllegalStateException("the delivery queue did not drain before its shutdown deadline", unfinished),
+                    "abandoned at shutdown: the delivery queue did not drain before its deadline");
+            throw unfinished;
+        }
+    }
+
+    private FlushReport stopAndKeep(TimeBudget budget) throws InterruptedException {
+        finish(takeWaiting());
+        var ended = false;
+        try {
+            ended = awaitDelivery(budget);
+        } finally {
             // Before the workers are interrupted, so that an attempt the interruption ends is not recorded.
             storageClosed = true;
             var kept = storage.close();
-            if (failure != null) {
+            if (!ended) {
                 workers.forEach(Thread::interrupt);
             }
-            if (storage.isDurable()) {
-                if (kept > 0) {
-                    observed(() -> observer.kept(kept));
-                }
-                return report != null ? report : losses.take();
+            if (kept > 0) {
+                observed(() -> observer.kept(kept));
             }
-            if (failure != null) {
-                abandonWaiting(
-                        0,
-                        new IllegalStateException("delivery queue was not drained before its shutdown deadline: "
-                                + failure.getMessage()),
-                        "abandoned at shutdown: the delivery queue did not drain before its deadline");
-                throw new CompletionException(failure);
-            }
-            return report;
-        });
+        }
+        return losses.take();
     }
 
     /// Closes admission, wakes every idle worker so that each exits once nothing is left for it, and ends

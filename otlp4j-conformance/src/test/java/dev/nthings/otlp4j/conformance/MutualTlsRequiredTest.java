@@ -23,7 +23,6 @@ import dev.nthings.otlp4j.transport.OtlpReceiver;
 import dev.nthings.otlp4j.transport.ClientAuth;
 import io.grpc.Status;
 import java.net.URI;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -55,7 +54,7 @@ final class MutualTlsRequiredTest {
     @AfterAll
     static void teardown() {
         var stops = receivers.stream()
-                .map(receiver -> receiver.shutdown(Duration.ofSeconds(30)).toCompletableFuture())
+                .map(receiver -> CompletableFuture.runAsync(receiver::close, Thread::startVirtualThread))
                 .toList();
         for (var stop : stops) {
             try {

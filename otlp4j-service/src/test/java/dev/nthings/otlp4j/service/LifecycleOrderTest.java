@@ -52,14 +52,14 @@ class LifecycleOrderTest {
         runtime.start();
         assertThat(filtered("create:")).containsExactly("otlpexp", "batch/2", "batch/1", "otlp");
         assertThat(filtered("start:")).containsExactly("otlpexp", "batch/2", "batch/1", "otlp");
-        runtime.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+        runtime.shutdown(Duration.ofSeconds(5));
     }
 
     @Test
     void shutsDownUpstreamFirst() {
         var runtime = chain(false).build();
         runtime.start();
-        runtime.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+        runtime.shutdown(Duration.ofSeconds(5));
         assertThat(filtered("shutdown:")).containsExactly("otlp", "batch/1", "batch/2", "otlpexp");
     }
 

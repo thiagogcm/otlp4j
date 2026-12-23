@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.service;
 
+import dev.nthings.otlp4j.core.component.Component;
 import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
@@ -8,14 +9,13 @@ import dev.nthings.otlp4j.core.component.ConnectorFactory;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.NetworkBound;
 import dev.nthings.otlp4j.core.component.Processor;
 import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.component.Receiver;
 import dev.nthings.otlp4j.core.component.ReceiverFactory;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
 import dev.nthings.otlp4j.core.component.SignalSupport;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 
 /// Shared fake components and factories for the graph, ordering, and diagnostic tests. They record
 /// their instantiation, start, and shutdown into a shared log so a test can assert the graph-derived
@@ -59,7 +60,7 @@ final class Fakes {
     /// @param failStart    whether start fails
     /// @param failShutdown whether shutdown fails
     /// @param failFlush    whether force-flush fails
-    /// @param hangStart    whether start returns a stage that never completes (to force a timeout)
+    /// @param hangStart    whether start never returns (to force a timeout)
     record Config(boolean failStart, boolean failShutdown, boolean failFlush, boolean hangStart)
             implements ComponentConfig {
         static Config ok() {
@@ -83,66 +84,48 @@ final class Fakes {
         }
     }
 
-    private static CompletionStage<Void> startStage(Log log, ComponentId id, Config config) {
-        log.record("start:" + id);
-        if (config.hangStart()) {
-            return new CompletableFuture<>();
-        }
-        if (config.failStart()) {
-            return CompletableFuture.failedFuture(new IllegalStateException("start of " + id + " failed on purpose"));
-        }
-        return CompletableFuture.completedFuture(null);
-    }
+    /// The lifecycle the fakes share: it records each call, and fails or hangs where the config says so.
+    private interface Scripted extends Component {
 
-    private static CompletionStage<Void> shutdownStage(Log log, ComponentId id, Config config) {
-        log.record("shutdown:" + id);
-        if (config.failShutdown()) {
-            return CompletableFuture.failedFuture(new IllegalStateException("shutdown of " + id + " failed on purpose"));
-        }
-        return CompletableFuture.completedFuture(null);
-    }
+        ComponentId id();
 
-    private static CompletionStage<FlushReport> flushStage(Log log, ComponentId id, Config config) {
-        log.record("flush:" + id);
-        if (config.failFlush()) {
-            return CompletableFuture.failedFuture(new IllegalStateException("flush of " + id + " failed on purpose"));
+        Log log();
+
+        Config config();
+
+        @Override
+        default void start() throws InterruptedException {
+            log().record("start:" + id());
+            if (config().hangStart()) {
+                new CountDownLatch(1).await();
+            }
+            failIf(config().failStart(), "start");
         }
-        return CompletableFuture.completedFuture(FlushReport.empty());
+
+        @Override
+        default FlushReport flush(TimeBudget budget) {
+            log().record("flush:" + id());
+            failIf(config().failFlush(), "flush");
+            return FlushReport.empty();
+        }
+
+        @Override
+        default void shutdown(TimeBudget budget) {
+            log().record("shutdown:" + id());
+            failIf(config().failShutdown(), "shutdown");
+        }
+
+        private void failIf(boolean fails, String phase) {
+            if (fails) {
+                throw new IllegalStateException(phase + " of " + id() + " failed on purpose");
+            }
+        }
     }
 
     // ---- receiver --------------------------------------------------------------------------------
 
-    static final class ReceiverImpl implements Receiver, NetworkBound {
-        private final ComponentId id;
-        private final Log log;
-        private final Config config;
-        private final SignalConsumers consumers;
-
-        ReceiverImpl(ComponentId id, Log log, Config config, SignalConsumers consumers) {
-            this.id = id;
-            this.log = log;
-            this.config = config;
-            this.consumers = consumers;
-        }
-
-        SignalConsumers consumers() {
-            return consumers;
-        }
-
-        @Override
-        public CompletionStage<Void> start() {
-            return startStage(log, id, config);
-        }
-
-        @Override
-        public CompletionStage<FlushReport> flush(FlushContext context) {
-            return flushStage(log, id, config);
-        }
-
-        @Override
-        public CompletionStage<Void> shutdown(ShutdownContext context) {
-            return shutdownStage(log, id, config);
-        }
+    record ReceiverImpl(ComponentId id, Log log, Config config, SignalConsumers consumers)
+            implements Receiver, NetworkBound, Scripted {
 
         @Override
         public int port() {
@@ -185,37 +168,13 @@ final class Fakes {
 
     // ---- processor -------------------------------------------------------------------------------
 
-    static final class ProcessorImpl<T> implements Processor<T> {
-        private final ComponentId id;
-        private final Log log;
-        private final Config config;
-        private final SignalConsumer<T> next;
+    record ProcessorImpl<T>(ComponentId id, Log log, Config config, SignalConsumer<T> next)
+            implements Processor<T>, Scripted {
 
-        ProcessorImpl(ComponentId id, Log log, Config config, SignalConsumer<T> next) {
-            this.id = id;
-            this.log = log;
-            this.config = config;
-            this.next = next;
-        }
         @Override
         public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
             log.record("consume:" + id);
             return next.consume(context, data);
-        }
-
-        @Override
-        public CompletionStage<Void> start() {
-            return startStage(log, id, config);
-        }
-
-        @Override
-        public CompletionStage<FlushReport> flush(FlushContext context) {
-            return flushStage(log, id, config);
-        }
-
-        @Override
-        public CompletionStage<Void> shutdown(ShutdownContext context) {
-            return shutdownStage(log, id, config);
         }
     }
 
@@ -255,20 +214,10 @@ final class Fakes {
 
     // ---- exporter --------------------------------------------------------------------------------
 
-    static final class ExporterImpl<T> implements Exporter<T> {
-        private final ComponentId id;
-        private final Log log;
-        private final Config config;
-        private final SignalDescriptor<T> signal;
-        private final DeliveryResult outcome;
+    record ExporterImpl<T>(
+            ComponentId id, Log log, Config config, SignalDescriptor<T> signal, DeliveryResult outcome)
+            implements Exporter<T>, Scripted {
 
-        ExporterImpl(ComponentId id, Log log, Config config, SignalDescriptor<T> signal, DeliveryResult outcome) {
-            this.id = id;
-            this.log = log;
-            this.config = config;
-            this.signal = signal;
-            this.outcome = outcome;
-        }
         @Override
         public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
             log.record("consume:" + id);
@@ -278,21 +227,6 @@ final class Fakes {
 
         private Provenance provenance() {
             return new Provenance(id, ComponentKind.EXPORTER, signal);
-        }
-
-        @Override
-        public CompletionStage<Void> start() {
-            return startStage(log, id, config);
-        }
-
-        @Override
-        public CompletionStage<FlushReport> flush(FlushContext context) {
-            return flushStage(log, id, config);
-        }
-
-        @Override
-        public CompletionStage<Void> shutdown(ShutdownContext context) {
-            return shutdownStage(log, id, config);
         }
     }
 
@@ -334,38 +268,14 @@ final class Fakes {
 
     // ---- connector -------------------------------------------------------------------------------
 
-    static final class ConnectorImpl<I> implements Connector<I> {
-        private final ComponentId id;
-        private final Log log;
-        private final Config config;
-        private final SignalPair<?, ?> pair;
+    record ConnectorImpl<I>(ComponentId id, Log log, Config config, SignalPair<?, ?> pair)
+            implements Connector<I>, Scripted {
 
-        ConnectorImpl(ComponentId id, Log log, Config config, SignalPair<?, ?> pair) {
-            this.id = id;
-            this.log = log;
-            this.config = config;
-            this.pair = pair;
-        }
         @Override
         public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<I> data) {
             log.record("consume:" + id);
             return CompletableFuture.completedFuture(
                     DeliveryResult.accepted(new Provenance(id, ComponentKind.CONNECTOR, pair.from())));
-        }
-
-        @Override
-        public CompletionStage<Void> start() {
-            return startStage(log, id, config);
-        }
-
-        @Override
-        public CompletionStage<FlushReport> flush(FlushContext context) {
-            return flushStage(log, id, config);
-        }
-
-        @Override
-        public CompletionStage<Void> shutdown(ShutdownContext context) {
-            return shutdownStage(log, id, config);
         }
     }
 

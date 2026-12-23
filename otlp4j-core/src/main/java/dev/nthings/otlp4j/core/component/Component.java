@@ -1,61 +1,33 @@
 package dev.nthings.otlp4j.core.component;
 
 import dev.nthings.otlp4j.core.result.FlushReport;
-import java.time.Duration;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.CompletionStage;
 
-/// A gateway component with a deadline-bounded lifecycle, using the Collector lifecycle vocabulary.
+/// A gateway component and its lifecycle. The defaults suit a component that holds no resources and no
+/// telemetry.
 ///
-/// [#start()] brings the component live and is bounded by the service start deadline. A component
-/// receives its metrics handle and clock from the [CreateContext] its factory was given, so start
-/// takes no arguments. [#flush(FlushContext)] pushes buffered telemetry downstream without tearing
-/// the component down and defaults to a no-op, because only a buffering component has anything to
-/// flush. [#shutdown(ShutdownContext)] drains in-flight work and releases resources within its
-/// deadline. Implementations must make [#shutdown(ShutdownContext)] safe before [#start()], after a
-/// partially failed start, and on repeated calls; shutdown is idempotent.
-/// [#close()] is the try-with-resources idiom: it shuts down within the [#DEFAULT_GRACE_PERIOD] and
-/// rethrows a drain failure or timeout as an [IllegalStateException]. Call
-/// [#shutdown(ShutdownContext)] directly when the drain outcome must be observed as a stage.
-public interface Component extends AutoCloseable {
+/// The gateway calls these methods on virtual threads and never two at once on one component, so they may
+/// block. It stops waiting when the time budget is spent. A start is then interrupted, while a flush or a
+/// shutdown runs on to its end.
+public interface Component {
 
-    /// The grace period [#close()] drains within: ten seconds, applied uniformly by every component.
-    Duration DEFAULT_GRACE_PERIOD = Duration.ofSeconds(10);
-
-    /// Brings the component live within the owner's start budget.
+    /// Brings the component live. It returns once the component can take telemetry.
     ///
-    /// @return a stage that completes when the component is live, or exceptionally on failure
-    CompletionStage<Void> start();
+    /// @throws Exception when the component cannot start
+    default void start() throws Exception {}
 
-    /// Drains a snapshot of buffered or in-flight telemetry without tearing the component down.
-    /// Reports delivery losses after buffered acceptance; direct delivery outcomes remain on their
-    /// original submission stages. The default completes immediately for components with no work
-    /// of their own to drain.
+    /// Delivers the telemetry the component held when it was called.
     ///
-    /// @param context the flush context carrying the deadline
-    /// @return a stage that completes with the flush report
-    default CompletionStage<FlushReport> flush(FlushContext context) {
-        return CompletableFuture.completedFuture(FlushReport.empty());
+    /// @param budget how long the gateway waits
+    /// @return what was lost after the component acknowledged it and has not been reported before
+    /// @throws Exception when the telemetry could not be delivered in time
+    default FlushReport flush(TimeBudget budget) throws Exception {
+        return FlushReport.empty();
     }
 
-    /// Drains in-flight work and releases resources within the context's deadline.
+    /// Finishes the work in flight and releases every resource. The gateway may call it on a component that
+    /// was never started or whose start failed, and a second call has no effect.
     ///
-    /// @param context the shutdown context carrying the deadline
-    /// @return a stage that completes on clean drain or exceptionally on failure or timeout
-    CompletionStage<Void> shutdown(ShutdownContext context);
-
-    /// Synchronous drain within the [#DEFAULT_GRACE_PERIOD] for the try-with-resources idiom. A drain
-    /// failure or timeout is rethrown wrapped in an [IllegalStateException] rather than logged, so the
-    /// contracts module carries no logging dependency; call [#shutdown(ShutdownContext)] directly when
-    /// the drain outcome must be observed without the wrapping.
-    @Override
-    default void close() {
-        try {
-            shutdown(new ShutdownContext(DEFAULT_GRACE_PERIOD)).toCompletableFuture().join();
-        } catch (CompletionException | CancellationException e) {
-            throw new IllegalStateException("graceful shutdown of " + this + " failed or timed out during close()", e);
-        }
-    }
+    /// @param budget how long the gateway waits
+    /// @throws Exception when telemetry was lost or a resource could not be released
+    default void shutdown(TimeBudget budget) throws Exception {}
 }

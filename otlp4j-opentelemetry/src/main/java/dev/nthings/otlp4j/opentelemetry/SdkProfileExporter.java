@@ -6,9 +6,9 @@ import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.profiles.ProfileExporter;
 import io.opentelemetry.sdk.profiles.data.ProfileData;
 import java.util.Collection;
-import java.util.Objects;
+import java.util.List;
 
-final class SdkProfileExporter extends ExportLifecycle<ProfilesData> implements ProfileExporter {
+final class SdkProfileExporter extends InputExporter<ProfilesData> implements ProfileExporter {
 
     SdkProfileExporter(TelemetryInput<ProfilesData> input) {
         super(input);
@@ -16,17 +16,6 @@ final class SdkProfileExporter extends ExportLifecycle<ProfilesData> implements 
 
     @Override
     public CompletableResultCode export(Collection<ProfileData> profiles) {
-        Objects.requireNonNull(profiles, "profiles");
-        return exportSnapshot(() -> SdkProfileResolver.batch(ListCopy.copy(profiles)));
-    }
-
-    @Override
-    public CompletableResultCode flush() {
-        return flushInput();
-    }
-
-    @Override
-    public CompletableResultCode shutdown() {
-        return shutdownAdapter();
+        return submit(() -> SdkProfileResolver.batch(List.copyOf(profiles)));
     }
 }

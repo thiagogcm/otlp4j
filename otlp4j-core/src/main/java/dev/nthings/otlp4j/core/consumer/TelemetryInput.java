@@ -6,40 +6,38 @@ import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.time.Duration;
 import java.util.concurrent.CompletionStage;
 
-/**
- * A typed in-process ingress for one telemetry signal.
- *
- * <p>The input itself has no implicit queue. A submission acknowledges the next configured graph
- * boundary: with a direct path its stage can represent the downstream outcome, while a buffering
- * component may complete it as soon as that component accepts ownership. Failures after buffered
- * acceptance are surfaced by {@link #flush(Duration)}.
- *
- * @param <T> the signal's domain batch type
- */
+/// Takes the telemetry of one signal from the application itself.
+///
+/// The input has no queue. A submission is answered by the next component that takes responsibility for
+/// it: by the destination when the path to it is direct, or by a queue on the way as soon as it holds the
+/// batch. What fails after that is reported by [#flush].
+///
+/// @param <T> the signal's domain batch type
 public interface TelemetryInput<T> {
 
-    /** @return the signal accepted by this input */
+    /// @return the signal accepted by this input
     SignalDescriptor<T> signal();
 
-    /** Submits a batch with {@link ConsumeContext#defaults()}. */
+    /// Submits a batch with [ConsumeContext#defaults()].
+    ///
+    /// @param data the batch
+    /// @return a stage completing with the result
     default CompletionStage<DeliveryResult> submit(T data) {
         return submit(data, ConsumeContext.defaults());
     }
 
-    /**
-     * Submits a batch and completes with the result from the next graph boundary.
-     *
-     * @param data the domain batch
-     * @param context the context propagated to graph consumers
-     * @return a stage completing with the admission result
-     */
+    /// Submits a batch.
+    ///
+    /// @param data    the batch
+    /// @param context the context the graph's consumers receive
+    /// @return a stage completing with the result
     CompletionStage<DeliveryResult> submit(T data, ConsumeContext context);
 
-    /**
-     * Flushes accepted work and reports asynchronous downstream outcomes observed while draining.
-     *
-     * @param timeout maximum time to drain
-     * @return a stage completing with the flush report
-     */
-    CompletionStage<FlushReport> flush(Duration timeout);
+    /// Waits until the batches submitted before this call are delivered.
+    ///
+    /// @param timeout how long to wait
+    /// @return the losses since the last report
+    /// @throws RuntimeException when they were not delivered in time; no loss goes unreported, the next
+    ///                          flush returns it
+    FlushReport flush(Duration timeout);
 }

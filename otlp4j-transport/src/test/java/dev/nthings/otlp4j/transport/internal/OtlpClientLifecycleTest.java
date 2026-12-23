@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.transport.internal;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.testing.conformance.TlsTestMaterial;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.Tls;
@@ -20,9 +21,9 @@ class OtlpClientLifecycleTest {
         return OtlpExporterConfig.builder().endpoint("localhost", 4317).tls(tls).build();
     }
 
-    private static void startAndShutdown(OtlpClient client) {
+    private static void startAndShutdown(OtlpClient client) throws Exception {
         client.start();
-        client.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+        client.shutdown(TimeBudget.of(Duration.ofSeconds(5)));
     }
 
     @DisplayName("a plaintext gRPC client builds and drains")
@@ -31,7 +32,7 @@ class OtlpClientLifecycleTest {
         var client = new OtlpClient(config(Tls.disabled()), ExporterMetrics.noop());
         assertThatCode(() -> startAndShutdown(client)).doesNotThrowAnyException();
         assertThatThrownBy(client::start).isInstanceOf(IllegalStateException.class);
-        assertThatCode(() -> client.shutdown(Duration.ZERO).toCompletableFuture().join())
+        assertThatCode(() -> client.shutdown(TimeBudget.of(Duration.ZERO)))
                 .doesNotThrowAnyException();
     }
 

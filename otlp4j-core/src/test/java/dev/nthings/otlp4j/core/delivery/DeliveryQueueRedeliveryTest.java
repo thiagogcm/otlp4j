@@ -5,6 +5,7 @@ import static dev.nthings.otlp4j.core.delivery.DeliverySupport.FIVE_SECONDS;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.PROV;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.SPANS;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.queue;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
@@ -62,9 +64,9 @@ class DeliveryQueueRedeliveryTest {
     }
 
     @AfterEach
-    void stopQueues() {
+    void stopQueues() throws Exception {
         for (var q : started) {
-            q.drainAndStop(Duration.ofSeconds(2));
+            q.drainAndStop(TimeBudget.of(Duration.ofSeconds(2)));
         }
     }
 
@@ -230,8 +232,8 @@ class DeliveryQueueRedeliveryTest {
         var q = started(1, redelivery(10, 10, 60_000), next);
 
         q.offer(ANYONE, traces(1));
-        assertThatThrownBy(() -> q.flush(Duration.ofMillis(150)).toCompletableFuture().join())
-                .hasRootCauseInstanceOf(TimeoutException.class);
+        assertThatThrownBy(() -> q.flush(TimeBudget.of(Duration.ofMillis(150))))
+                .isInstanceOf(TimeoutException.class);
         assertThat(attempts.get()).isGreaterThan(2);
 
         healthy.set(true);
@@ -255,7 +257,7 @@ class DeliveryQueueRedeliveryTest {
         q.offer(ANYONE, traces(2));
         q.offer(ANYONE, traces(3));
         var begun = System.nanoTime();
-        var report = q.drainAndStop(FIVE_SECONDS).toCompletableFuture().join();
+        var report = stopped(q);
 
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(3));
         assertThat(attemptsByItems.get(1L)).hasValue(2);
@@ -283,8 +285,8 @@ class DeliveryQueueRedeliveryTest {
         q.offer(ANYONE, traces(4));
         var begun = System.nanoTime();
         try {
-            assertThatThrownBy(() -> q.drainAndStop(Duration.ofMillis(200)).toCompletableFuture().join())
-                    .hasRootCauseInstanceOf(TimeoutException.class);
+            assertThatThrownBy(() -> q.drainAndStop(TimeBudget.of(Duration.ofMillis(200))))
+                    .isInstanceOf(TimeoutException.class);
             assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(3));
             // The two requests no worker will ever take are lost, and said to be.
             assertThat(lostItems).hasValue(6);

@@ -75,7 +75,7 @@ class BatchedExporterWireTest {
     }
 
     private static void flush(Pipeline<?> pipeline) {
-        assertThat(pipeline.flush(BUDGET).toCompletableFuture().join().isSuccess()).isTrue();
+        assertThat(pipeline.flush(BUDGET).isSuccess()).isTrue();
     }
 
     private static TracesData spans(int from, int to) {

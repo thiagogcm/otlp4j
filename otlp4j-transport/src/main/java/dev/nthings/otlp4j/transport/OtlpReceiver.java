@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.transport;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -17,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeoutException;
 
 /** An owned OTLP receiver runtime backed by one server. */
 public final class OtlpReceiver implements AutoCloseable {
@@ -52,14 +54,20 @@ public final class OtlpReceiver implements AutoCloseable {
         return server.port();
     }
 
-    /** Stops serving within `timeout`; repeated calls return the first call's stage. */
-    public CompletionStage<Void> shutdown(Duration timeout) {
-        return server.shutdown(timeout);
+    /**
+     * Stops serving and waits for the requests in flight.
+     *
+     * @throws TimeoutException when they outlast {@code timeout}; they are still answered, for as long as
+     *     the server's own drain window lasts
+     */
+    public void shutdown(Duration timeout) throws InterruptedException, TimeoutException {
+        server.shutdown(TimeBudget.of(timeout));
     }
 
+    /** Shuts down within ten seconds. */
     @Override
     public void close() {
-        shutdown(DEFAULT_CLOSE_TIMEOUT).toCompletableFuture().join();
+        Closing.within(DEFAULT_CLOSE_TIMEOUT, this::shutdown);
     }
 
     /**

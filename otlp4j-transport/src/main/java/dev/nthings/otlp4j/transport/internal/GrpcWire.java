@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.transport.internal;
 
 import com.google.protobuf.InvalidProtocolBufferException;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
@@ -152,7 +153,7 @@ final class GrpcWire implements Wire {
     }
 
     @Override
-    public void close(Duration limit) throws InterruptedException {
-        channel.shutdownNow().awaitTermination(limit.toNanos(), TimeUnit.NANOSECONDS);
+    public void close(TimeBudget budget) throws InterruptedException {
+        channel.shutdownNow().awaitTermination(budget.remainingNanos(), TimeUnit.NANOSECONDS);
     }
 }

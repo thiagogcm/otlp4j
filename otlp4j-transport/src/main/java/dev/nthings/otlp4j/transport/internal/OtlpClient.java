@@ -2,11 +2,11 @@ package dev.nthings.otlp4j.transport.internal;
 
 import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.transport.Compression;
@@ -14,12 +14,11 @@ import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.internal.Wire.Outcome;
 import java.time.Duration;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -37,7 +36,7 @@ import org.slf4j.LoggerFactory;
 /// sending the payload again can help.
 ///
 /// **Internal.** Part of the transport layer.
-public final class OtlpClient implements AutoCloseable {
+public final class OtlpClient {
 
     private static final Logger log = LoggerFactory.getLogger(OtlpClient.class);
 
@@ -45,9 +44,9 @@ public final class OtlpClient implements AutoCloseable {
     private final ExporterMetrics metrics;
     private final RequestEncoder encoder;
     private final Set<Delivery> inFlight = ConcurrentHashMap.newKeySet();
+    private final CountDownLatch stopped = new CountDownLatch(1);
     private @Nullable Wire wire;
     private boolean closing;
-    private @Nullable CompletionStage<Void> shutdownStage;
 
     /// Builds a client; it acquires network resources only on [#start()].
     ///
@@ -90,7 +89,7 @@ public final class OtlpClient implements AutoCloseable {
     /// @param budget     the time the export may take, retries included
     /// @return a stage completing with the export outcome; cancelling its future abandons the export
     public <T> CompletionStage<DeliveryResult> export(
-            Payload<T> payload, ClientMetadata client, Provenance provenance, Duration budget) {
+            Payload<T> payload, ClientMetadata client, Provenance provenance, TimeBudget budget) {
         final Delivery delivery;
         synchronized (this) {
             if (closing) {
@@ -126,27 +125,27 @@ public final class OtlpClient implements AutoCloseable {
 
         private final Wire wire;
         private final Provenance provenance;
-        private final long endsAt;
+        private final TimeBudget budget;
         private final CompletableFuture<DeliveryResult> settled = new CompletableFuture<>();
 
         /// The attempt or the wait under way, which has no purpose once the delivery has settled.
         private volatile @Nullable CompletableFuture<?> step;
 
-        Delivery(Wire wire, Provenance provenance, Duration budget) {
+        Delivery(Wire wire, Provenance provenance, TimeBudget budget) {
             this.wire = wire;
             this.provenance = provenance;
-            this.endsAt = System.nanoTime() + TimeUnit.NANOSECONDS.convert(budget);
+            this.budget = budget;
         }
 
         void start(Wire.Request request) {
-            settled.completeOnTimeout(timedOut(null), remaining(), TimeUnit.NANOSECONDS);
+            settled.completeOnTimeout(timedOut(null), budget.remainingNanos(), TimeUnit.NANOSECONDS);
             settled.whenComplete((result, failure) -> cancel(step));
             attempt(request, 1);
         }
 
         private void attempt(Wire.Request request, int number) {
-            var timeout = Math.min(remaining(), TimeUnit.NANOSECONDS.convert(config.timeout().perAttempt()));
-            if (timeout <= 0) {
+            var timeout = Math.min(budget.remainingNanos(), TimeUnit.NANOSECONDS.convert(config.timeout().perAttempt()));
+            if (timeout == 0) {
                 settled.complete(timedOut(null));
             }
             if (settled.isDone()) {
@@ -163,15 +162,14 @@ public final class OtlpClient implements AutoCloseable {
         }
 
         private void retry(Wire.Request request, int failed, Outcome.Failed failure) {
-            var remaining = remaining();
-            if (remaining <= 0) {
+            if (budget.isSpent()) {
                 settled.complete(timedOut(failure.cause()));
                 return;
             }
             var decision = failure.decision();
             var wait = decision.waitAfter(failed, config.retry().backoff());
             if (!decision.retryable() || failed >= config.retry().maxAttempts()
-                    || wait.compareTo(Duration.ofNanos(remaining)) >= 0) {
+                    || wait.compareTo(budget.remaining()) >= 0) {
                 settled.complete(decision.toResult(failure.message(), failure.cause(), provenance));
                 return;
             }
@@ -196,79 +194,66 @@ public final class OtlpClient implements AutoCloseable {
             }
         }
 
-        private long remaining() {
-            return endsAt - System.nanoTime();
-        }
-
         private DeliveryResult timedOut(@Nullable Throwable cause) {
             return new DeliveryResult.Rejected(Disposition.RETRYABLE, DeliveryReason.TIMEOUT,
                     "OTLP export exceeded the total deadline", cause, null, provenance);
         }
     }
 
-    /// Waits for the exports accepted before this call; the client keeps no buffer of its own.
+    /// Waits for the exports accepted before this call to settle.
     ///
-    /// @param timeout how long to wait
-    /// @return a stage that completes once they have settled
-    public CompletionStage<FlushReport> flush(Duration timeout) {
-        var nanos = nanos(timeout);
-        return settled(List.copyOf(inFlight)).thenApply(ignored -> FlushReport.empty())
-                .orTimeout(nanos, TimeUnit.NANOSECONDS);
+    /// @throws TimeoutException when the budget ran out first; the exports go on
+    public void flush(TimeBudget budget) throws InterruptedException, TimeoutException {
+        awaitSettled(List.copyOf(inFlight), budget);
     }
 
-    private static CompletableFuture<Void> settled(List<Delivery> deliveries) {
-        return CompletableFuture.allOf(deliveries.stream()
-                .map(delivery -> delivery.settled.handle((result, failure) -> null))
-                .toArray(CompletableFuture[]::new));
-    }
-
-    /// Shuts down with a ten-second grace, and throws when that was not enough.
-    @Override
-    public void close() {
-        shutdown(Duration.ofSeconds(10)).toCompletableFuture().join();
-    }
-
-    /// Waits for the exports in flight and closes the connections, all within `timeout`. Exports that
-    /// have not settled by then end with a retryable `SHUTDOWN` result, and the stage fails.
-    ///
-    /// @param timeout the time the shutdown may take
-    /// @return a stage that completes when the client has stopped
-    public synchronized CompletionStage<Void> shutdown(Duration timeout) {
-        var endsAt = System.nanoTime() + nanos(timeout);
-        if (shutdownStage != null) {
-            return shutdownStage;
+    private static void awaitSettled(List<Delivery> deliveries, TimeBudget budget)
+            throws InterruptedException, TimeoutException {
+        var all = CompletableFuture.allOf(deliveries.stream()
+                .map(delivery -> delivery.settled).toArray(CompletableFuture[]::new));
+        try {
+            all.get(budget.remainingNanos(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException late) {
+            throw new TimeoutException("exports in flight did not settle in time");
+        } catch (ExecutionException settled) {
+            // How an export ended is its caller's to handle.
         }
-        closing = true;
-        var stopping = wire;
-        if (stopping == null) {
-            shutdownStage = CompletableFuture.completedFuture(null);
-            return shutdownStage;
+    }
+
+    /// Waits for the exports in flight and closes the connections. Exports that have not settled when the
+    /// budget is spent end with a retryable `SHUTDOWN` result. A second call only waits for the first.
+    ///
+    /// @throws TimeoutException when exports had to be ended
+    public void shutdown(TimeBudget budget) throws InterruptedException, TimeoutException {
+        if (!beginShutdown()) {
+            if (!stopped.await(budget.remainingNanos(), TimeUnit.NANOSECONDS)) {
+                throw new TimeoutException("the exporter was still shutting down at the deadline");
+            }
+            return;
         }
         var deliveries = List.copyOf(inFlight);
-        shutdownStage = CompletableFuture.runAsync(() -> {
+        try {
+            awaitSettled(deliveries, budget);
+        } catch (TimeoutException late) {
+            log.warn("the exports in flight did not settle before the shutdown deadline");
+            throw late;
+        } finally {
+            deliveries.forEach(delivery -> delivery.settled.complete(
+                    DeliveryResult.shuttingDown("exporter stopped before the export ended", delivery.provenance)));
             try {
-                try {
-                    settled(deliveries).get(endsAt - System.nanoTime(), TimeUnit.NANOSECONDS);
-                } finally {
-                    deliveries.forEach(delivery -> delivery.settled.complete(
-                            DeliveryResult.shuttingDown("exporter stopped before the export ended", delivery.provenance)));
-                    stopping.close(Duration.ofNanos(Math.max(0, endsAt - System.nanoTime())));
+                if (wire != null) {
+                    wire.close(budget);
                 }
-            } catch (TimeoutException e) {
-                log.warn("the exports in flight did not settle within the shutdown timeout of {}", timeout);
-                throw new CompletionException(e);
-            } catch (InterruptedException | ExecutionException e) {
-                throw new CompletionException(e);
+            } finally {
+                stopped.countDown();
             }
-        }, task -> Thread.ofVirtual().name("otlp-client-shutdown").start(task));
-        return shutdownStage;
+        }
     }
 
-    private static long nanos(Duration timeout) {
-        Objects.requireNonNull(timeout, "timeout");
-        if (timeout.isNegative()) {
-            throw new IllegalArgumentException("timeout must be non-negative");
-        }
-        return TimeUnit.NANOSECONDS.convert(timeout);
+    /// Refuses further exports, so that whoever began the shutdown sees every export there will be.
+    private synchronized boolean beginShutdown() {
+        var first = !closing;
+        closing = true;
+        return first;
     }
 }

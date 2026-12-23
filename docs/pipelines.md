@@ -70,7 +70,7 @@ import java.time.Duration;
 // traces is the running pipeline of the first example.
 var admission = traces.submit(batch).toCompletableFuture().join();
 System.out.println(admission);
-var report = traces.flush(Duration.ofSeconds(5)).toCompletableFuture().join();
+var report = traces.flush(Duration.ofSeconds(5));
 if (!report.isSuccess()) {
     throw new IllegalStateException("Buffered delivery loss: " + report);
 }

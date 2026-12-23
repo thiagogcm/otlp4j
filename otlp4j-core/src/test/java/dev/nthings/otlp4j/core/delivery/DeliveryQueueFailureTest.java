@@ -11,21 +11,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 
 /// The flush barrier under concurrency and timeouts, and what a broken downstream does to the queue.
@@ -35,9 +36,8 @@ class DeliveryQueueFailureTest {
         return new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL, null, null);
     }
 
-    private static void assertTimesOut(CompletionStage<FlushReport> stage) {
-        assertThatThrownBy(() -> stage.toCompletableFuture().join())
-                .hasRootCauseInstanceOf(TimeoutException.class);
+    private static void assertTimesOut(ThrowingCallable operation) {
+        assertThatThrownBy(operation).isInstanceOf(TimeoutException.class);
     }
 
     @Test
@@ -60,11 +60,13 @@ class DeliveryQueueFailureTest {
             q.offer(ANYONE, traces(2));
             q.offer(ANYONE, traces(2));
             assertThat(firstTwoEntered.await(2, TimeUnit.SECONDS)).isTrue();
-            var flush = q.flush(FIVE_SECONDS).toCompletableFuture();
+            var flush = new FutureTask<>(() -> flushed(q));
+            var caller = Thread.startVirtualThread(flush);
+            await().atMost(2, TimeUnit.SECONDS).until(() -> caller.getState() == Thread.State.TIMED_WAITING);
             q.offer(ANYONE, traces(3));
             second.complete(DeliveryResult.partial(1, "earlier rejection", PROV));
             assertThat(laterEntered.await(2, TimeUnit.SECONDS)).isTrue();
-            assertThat(flush).isNotDone();
+            assertThat(flush.isDone()).isFalse();
 
             first.complete(DeliveryResult.accepted(PROV));
             assertThat(flush.get(2, TimeUnit.SECONDS).rejectedItems()).isEqualTo(1);
@@ -90,9 +92,9 @@ class DeliveryQueueFailureTest {
 
         q.offer(ANYONE, traces(1));
         await().atMost(2, TimeUnit.SECONDS).until(() -> next.received().size() == 1);
-        assertTimesOut(q.flush(Duration.ofMillis(10)));
+        assertTimesOut(() -> q.flush(TimeBudget.of(Duration.ofMillis(10))));
         q.offer(ANYONE, traces(2));
-        assertTimesOut(q.flush(Duration.ofMillis(10)));
+        assertTimesOut(() -> q.flush(TimeBudget.of(Duration.ofMillis(10))));
         gate.countDown();
 
         var report = flushed(q);
@@ -158,7 +160,7 @@ class DeliveryQueueFailureTest {
         q.offer(ANYONE, traces(1));
         try {
             assertThat(received.await(2, TimeUnit.SECONDS)).isTrue();
-            assertTimesOut(q.drainAndStop(Duration.ofMillis(20)));
+            assertTimesOut(() -> q.drainAndStop(TimeBudget.of(Duration.ofMillis(20))));
         } finally {
             delivered.complete(DeliveryResult.accepted(PROV));
         }

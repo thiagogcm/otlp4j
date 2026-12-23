@@ -3,9 +3,8 @@ package dev.nthings.otlp4j.service;
 import dev.nthings.otlp4j.core.component.Component;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.component.FlushContext;
 import dev.nthings.otlp4j.core.component.NetworkBound;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.TelemetryInput;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -22,398 +21,249 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Semaphore;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Supplier;
+import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
-/// Owns the components of one validated gateway. Start runs downstream first; shutdown runs upstream
-/// first.
-/// Every lifecycle operation has one total monotonic budget, including synchronous component code.
-/// A runtime starts once and shutdown is idempotent. Failures are observable from flush and close.
-/// If component code outlives its deadline, cleanup continues best-effort after that code yields;
-/// the caller still observes the timeout. Lifecycle invocations never overlap on that component.
+/// Runs the components of one validated gateway. It starts them downstream first, so that a component is
+/// live before anything reaches it, and flushes and shuts them down upstream first, so that each hands on
+/// what it holds before the next is asked.
+///
+/// Every operation blocks its caller for the time budget at most. A component that hangs past it is left
+/// behind on a virtual thread, and nothing else is called on it until it returns.
+///
+/// A runtime starts once. Failures carry the component they came from in a [GatewayLifecycleException].
 public final class GatewayRuntime implements AutoCloseable {
+
     private enum State { NEW, STARTING, RUNNING, CLOSED }
+
     private final String dot;
     private final ServiceOptions options;
-    private final List<ComponentRef> dataPathStartOrder;
-    private final Map<ComponentKey, Component> byKey;
-    private final Map<Component, Semaphore> lifecycleGates = new IdentityHashMap<>();
-    private final ReentrantLock operations = new ReentrantLock();
-    private volatile State state = State.NEW;
-    private volatile boolean closing;
-    private CompletionStage<Void> shutdown;
-    // Losses a failed flush collected from components; the next flush or the shutdown reports them.
-    private final LossLedger unreported = new LossLedger();
-    // At most one outstanding flush per component. A caller timeout never discards its report.
-    private final Map<Component, CompletableFuture<FlushReport>> pendingFlushes = new IdentityHashMap<>();
+    private final Map<ComponentKey, Component> byKey = new LinkedHashMap<>();
+    private final List<ComponentLifecycle> downstreamFirst = new ArrayList<>();
+    private final LossLedger losses = new LossLedger();
+    private final AtomicReference<State> state = new AtomicReference<>(State.NEW);
+    private final CountDownLatch released = new CountDownLatch(1);
 
-    /// @param dot                the Graphviz rendering [#describe()] returns
-    /// @param dataPathStartOrder the components in creation order, each after everything downstream of it
-    GatewayRuntime(String dot, ServiceOptions options, List<ComponentRef> dataPathStartOrder) {
+    /// @param dot        the Graphviz rendering [#describe()] returns
+    /// @param components the components in creation order, each after everything downstream of it
+    GatewayRuntime(String dot, ServiceOptions options, List<ComponentRef> components) {
         this.dot = dot;
         this.options = options;
-        // A component a factory shares between registrations owns its lifecycle once.
+        // A component that a factory shares between registrations has one lifecycle.
         var seen = new IdentityHashMap<Component, Boolean>();
-        var unique = new ArrayList<ComponentRef>();
-        var keyed = new LinkedHashMap<ComponentKey, Component>();
-        for (var ref : dataPathStartOrder) {
-            keyed.putIfAbsent(ref.key(), ref.component());
+        for (var ref : components) {
+            byKey.putIfAbsent(ref.key(), ref.component());
             if (seen.put(ref.component(), Boolean.TRUE) == null) {
-                unique.add(ref);
-                lifecycleGates.put(ref.component(), new Semaphore(1));
+                downstreamFirst.add(new ComponentLifecycle(ref.id(), ref.component(), losses));
             }
         }
-        this.dataPathStartOrder = List.copyOf(unique);
-        this.byKey = Map.copyOf(keyed);
     }
 
+    /// Starts every component within the configured deadline. When one fails, all of them are shut down
+    /// again, because a factory may have acquired resources before the start.
+    ///
+    /// @throws GatewayLifecycleException when a component could not start in time
+    /// @throws IllegalStateException     when the gateway was started or shut down before
     public void start() {
-        operations.lock();
+        if (!state.compareAndSet(State.NEW, State.STARTING)) {
+            throw new IllegalStateException("gateway cannot start in state " + state);
+        }
+        var budget = TimeBudget.of(options.startDeadline());
         try {
-            if (state != State.NEW || closing) {
-                throw new IllegalStateException("gateway cannot start in state " + state);
-            }
-            state = State.STARTING;
-            var budget = new Budget(options.startDeadline());
-            try {
-                for (var ref : dataPathStartOrder) {
-                    if (closing) { throw new IllegalStateException("shutdown requested during start"); }
-                    await(ref, ref.component()::start, budget, "start");
+            for (var component : downstreamFirst) {
+                if (state.get() != State.STARTING) {
+                    break;
                 }
-                if (closing) { throw new IllegalStateException("shutdown requested during start"); }
-                state = State.RUNNING;
-            } catch (Error | RuntimeException failure) {
-                // Factories may have acquired resources before start, and the failing start may
-                // have partially initialized its component. Release every created component.
-                rollback(failure);
-                state = State.CLOSED;
-                throw failure;
+                component.start(budget);
             }
+            if (!state.compareAndSet(State.STARTING, State.RUNNING)) {
+                throw new IllegalStateException("shutdown requested during start");
+            }
+        } catch (Error | RuntimeException failure) {
+            // Otherwise the shutdown that was requested releases the components.
+            if (state.compareAndSet(State.STARTING, State.CLOSED)) {
+                release(TimeBudget.of(options.shutdownDeadline()), failure);
+            }
+            throw failure;
+        }
+    }
+
+    /// Waits until everything submitted or received before this call is delivered, and returns the losses
+    /// since the last report.
+    ///
+    /// @param timeout how long to wait
+    /// @return the losses since the last report
+    /// @throws GatewayLifecycleException when a component failed or ran out of time; the losses stay for the
+    ///                                   next flush or the shutdown
+    public FlushReport flush(Duration timeout) {
+        var budget = TimeBudget.of(timeout);
+        requireRunning();
+        var failure = upstreamFirst(null, component -> component.flush(budget));
+        rethrow(failure);
+        return losses.take();
+    }
+
+    /// Stops the gateway and releases its resources. Only the first call does so and reports what went
+    /// wrong; a later one just waits for it to end.
+    ///
+    /// @param timeout how long to wait
+    /// @throws GatewayLifecycleException when a component failed or ran out of time, or a loss had not been
+    ///                                   reported yet
+    public void shutdown(Duration timeout) {
+        var budget = TimeBudget.of(timeout);
+        if (state.getAndSet(State.CLOSED) != State.CLOSED) {
+            rethrow(release(budget, null));
+            return;
+        }
+        try {
+            if (!released.await(budget.remainingNanos(), TimeUnit.NANOSECONDS)) {
+                throw new GatewayLifecycleException(null, "the gateway was still shutting down at the deadline", null);
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new GatewayLifecycleException(null, "interrupted while the gateway was shutting down", interrupted);
+        }
+    }
+
+    /// Shuts down within the configured deadline.
+    @Override
+    public void close() {
+        shutdown(options.shutdownDeadline());
+    }
+
+    private @Nullable Throwable release(TimeBudget budget, @Nullable Throwable primary) {
+        try {
+            var failure = upstreamFirst(primary, component -> component.shutdown(budget));
+            var lost = losses.take();
+            return lost.isSuccess() ? failure : combine(failure, new GatewayLifecycleException(
+                    null, "the gateway stopped with losses it had not reported: " + lost, lost.firstFailure()));
         } finally {
-            operations.unlock();
+            released.countDown();
         }
     }
 
-    private void rollback(Throwable primary) {
-        var budget = new Budget(options.shutdownDeadline());
-        for (var ref : dataPathStartOrder.reversed()) {
+    /// Runs `operation` on every component, also after one has failed.
+    ///
+    /// @return the first failure, which carries the later ones, or `primary` when there was one
+    private @Nullable Throwable upstreamFirst(@Nullable Throwable primary, Consumer<ComponentLifecycle> operation) {
+        var first = primary;
+        for (var component : downstreamFirst.reversed()) {
             try {
-                await(ref, () -> ref.component().shutdown(new ShutdownContext(budget.remaining())), budget, "rollback");
+                operation.accept(component);
             } catch (Error | RuntimeException failure) {
-                if (failure != primary) { primary.addSuppressed(failure); }
+                first = combine(first, failure);
             }
         }
+        return first;
     }
 
-    /// Drains prior input calls, then captures downstream buffer barriers in data-flow order.
-    /// Concurrent submissions may be included before a downstream barrier is captured, but cannot
-    /// extend that barrier afterward. Reports losses following buffered acceptance.
-    public CompletionStage<FlushReport> flush(Duration timeout) {
-        var budget = new Budget(timeout);
-        var inputBarriers = new IdentityHashMap<Component, CompletionStage<FlushReport>>();
-        for (var ref : dataPathStartOrder) {
-            if (ref.component() instanceof ApplicationInput<?> source) {
-                inputBarriers.put(source, source.flush(new FlushContext(budget.remaining())));
-            }
+    private static Throwable combine(@Nullable Throwable first, Throwable next) {
+        if (first == null) {
+            return next;
         }
-        return asynchronous(budget, false, () -> {
-            requireRunning();
-            var report = FlushReport.empty();
-            Throwable first = null;
-            for (var ref : dataPathStartOrder.reversed()) {
-                try {
-                    if (inputBarriers.containsKey(ref.component())) {
-                        // Input barriers contain no loss report and do not cancel submissions.
-                        await(ref, () -> inputBarriers.get(ref.component()), budget, "flush");
-                        continue;
-                    }
-                    var previous = pendingFlushes.get(ref.component());
-                    if (previous != null) {
-                        report = report.plus(awaitFlush(ref, previous, budget));
-                    }
-                    var current = invokeFlush(ref,
-                            () -> ref.component().flush(new FlushContext(budget.remaining())));
-                    report = report.plus(awaitFlush(ref, current, budget));
-                } catch (Error | RuntimeException failure) {
-                    first = accumulate(first, failure);
-                    if (budget.remainingNanos() == 0) { break; }
-                }
-            }
-            if (first != null) {
-                unreported.add(report);
-                rethrow(first);
-            }
-            return unreported.take().plus(report);
-        });
-    }
-
-    /// Requests shutdown immediately. Repeated calls observe the original operation and its result.
-    public synchronized CompletionStage<Void> shutdown(Duration timeout) {
-        if (shutdown != null) { return shutdown; }
-        var budget = new Budget(timeout);
-        closing = true;
-        shutdown = asynchronous(budget, true, () -> {
-            if (state == State.CLOSED) { return null; }
-            var lost = unreported.take();
-            Throwable first = lost.isSuccess() ? null
-                    : new IllegalStateException("unreported delivery loss: " + lost, lost.firstFailure());
-            for (var ref : dataPathStartOrder.reversed()) {
-                try {
-                    var pending = pendingFlushes.get(ref.component());
-                    if (pending != null) {
-                        var report = awaitFlush(ref, pending, budget);
-                        if (!report.isSuccess()) {
-                            first = accumulate(first, new IllegalStateException(
-                                    "unreported delivery loss: " + report, report.firstFailure()));
-                        }
-                    }
-                } catch (Error | RuntimeException failure) {
-                    first = accumulate(first, failure);
-                }
-                try {
-                    await(ref, () -> ref.component().shutdown(new ShutdownContext(budget.remaining())), budget, "shutdown");
-                } catch (Error | RuntimeException failure) {
-                    first = accumulate(first, failure);
-                }
-            }
-            state = State.CLOSED;
-            rethrow(first);
-            return null;
-        });
-        return shutdown;
-    }
-
-    /// Resolves a typed application input belonging to this graph definition.
-    @SuppressWarnings("unchecked")
-    public <T> TelemetryInput<T> input(InputHandle<T> handle) {
-        Objects.requireNonNull(handle, "handle");
-        var component = byKey.get(new ComponentKey(ComponentKind.RECEIVER, handle.id()));
-        if (!(component instanceof ApplicationInput<?> candidate) || !candidate.belongsTo(handle.owner().inputOwner())) {
-            throw new IllegalArgumentException("input handle does not belong to this gateway");
+        if (first != next) {
+            first.addSuppressed(next);
         }
-        var source = (ApplicationInput<T>) candidate;
-        var signal = handle.signal();
-        return new TelemetryInput<>() {
-            @Override public SignalDescriptor<T> signal() { return signal; }
-            @Override public CompletionStage<DeliveryResult> submit(T batch) {
-                return submit(batch, ConsumeContext.defaults());
-            }
-            @Override public CompletionStage<DeliveryResult> submit(T batch, ConsumeContext context) {
-                requireRunning();
-                return source.submit(batch, context);
-            }
-            @Override public CompletionStage<FlushReport> flush(Duration timeout) {
-                return GatewayRuntime.this.flush(timeout);
-            }
-        };
+        return first;
+    }
+
+    private static void rethrow(@Nullable Throwable failure) {
+        switch (failure) {
+            case null -> { }
+            case Error error -> throw error;
+            case RuntimeException runtime -> throw runtime;
+            default -> throw new IllegalStateException(failure);
+        }
     }
 
     private void requireRunning() {
-        if (state != State.RUNNING || closing) { throw new IllegalStateException("gateway is not running"); }
+        if (state.get() != State.RUNNING) {
+            throw new IllegalStateException("gateway is not running");
+        }
     }
 
-    /// The live component built under `kind` and `id`, if any. This is the unambiguous lookup: it
-    /// resolves a component even when another component of a different kind shares the same id (a
-    /// Collector-style `otlp` receiver alongside an `otlp` exporter, for example). A multi-signal
-    /// exporter resolves to one of its per-signal facets.
-    /// This is an advanced inspection escape hatch. Components remain owned by the runtime: callers
-    /// must not invoke their lifecycle methods or close them independently.
+    /// The input an application submits telemetry through.
+    ///
+    /// @param handle a handle from the builder this gateway was built with
+    /// @return the live input
+    @SuppressWarnings("unchecked")
+    public <T> TelemetryInput<T> input(InputHandle<T> handle) {
+        Objects.requireNonNull(handle, "handle");
+        if (component(ComponentKind.RECEIVER, handle.id()).orElse(null) instanceof ApplicationInput<?> input
+                && input.belongsTo(handle.owner().inputOwner())) {
+            return new LiveInput<>(handle.signal(), (ApplicationInput<T>) input);
+        }
+        throw new IllegalArgumentException("input handle does not belong to this gateway");
+    }
+
+    private final class LiveInput<T> implements TelemetryInput<T> {
+
+        private final SignalDescriptor<T> signal;
+        private final ApplicationInput<T> input;
+
+        LiveInput(SignalDescriptor<T> signal, ApplicationInput<T> input) {
+            this.signal = signal;
+            this.input = input;
+        }
+
+        @Override
+        public SignalDescriptor<T> signal() {
+            return signal;
+        }
+
+        @Override
+        public CompletionStage<DeliveryResult> submit(T batch, ConsumeContext context) {
+            requireRunning();
+            return input.submit(batch, context);
+        }
+
+        @Override
+        public FlushReport flush(Duration timeout) {
+            return GatewayRuntime.this.flush(timeout);
+        }
+    }
+
+    /// The live component of a kind and id, for inspection: the gateway drives its lifecycle. An exporter
+    /// that carries several signals resolves to its part for one of them.
     ///
     /// @param kind the component kind
     /// @param id   the component id
-    /// @return the live component, or empty when no component of that kind was built under that id
+    /// @return the component, or empty when the gateway has none
     public Optional<Component> component(ComponentKind kind, ComponentId id) {
         return Optional.ofNullable(byKey.get(new ComponentKey(kind, id)));
     }
 
-    /// The live component built under `id`, if any, when that id is unambiguous. A component
-    /// instantiated once per id (a receiver, a connector) resolves unambiguously; a multi-signal
-    /// exporter resolves to one of its per-signal facets. When two components of different kinds share
-    /// the id this method cannot answer without guessing, so it throws and the caller must use
-    /// [#component(ComponentKind, ComponentId)] instead, which is always unambiguous.
+    /// The live component of an id that only one kind of component uses. A receiver and an exporter may
+    /// share an id; [#component(ComponentKind, ComponentId)] tells them apart.
     ///
     /// @param id the component id
-    /// @return the live component, or empty when no component was built under that id
-    /// @throws IllegalArgumentException if more than one kind of component was built under that id
+    /// @return the component, or empty when the gateway has none
+    /// @throws IllegalArgumentException when components of several kinds have the id
     public Optional<Component> component(ComponentId id) {
-        Component match = null;
-        for (var entry : byKey.entrySet()) {
-            if (entry.getKey().id().equals(id)) {
-                if (match != null) {
-                    throw new IllegalArgumentException("component id " + id
-                            + " is registered under more than one kind; use component(ComponentKind, ComponentId)"
-                            + " to disambiguate");
-                }
-                match = entry.getValue();
-            }
+        var matches = byKey.entrySet().stream().filter(entry -> entry.getKey().id().equals(id)).toList();
+        if (matches.size() > 1) {
+            throw new IllegalArgumentException("component id " + id + " is registered under more than one kind; "
+                    + "use component(ComponentKind, ComponentId)");
         }
-        return Optional.ofNullable(match);
+        return matches.stream().map(Map.Entry::getValue).findFirst();
     }
 
-    /// The bound network port of the component built under `id`, when that component binds a socket
-    /// and has started. This is the direct replacement for the four-step `component(id)` to
-    /// [NetworkBound] downcast dance: it resolves the component through the unambiguous
-    /// [#component(ComponentId)] lookup, narrows it to [NetworkBound], and reads its bound port,
-    /// returning empty when no component is registered under `id` or the one that is does not bind a
-    /// port. For a receiver bound to an ephemeral port this returns the OS-assigned port after start.
+    /// The port a started component listens on, also when the operating system chose it.
     ///
-    /// @param id the component id
-    /// @return the bound port, or empty when the component is absent or not network-bound
+    /// @param id the component id, resolved as by [#component(ComponentId)]
+    /// @return the port, or empty when the component does not exist or does not listen
     public OptionalInt boundPort(ComponentId id) {
         return component(id).orElse(null) instanceof NetworkBound bound
                 ? OptionalInt.of(bound.port())
                 : OptionalInt.empty();
     }
 
-    public String describe() { return dot; }
-
-    @Override
-    public void close() {
-        shutdown(options.shutdownDeadline()).toCompletableFuture().join();
-    }
-
-    private <T> CompletionStage<T> asynchronous(Budget budget, boolean cleanup, Supplier<T> operation) {
-        var result = new CompletableFuture<T>();
-        Thread.ofVirtual().name("otlp-gateway-lifecycle").start(() -> {
-            boolean locked = false;
-            try {
-                if (cleanup) { operations.lock(); locked = true; }
-                else { locked = operations.tryLock(budget.remainingNanos(), TimeUnit.NANOSECONDS); }
-                if (!locked) { throw new TimeoutException("gateway lifecycle deadline expired waiting for another operation"); }
-                result.complete(operation.get());
-            }
-            catch (Throwable failure) { result.completeExceptionally(failure); }
-            finally { if (locked) { operations.unlock(); } }
-        });
-        if (cleanup) { result.orTimeout(budget.remainingNanos(), TimeUnit.NANOSECONDS); }
-        return result.minimalCompletionStage();
-    }
-
-    private <T> T await(ComponentRef ref, Supplier<CompletionStage<T>> action, Budget budget, String phase) {
-        var result = new CompletableFuture<T>();
-        var pending = new AtomicReference<CompletableFuture<T>>();
-        var gate = lifecycleGates.get(ref.component());
-        boolean cleanup = phase.equals("shutdown") || phase.equals("rollback");
-        var invocation = Thread.ofVirtual().name("otlp-component-" + phase).start(() -> {
-            boolean acquired = false;
-            try {
-                gate.acquire();
-                acquired = true;
-                if (result.isCancelled()) {
-                    gate.release();
-                    return;
-                }
-                var stage = Objects.requireNonNull(action.get(), "component returned a null stage").toCompletableFuture();
-                pending.set(stage);
-                stage.whenComplete((value, failure) -> {
-                    gate.release();
-                    if (failure != null) { result.completeExceptionally(failure); }
-                    else { result.complete(value); }
-                });
-                acquired = false;
-                if (result.isCancelled()) { stage.cancel(true); }
-            } catch (Throwable failure) {
-                if (acquired) { gate.release(); }
-                result.completeExceptionally(failure);
-            }
-        });
-        try {
-            return result.get(budget.remainingNanos(), TimeUnit.NANOSECONDS);
-        } catch (TimeoutException timeout) {
-            if (!cleanup) { cancel(result, pending, invocation); }
-            throw new GatewayLifecycleException(ref.id(), phase + " exceeded the gateway deadline", timeout);
-        } catch (InterruptedException interrupted) {
-            if (!cleanup) { cancel(result, pending, invocation); }
-            Thread.currentThread().interrupt();
-            throw new GatewayLifecycleException(ref.id(), phase + " was interrupted", interrupted);
-        } catch (ExecutionException execution) {
-            var cause = execution.getCause();
-            if (cause instanceof Error error) { throw error; }
-            throw new GatewayLifecycleException(ref.id(), phase + " of " + ref.id() + " failed", cause);
-        }
-    }
-
-    private CompletableFuture<FlushReport> invokeFlush(
-            ComponentRef ref, Supplier<CompletionStage<FlushReport>> action) {
-        var result = new CompletableFuture<FlushReport>();
-        pendingFlushes.put(ref.component(), result);
-        var gate = lifecycleGates.get(ref.component());
-        Thread.ofVirtual().name("otlp-component-flush").start(() -> {
-            boolean acquired = false;
-            try {
-                gate.acquire();
-                acquired = true;
-                Objects.requireNonNull(action.get(), "component returned a null flush stage")
-                        .toCompletableFuture().whenComplete((report, failure) -> {
-                            gate.release();
-                            if (failure != null) { result.completeExceptionally(failure); }
-                            else if (report == null) {
-                                result.completeExceptionally(new NullPointerException("component returned a null flush report"));
-                            } else { result.complete(report); }
-                        });
-                acquired = false;
-            } catch (Throwable failure) {
-                if (acquired) { gate.release(); }
-                result.completeExceptionally(failure);
-            }
-        });
-        return result;
-    }
-
-    private FlushReport awaitFlush(ComponentRef ref, CompletableFuture<FlushReport> result, Budget budget) {
-        try {
-            var report = result.get(budget.remainingNanos(), TimeUnit.NANOSECONDS);
-            pendingFlushes.remove(ref.component());
-            return report;
-        } catch (TimeoutException timeout) {
-            throw new GatewayLifecycleException(ref.id(), "flush exceeded the gateway deadline", timeout);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new GatewayLifecycleException(ref.id(), "flush was interrupted", interrupted);
-        } catch (ExecutionException execution) {
-            pendingFlushes.remove(ref.component());
-            var cause = execution.getCause();
-            if (cause instanceof Error error) { throw error; }
-            throw new GatewayLifecycleException(ref.id(), "flush of " + ref.id() + " failed", cause);
-        }
-    }
-
-    private static <T> void cancel(CompletableFuture<T> result,
-                                   AtomicReference<CompletableFuture<T>> pending, Thread invocation) {
-        result.cancel(true);
-        var stage = pending.get();
-        if (stage != null) { stage.cancel(true); }
-        invocation.interrupt();
-    }
-
-    private static Throwable accumulate(Throwable first, Throwable failure) {
-        if (first == null) { return failure; }
-        if (first != failure) { first.addSuppressed(failure); }
-        return first;
-    }
-
-    private static void rethrow(Throwable failure) {
-        if (failure instanceof Error error) { throw error; }
-        if (failure instanceof RuntimeException runtime) { throw runtime; }
-        if (failure != null) { throw new IllegalStateException("gateway lifecycle failed", failure); }
-    }
-
-    private static final class Budget {
-        private final long started = System.nanoTime();
-        private final long timeoutNanos;
-        Budget(Duration timeout) {
-            Objects.requireNonNull(timeout, "timeout");
-            if (timeout.isNegative()) { throw new IllegalArgumentException("timeout must be non-negative"); }
-            timeoutNanos = TimeUnit.NANOSECONDS.convert(timeout);
-        }
-        long remainingNanos() { return Math.max(0, timeoutNanos - (System.nanoTime() - started)); }
-        Duration remaining() { return Duration.ofNanos(remainingNanos()); }
+    /// @return the gateway's pipelines as a Graphviz graph
+    public String describe() {
+        return dot;
     }
 }

@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.transport.internal;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.rpc.Status;
 import dev.nthings.otlp4j.codec.WireEncoding;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
@@ -286,9 +287,9 @@ final class HttpWire implements Wire {
     }
 
     @Override
-    public void close(Duration limit) throws InterruptedException {
+    public void close(TimeBudget budget) throws InterruptedException {
         pool.close();
-        loops.shutdownGracefully(0, limit.toNanos(), TimeUnit.NANOSECONDS)
-                .await(limit.toNanos(), TimeUnit.NANOSECONDS);
+        loops.shutdownGracefully(0, budget.remainingNanos(), TimeUnit.NANOSECONDS)
+                .await(budget.remainingNanos(), TimeUnit.NANOSECONDS);
     }
 }

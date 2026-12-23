@@ -222,7 +222,8 @@ public final class Otlp4jGatewayUnderTest implements GatewayUnderTest {
         CLOSED.removeAll(runtimes);
         // Allow the receivers' drain and the graph's remaining component cleanup to finish normally.
         var stops = runtimes.stream()
-                .map(runtime -> runtime.shutdown(Duration.ofSeconds(30)).toCompletableFuture())
+                .map(runtime -> CompletableFuture.runAsync(
+                        () -> runtime.shutdown(Duration.ofSeconds(30)), Thread::startVirtualThread))
                 .toList();
         CompletableFuture.allOf(stops.toArray(CompletableFuture[]::new)).join();
     }

@@ -182,7 +182,7 @@ class HttpReceiverWireTest {
             client.send(head("/v1/traces", "Content-Length: " + TRACE.length, "Expect: 100-continue"));
             assertThat(client.receive().status()).isEqualTo(100);
 
-            var shutdown = receiver.shutdown(Duration.ofSeconds(20)).toCompletableFuture();
+            var shutdown = Background.run(() -> receiver.shutdown(Duration.ofSeconds(20)));
             await().until(() -> refusesConnections(port));
             client.send(TRACE);
 

@@ -7,7 +7,7 @@ import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
@@ -78,7 +78,7 @@ public class ReceiveForwardExportBenchmark {
     /// pointed at the gateway on an ephemeral loopback port, then pre-builds the immutable payload
     /// for the chosen size.
     @Setup(Level.Trial)
-    public void setUp() {
+    public void setUp() throws Exception {
         base = new ComponentContext(GatewayMetrics.noop(), Clock.systemUTC());
         context = new BenchContext(base.clock());
         payload = Payload.of(TRACES, BenchmarkPayloads.traces(BenchmarkPayloads.itemCount(size)));
@@ -92,7 +92,7 @@ public class ReceiveForwardExportBenchmark {
         var gatewayPort = boundPort(gateway);
 
         client = buildClient(protocol, gatewayPort);
-        client.start().toCompletableFuture().join();
+        client.start();
     }
 
     /// Exports one batch end-to-end and blocks until the backend acknowledges.
@@ -106,9 +106,9 @@ public class ReceiveForwardExportBenchmark {
     /// Closes the client, the gateway, and the backend built in [#setUp()], releasing ports and
     /// threads.
     @TearDown(Level.Trial)
-    public void tearDown() {
+    public void tearDown() throws Exception {
         if (client != null) {
-            client.shutdown(new ShutdownContext(Duration.ofSeconds(5))).toCompletableFuture().join();
+            client.shutdown(TimeBudget.of(Duration.ofSeconds(5)));
         }
         if (gateway != null) {
             gateway.close();

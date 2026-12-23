@@ -27,7 +27,6 @@ import io.opentelemetry.sdk.resources.Resource;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -149,9 +148,9 @@ final class SdkProfileExporterTest {
         var input = new RecordingInput<>(SignalDescriptor.PROFILES);
         var exporter = SdkProfileExporters.profiles(input);
 
-        input.nextFlush = CompletableFuture.completedFuture(new FlushReport(1, 0, 0, null));
+        input.nextFlush = () -> new FlushReport(1, 0, 0, null);
         assertThat(exporter.flush().join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
-        input.nextFlush = null;
+        input.nextFlush = FlushReport::empty;
         assertThat(exporter.flush().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(exporter.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
 

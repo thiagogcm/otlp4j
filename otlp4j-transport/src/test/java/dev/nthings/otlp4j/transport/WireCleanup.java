@@ -1,14 +1,8 @@
 package dev.nthings.otlp4j.transport;
 
 import dev.nthings.otlp4j.service.GatewayRuntime;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -21,10 +15,8 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 /// its own receiver on its own ephemeral port, and a test that asserts on a shutdown performs it itself.
 final class WireCleanup implements AfterEachCallback, AfterAllCallback {
 
-    private static final Duration STOP_BUDGET = Duration.ofSeconds(30);
-
     private final List<AutoCloseable> clients = new CopyOnWriteArrayList<>();
-    private final List<Function<Duration, CompletionStage<Void>>> servers = new CopyOnWriteArrayList<>();
+    private final List<AutoCloseable> servers = new CopyOnWriteArrayList<>();
 
     /// Closes `client` after the current test.
     <T extends AutoCloseable> T client(T client) {
@@ -34,13 +26,13 @@ final class WireCleanup implements AfterEachCallback, AfterAllCallback {
 
     /// Stops `receiver` when the test class finishes.
     OtlpReceiver receiver(OtlpReceiver receiver) {
-        servers.add(receiver::shutdown);
+        servers.add(receiver);
         return receiver;
     }
 
     /// Stops `runtime` when the test class finishes.
     GatewayRuntime runtime(GatewayRuntime runtime) {
-        servers.add(runtime::shutdown);
+        servers.add(runtime);
         return runtime;
     }
 
@@ -58,21 +50,9 @@ final class WireCleanup implements AfterEachCallback, AfterAllCallback {
 
     @Override
     public void afterAll(ExtensionContext context) {
-        var stops = new ArrayList<CompletableFuture<Void>>();
-        for (var server : servers) {
-            try {
-                stops.add(server.apply(STOP_BUDGET).toCompletableFuture());
-            } catch (RuntimeException ignored) {
-                // keep tearing down
-            }
-        }
+        var stops = servers.stream().map(server -> Background.run(server::close)).toList();
         servers.clear();
-        for (var stop : stops) {
-            try {
-                stop.get(STOP_BUDGET.toSeconds(), TimeUnit.SECONDS);
-            } catch (Exception ignored) {
-                // keep tearing down
-            }
-        }
+        // How a stop ended is not for the cleanup to judge.
+        stops.forEach(stop -> stop.exceptionally(_ -> null).join());
     }
 }

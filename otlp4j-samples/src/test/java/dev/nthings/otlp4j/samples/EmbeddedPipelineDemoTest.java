@@ -35,7 +35,7 @@ class EmbeddedPipelineDemoTest {
                 .build()) {
             pipeline.start();
             var result = pipeline.submit(EmbeddedPipelineDemo.sampleTraces()).toCompletableFuture().join();
-            pipeline.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+            pipeline.shutdown(Duration.ofSeconds(5));
 
             assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         }
@@ -62,7 +62,7 @@ class EmbeddedPipelineDemoTest {
                 .build()) {
             pipeline.start();
             var result = pipeline.submit(new TracesData(List.of())).toCompletableFuture().join();
-            pipeline.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join();
+            pipeline.shutdown(Duration.ofSeconds(5));
 
             assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         }

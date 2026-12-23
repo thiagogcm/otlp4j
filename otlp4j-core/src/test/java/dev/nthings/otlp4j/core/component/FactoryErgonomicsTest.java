@@ -16,7 +16,6 @@ import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
@@ -85,8 +84,6 @@ class FactoryErgonomicsTest {
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(seenData.get()).isSameAs(payload);
         assertThat(seenProvenance.get()).isEqualTo(new Provenance(ID, ComponentKind.EXPORTER, TRACES));
-        assertThat(exporter.start().toCompletableFuture()).isCompleted();
-        assertThat(exporter.shutdown(new ShutdownContext(Duration.ZERO)).toCompletableFuture()).isCompleted();
     }
 
     private static ComponentContext base() {

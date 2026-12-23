@@ -1,17 +1,15 @@
 package dev.nthings.otlp4j.transport.internal;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +34,7 @@ public final class OtlpServer {
 
     private @Nullable WireServer server;
     private @Nullable AdmissionControl admission;
-    private @Nullable CompletionStage<Void> shutdownStage;
+    private boolean stopping;
 
     /// Builds a server; it acquires network resources only on [#start()].
     ///
@@ -58,7 +56,7 @@ public final class OtlpServer {
     ///
     /// @throws IOException when the port cannot be bound
     public synchronized void start() throws IOException {
-        if (shutdownStage != null) {
+        if (stopping) {
             throw new IllegalStateException("server is already stopped");
         }
         if (server != null) {
@@ -98,7 +96,7 @@ public final class OtlpServer {
     ///
     /// @return true while the server is serving
     public synchronized boolean isStarted() {
-        return server != null && shutdownStage == null;
+        return server != null && !stopping;
     }
 
     /// The bound port, or `0` before the server has started.
@@ -108,36 +106,36 @@ public final class OtlpServer {
         return server == null ? 0 : server.port();
     }
 
-    /// Drains the server within its own window. `timeout` bounds the returned stage only: the drain
-    /// goes on after the stage has timed out.
+    /// Stops serving, and waits until the port and every connection are closed. The requests in flight get
+    /// a drain window of their own, which goes on when the budget is spent before it. A second call only
+    /// waits for the first.
     ///
-    /// @param timeout how long the caller waits
-    /// @return a stage that completes when the port and every connection are closed
-    public synchronized CompletionStage<Void> shutdown(Duration timeout) {
-        Objects.requireNonNull(timeout, "timeout");
-        if (timeout.isNegative()) {
-            throw new IllegalArgumentException("timeout must be non-negative");
+    /// @throws TimeoutException when the server was still draining at the end of the budget
+    public void shutdown(TimeBudget budget) throws InterruptedException, TimeoutException {
+        beginShutdown();
+        if (!stopped.await(budget.remainingNanos(), TimeUnit.NANOSECONDS)) {
+            throw new TimeoutException("requests in flight did not end before the shutdown deadline");
         }
-        if (shutdownStage != null) {
-            return shutdownStage;
+    }
+
+    private synchronized void beginShutdown() {
+        if (stopping) {
+            return;
         }
-        var stopping = server;
-        if (stopping == null) {
-            shutdownStage = CompletableFuture.completedStage(null);
-            return shutdownStage;
+        stopping = true;
+        if (server == null) {
+            stopped.countDown();
+            return;
         }
         admission.close();
-        shutdownStage = CompletableFuture.runAsync(() -> {
-                    try {
-                        stopping.stop(DRAIN_WINDOW);
-                    } catch (InterruptedException e) {
-                        throw new CompletionException(e);
-                    } finally {
-                        stopped.countDown();
-                    }
-                }, task -> Thread.ofVirtual().name("otlp-server-shutdown").start(task))
-                .orTimeout(TimeUnit.NANOSECONDS.convert(timeout), TimeUnit.NANOSECONDS)
-                .minimalCompletionStage();
-        return shutdownStage;
+        Thread.ofVirtual().name("otlp-server-shutdown-" + id).start(() -> {
+            try {
+                server.stop(DRAIN_WINDOW);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                stopped.countDown();
+            }
+        });
     }
 }

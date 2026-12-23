@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.transport.internal;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
@@ -70,6 +71,6 @@ interface Wire {
     /// @throws IllegalArgumentException when a header cannot be sent over this protocol
     CompletableFuture<Outcome> send(Request request, Duration timeout);
 
-    /// Closes the connections, aborting the attempts that are still in flight after `limit`.
-    void close(Duration limit) throws InterruptedException;
+    /// Closes the connections within `budget` and aborts the attempts still in flight.
+    void close(TimeBudget budget) throws InterruptedException;
 }

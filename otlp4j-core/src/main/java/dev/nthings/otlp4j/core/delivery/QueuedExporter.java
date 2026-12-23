@@ -1,8 +1,7 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.component.Exporter;
-import dev.nthings.otlp4j.core.component.FlushContext;
-import dev.nthings.otlp4j.core.component.ShutdownContext;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
@@ -14,11 +13,10 @@ import dev.nthings.otlp4j.core.signal.PayloadCodec;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 
 /// Puts a queue in front of any exporter, giving it its own batching and, optionally, its own
@@ -50,7 +48,7 @@ public final class QueuedExporter<T> implements Exporter<T> {
     private final Exporter<T> delegate;
     private final DeliveryQueue<T> queue;
     private final QueueObserver observer;
-    private final AtomicReference<@Nullable CompletableFuture<Void>> shutdownResult = new AtomicReference<>();
+    private final AtomicBoolean stopping = new AtomicBoolean();
     private final Provenance provenance;
 
     private volatile GatewayMetrics.@Nullable Registration size;
@@ -115,86 +113,39 @@ public final class QueuedExporter<T> implements Exporter<T> {
     }
 
     @Override
-    public CompletionStage<Void> start() {
-        return delegate.start().thenRun(() -> {
-            queue.start();
-            size = observer.size(queue::heldBytes);
-        });
+    public void start() throws Exception {
+        delegate.start();
+        queue.start();
+        size = observer.size(queue::heldBytes);
     }
 
-    /// Flushes the queue, then the wrapped exporter with what remains of the same deadline, and combines
-    /// their reports. The order matters: the wrapped exporter has nothing to flush for a payload until
-    /// the queue has delivered it.
+    /// Flushes the queue, then the wrapped exporter, and combines their reports. The order matters: the
+    /// wrapped exporter has nothing to flush for a payload until the queue has delivered it.
     @Override
-    public CompletionStage<FlushReport> flush(FlushContext context) {
-        Objects.requireNonNull(context, "context");
-        var startedAt = System.nanoTime();
-        return queue.flush(context.deadline()).thenCompose(queueReport ->
-                delegate.flush(new FlushContext(remaining(context.deadline(), startedAt)))
-                        .thenApply(queueReport::plus));
+    public FlushReport flush(TimeBudget budget) throws Exception {
+        return queue.flush(budget).plus(delegate.flush(budget));
     }
 
     /// Drains the queue, or leaves what it holds on disk when it is persistent, then shuts the wrapped
     /// exporter down with what remains of the budget, even when the drain failed or ran out of time, so
-    /// the destination is always released. The result fails when the drain did, when anything
-    /// acknowledged was lost, or when the wrapped exporter's shutdown failed.
+    /// the destination is always released.
+    ///
+    /// @throws Exception when the drain failed, anything acknowledged was lost, or the wrapped exporter
+    ///                   could not shut down
     @Override
-    public CompletionStage<Void> shutdown(ShutdownContext context) {
-        Objects.requireNonNull(context, "context");
-        var existing = shutdownResult.get();
-        if (existing != null) {
-            return existing;
+    public void shutdown(TimeBudget budget) throws Exception {
+        if (!stopping.compareAndSet(false, true)) {
+            return;
         }
-        var terminal = new CompletableFuture<Void>();
-        if (!shutdownResult.compareAndSet(null, terminal)) {
-            return Objects.requireNonNull(shutdownResult.get());
-        }
-        var startedAt = System.nanoTime();
-        CompletionStage<FlushReport> drained;
-        try {
-            drained = queue.drainAndStop(context.deadline());
-        } catch (Throwable failure) {
-            drained = CompletableFuture.failedFuture(failure);
-        }
-        drained.whenComplete((report, drainFailure) -> {
-            CompletionStage<Void> released;
-            try {
-                // Inside the guard: a gauge that fails to unregister must not leave the destination
-                // unreleased or this shutdown forever incomplete.
-                var registration = size;
-                if (registration != null) {
-                    registration.close();
-                }
-                released = delegate.shutdown(new ShutdownContext(remaining(context.deadline(), startedAt)));
-            } catch (Throwable failure) {
-                released = CompletableFuture.failedFuture(failure);
+        // Closed in reverse order: the destination is released last, whatever fails before it.
+        try (AutoCloseable _ = () -> delegate.shutdown(budget);
+                var _ = size) {
+            var report = queue.drainAndStop(budget);
+            if (!report.isSuccess()) {
+                throw new IllegalStateException(
+                        "the exporter queue lost telemetry: " + report, report.firstFailure());
             }
-            released.whenComplete((ignored, releaseFailure) -> {
-                Throwable failure = drainFailure;
-                if (failure == null && report != null && !report.isSuccess()) {
-                    var first = report.firstFailure();
-                    failure = first != null
-                            ? first
-                            : new IllegalStateException("exporter queue shutdown lost telemetry");
-                }
-                if (failure == null) {
-                    failure = releaseFailure;
-                } else if (releaseFailure != null && releaseFailure != failure) {
-                    failure.addSuppressed(releaseFailure);
-                }
-                if (failure == null) {
-                    terminal.complete(null);
-                } else {
-                    terminal.completeExceptionally(failure);
-                }
-            });
-        });
-        return terminal;
-    }
-
-    private static Duration remaining(Duration budget, long startedAt) {
-        var elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
-        return budget.compareTo(elapsed) > 0 ? budget.minus(elapsed) : Duration.ZERO;
+        }
     }
 
     @Override

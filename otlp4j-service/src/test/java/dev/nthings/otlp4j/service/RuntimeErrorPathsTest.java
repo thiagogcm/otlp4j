@@ -38,7 +38,7 @@ class RuntimeErrorPathsTest {
         var runtime = gateway(Fakes.Config.failingShutdown(), options(Duration.ofSeconds(5)));
         runtime.start();
 
-        assertThatThrownBy(() -> runtime.shutdown(Duration.ofSeconds(5)).toCompletableFuture().join()).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> runtime.shutdown(Duration.ofSeconds(5))).isInstanceOf(RuntimeException.class);
         // Both components were still asked to shut down despite the exporter failing.
         assertThat(log.events()).contains("shutdown:otlp", "shutdown:otlpexp");
     }
@@ -48,7 +48,7 @@ class RuntimeErrorPathsTest {
         var runtime = gateway(Fakes.Config.failingFlush(), options(Duration.ofSeconds(5)));
         runtime.start();
 
-        assertThatThrownBy(() -> runtime.flush(Duration.ofSeconds(1)).toCompletableFuture().join()).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> runtime.flush(Duration.ofSeconds(1))).isInstanceOf(RuntimeException.class);
         runtime.close();
     }
 

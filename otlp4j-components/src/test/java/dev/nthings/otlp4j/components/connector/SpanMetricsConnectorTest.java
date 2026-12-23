@@ -28,6 +28,7 @@ import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Gateway;
+import dev.nthings.otlp4j.service.GatewayLifecycleException;
 import dev.nthings.otlp4j.service.GatewayRuntime;
 import java.time.Clock;
 import java.time.Duration;
@@ -38,6 +39,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import org.assertj.core.data.Offset;
@@ -62,7 +64,11 @@ class SpanMetricsConnectorTest {
 
     @AfterEach
     void stop() {
-        gateway.shutdown(Duration.ofSeconds(10)).toCompletableFuture().handle((stopped, failure) -> null).join();
+        try {
+            gateway.shutdown(Duration.ofSeconds(10));
+        } catch (GatewayLifecycleException expected) {
+            // Some tests leave a destination that rejects the last window.
+        }
     }
 
     @DisplayName("reports the calls, errors, and durations of each operation of a service across its instances")
@@ -189,8 +195,8 @@ class SpanMetricsConnectorTest {
         submit(service("checkout"), span("pay"));
         await().until(() -> delivering.getCount() == 0);
         submit(service("checkout"), span("refund"));
-        var stopping = gateway.shutdown(Duration.ofMillis(100)).toCompletableFuture();
-        assertThatThrownBy(stopping::join).hasMessageContaining("Timeout");
+        assertThatThrownBy(() -> gateway.shutdown(Duration.ofMillis(100)))
+                .hasCauseInstanceOf(TimeoutException.class);
         answered.complete(null);
 
         await().untilAsserted(() -> assertThat(emitted).flatExtracting(SpanMetricsConnectorTest::calls)
@@ -328,7 +334,7 @@ class SpanMetricsConnectorTest {
     }
 
     private FlushReport flush() {
-        return gateway.flush(Duration.ofSeconds(10)).toCompletableFuture().join();
+        return gateway.flush(Duration.ofSeconds(10));
     }
 
     private static Instant minute(int minutes) {

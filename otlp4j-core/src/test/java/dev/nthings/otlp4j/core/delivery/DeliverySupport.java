@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
@@ -21,6 +22,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -53,11 +55,19 @@ final class DeliverySupport {
 
     /// The report of a flush that must drain within five seconds.
     static FlushReport flushed(DeliveryQueue<?> queue) {
-        return queue.flush(FIVE_SECONDS).toCompletableFuture().join();
+        return inTime(() -> queue.flush(TimeBudget.of(FIVE_SECONDS)));
     }
 
     static FlushReport stopped(DeliveryQueue<?> queue) {
-        return queue.drainAndStop(FIVE_SECONDS).toCompletableFuture().join();
+        return inTime(() -> queue.drainAndStop(TimeBudget.of(FIVE_SECONDS)));
+    }
+
+    private static FlushReport inTime(Callable<FlushReport> operation) {
+        try {
+            return operation.call();
+        } catch (Exception failure) {
+            throw new AssertionError("the queue did not drain", failure);
+        }
     }
 
     static Payload<TracesData> traces(int spanCount) {

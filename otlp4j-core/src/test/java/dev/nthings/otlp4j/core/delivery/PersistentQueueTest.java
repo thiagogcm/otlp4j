@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
@@ -237,7 +238,7 @@ class PersistentQueueTest {
     }
 
     @Test
-    void aRequestStillUnansweredAtTheShutdownDeadlineIsKept() {
+    void aRequestStillUnansweredAtTheShutdownDeadlineIsKept() throws Exception {
         var never = new CompletableFuture<DeliveryResult>();
         var reached = new CountDownLatch(1);
         var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), ONE_SEGMENT, (context, payload) -> {
@@ -247,7 +248,7 @@ class PersistentQueueTest {
         accept(queue, "hung");
         await().until(() -> reached.getCount() == 0);
 
-        assertThat(queue.drainAndStop(Duration.ofMillis(50)).toCompletableFuture().join().isSuccess()).isTrue();
+        assertThat(queue.drainAndStop(TimeBudget.of(Duration.ofMillis(50))).isSuccess()).isTrue();
 
         // The answer arrives after the next run has taken over the directory. It must neither reach into it
         // nor report a loss of what that run delivers.
