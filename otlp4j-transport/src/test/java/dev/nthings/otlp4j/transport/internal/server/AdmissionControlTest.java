@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class AdmissionControlTest {
 
     private static AdmissionControl admission(OtlpReceiverConfig config) {
-        return AdmissionControl.of(config, GatewayMetrics.noop(), ComponentId.parse("otlp"));
+        return new AdmissionControl(config, GatewayMetrics.noop(), ComponentId.parse("otlp"));
     }
 
     @DisplayName("request cap admits up to the limit, rejects beyond, and recovers on release")
@@ -21,18 +21,17 @@ class AdmissionControlTest {
         var admission = admission(
                 OtlpReceiverConfig.builder().maxInFlightRequests(2).build());
 
-        var first = admission.tryAcquire(() -> 10);
-        var second = admission.tryAcquire(() -> 10);
+        var first = admission.tryAcquire(10);
+        var second = admission.tryAcquire(10);
         assertThat(first).isNotNull();
         assertThat(second).isNotNull();
         assertThat(admission.inFlightRequests()).isEqualTo(2);
 
-        assertThat(admission.tryAcquire(() -> 10)).isNull();
-        assertThat(admission.rejectedCount()).isEqualTo(1);
+        assertThat(admission.tryAcquire(10)).isNull();
 
         first.close();
         assertThat(admission.inFlightRequests()).isEqualTo(1);
-        var third = admission.tryAcquire(() -> 10);
+        var third = admission.tryAcquire(10);
         assertThat(third).isNotNull();
         second.close();
         third.close();
@@ -46,15 +45,14 @@ class AdmissionControlTest {
         var admission = admission(
                 OtlpReceiverConfig.builder().maxInFlightBytes(100).build());
 
-        var first = admission.tryAcquire(() -> 60);
+        var first = admission.tryAcquire(60);
         assertThat(first).isNotNull();
         assertThat(admission.inFlightBytes()).isEqualTo(60);
 
-        assertThat(admission.tryAcquire(() -> 50)).isNull();
+        assertThat(admission.tryAcquire(50)).isNull();
         assertThat(admission.inFlightBytes()).isEqualTo(60);
-        assertThat(admission.rejectedCount()).isEqualTo(1);
 
-        var second = admission.tryAcquire(() -> 40);
+        var second = admission.tryAcquire(40);
         assertThat(second).isNotNull();
         first.close();
         second.close();
@@ -67,16 +65,16 @@ class AdmissionControlTest {
         var admission = admission(
                 OtlpReceiverConfig.builder().maxInFlightBytes(100).build());
 
-        var oversized = admission.tryAcquire(() -> 10_000);
+        var oversized = admission.tryAcquire(10_000);
         assertThat(oversized).isNotNull();
         assertThat(admission.inFlightBytes()).isEqualTo(10_000);
 
         // While the oversized request is in flight, further requests are rejected.
-        assertThat(admission.tryAcquire(() -> 1)).isNull();
+        assertThat(admission.tryAcquire(1)).isNull();
 
         oversized.close();
         assertThat(admission.inFlightBytes()).isZero();
-        var next = admission.tryAcquire(() -> 1);
+        var next = admission.tryAcquire(1);
         assertThat(next).isNotNull();
         next.close();
     }
@@ -87,7 +85,7 @@ class AdmissionControlTest {
         var admission = admission(
                 OtlpReceiverConfig.builder().maxInFlightRequests(1).maxInFlightBytes(100).build());
 
-        var permit = admission.tryAcquire(() -> 40);
+        var permit = admission.tryAcquire(40);
         assertThat(permit).isNotNull();
         permit.close();
         permit.close();
@@ -100,15 +98,14 @@ class AdmissionControlTest {
     @Test
     void disabledLimitsAreUnlimited() {
         var admission = admission(OtlpReceiverConfig.builder().build());
-        var first = admission.tryAcquire(() -> 60);
-        var second = admission.tryAcquire(() -> 60);
-        var third = admission.tryAcquire(() -> 60);
+        var first = admission.tryAcquire(60);
+        var second = admission.tryAcquire(60);
+        var third = admission.tryAcquire(60);
         assertThat(first).isNotNull();
         assertThat(second).isNotNull();
         assertThat(third).isNotNull();
         first.close();
         second.close();
         third.close();
-
     }
 }

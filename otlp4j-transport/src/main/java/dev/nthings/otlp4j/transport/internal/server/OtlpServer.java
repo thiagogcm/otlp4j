@@ -1,12 +1,16 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
+import com.google.protobuf.MessageLite;
+import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.TimeBudget;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -15,8 +19,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /// The lifecycle of a receiver's server, whichever protocol it speaks.
-///
-/// **Internal.** Part of the transport layer.
 public final class OtlpServer {
 
     private static final Logger log = LoggerFactory.getLogger(OtlpServer.class);
@@ -27,7 +29,7 @@ public final class OtlpServer {
 
     private final ComponentId id;
     private final OtlpReceiverConfig config;
-    private final PayloadDispatch dispatch;
+    private final SignalConsumers consumers;
     private final GatewayMetrics telemetry;
     private final Clock clock;
     private final CountDownLatch stopped = new CountDownLatch(1);
@@ -38,15 +40,12 @@ public final class OtlpServer {
 
     /// Builds a server; it acquires network resources only on [#start()].
     ///
-    /// @param id        the receiver that results are attributed to
-    /// @param dispatch  the per-signal dispatch seam
-    /// @param telemetry the registry the admission instruments report to
-    /// @param clock     the clock request deadlines are measured on
-    public OtlpServer(ComponentId id, OtlpReceiverConfig config, PayloadDispatch dispatch,
+    /// @param clock the clock request deadlines are measured on
+    public OtlpServer(ComponentId id, OtlpReceiverConfig config, SignalConsumers consumers,
             GatewayMetrics telemetry, Clock clock) {
         this.id = id;
         this.config = config;
-        this.dispatch = dispatch;
+        this.consumers = consumers;
         this.telemetry = telemetry;
         this.clock = clock;
     }
@@ -61,13 +60,12 @@ public final class OtlpServer {
         if (server != null) {
             return;
         }
-        var control = AdmissionControl.of(config, telemetry, id);
+        var control = new AdmissionControl(config, telemetry, id);
         try {
-            var endpoints = ExportEndpoint.all(id, dispatch, control, clock);
-            var starting = switch (config.protocol()) {
-                case GRPC -> new GrpcServer(config, endpoints);
-                case HTTP_PROTOBUF -> new HttpServer(config, endpoints);
-            };
+            var endpoints = SignalCodec.values().stream()
+                    .<ExportEndpoint<?, ?, ?>>map(codec -> endpoint(codec, control))
+                    .toList();
+            var starting = wireServer(endpoints);
             starting.start();
             server = starting;
         } catch (IOException | RuntimeException | Error failure) {
@@ -77,6 +75,20 @@ public final class OtlpServer {
         admission = control;
         keepProcessRunning();
         log.info("OTLP server ({}) listening on port {}", config.protocol(), server.port());
+    }
+
+    private WireServer wireServer(List<ExportEndpoint<?, ?, ?>> endpoints) {
+        return switch (config.protocol()) {
+            case GRPC -> new GrpcServer(config, endpoints);
+            case HTTP_PROTOBUF -> new HttpServer(config, endpoints);
+        };
+    }
+
+    private <T, REQ extends MessageLite, RESP extends MessageLite> ExportEndpoint<T, REQ, RESP> endpoint(
+            SignalCodec<T, REQ, RESP> codec, AdmissionControl admission) {
+        var signal = codec.descriptor();
+        var consumer = consumers.signals().contains(signal) ? consumers.consumer(signal) : null;
+        return new ExportEndpoint<>(codec, new SignalSource<>(signal, id, consumer, telemetry), admission, clock);
     }
 
     /// Lets the main method of an application start a receiver and return. The network threads do not
@@ -92,8 +104,6 @@ public final class OtlpServer {
     }
 
     /// Whether the server has started and shutdown has not begun.
-    ///
-    /// @return true while the server is serving
     public synchronized boolean isStarted() {
         return server != null && !stopping;
     }

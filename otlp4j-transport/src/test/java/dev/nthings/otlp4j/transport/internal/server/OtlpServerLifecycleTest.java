@@ -1,25 +1,18 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
-import java.time.Clock;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
+import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.Tls;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -29,18 +22,8 @@ import org.junit.jupiter.api.Timeout;
 @DisplayName("OtlpServer lifecycle")
 class OtlpServerLifecycleTest {
 
-    private static final Provenance PROV =
-            new Provenance(ComponentId.parse("sink"), ComponentKind.EXPORTER, SignalDescriptor.TRACES);
-
-    private static final PayloadDispatch NO_OP = new PayloadDispatch() {
-        @Override
-        public CompletionStage<DeliveryResult> dispatch(ConsumeContext context, Payload<?> payload) {
-            return CompletableFuture.completedStage(DeliveryResult.accepted(PROV));
-        }
-    };
-
     private static OtlpServer server(OtlpReceiverConfig.Builder config) {
-        return new OtlpServer(ComponentId.parse("otlp"), config.ephemeralPort().build(), NO_OP,
+        return new OtlpServer(ComponentId.parse("otlp"), config.ephemeralPort().build(), SignalConsumers.builder().build(),
                 GatewayMetrics.noop(), Clock.systemUTC());
     }
 

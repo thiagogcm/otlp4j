@@ -5,13 +5,10 @@ import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.codec.PayloadWire;
 import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.codec.WireEncoding;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.RequestContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.time.Clock;
 import java.time.Duration;
@@ -54,26 +51,15 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
     }
 
     private final SignalCodec<T, REQ, RESP> codec;
-    private final Provenance provenance;
-    private final PayloadDispatch dispatch;
+    private final SignalSource<T> source;
     private final AdmissionControl admission;
     private final Clock clock;
 
-    private ExportEndpoint(SignalCodec<T, REQ, RESP> codec, ComponentId id, PayloadDispatch dispatch,
-            AdmissionControl admission, Clock clock) {
+    ExportEndpoint(SignalCodec<T, REQ, RESP> codec, SignalSource<T> source, AdmissionControl admission, Clock clock) {
         this.codec = codec;
-        this.provenance = new Provenance(id, ComponentKind.RECEIVER, codec.descriptor());
-        this.dispatch = dispatch;
+        this.source = source;
         this.admission = admission;
         this.clock = clock;
-    }
-
-    /// The endpoints of every signal on receiver `id`, sharing one admission control.
-    static List<ExportEndpoint<?, ?, ?>> all(
-            ComponentId id, PayloadDispatch dispatch, AdmissionControl admission, Clock clock) {
-        return SignalCodec.values().stream()
-                .<ExportEndpoint<?, ?, ?>>map(codec -> new ExportEndpoint<>(codec, id, dispatch, admission, clock))
-                .toList();
     }
 
     SignalDescriptor<T> signal() {
@@ -98,11 +84,11 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
     /// @return a stage completing with the reply, never exceptionally
     CompletionStage<Reply> serve(Map<String, List<String>> headers, byte[] body, WireEncoding encoding,
             Duration budget, CompletionStage<?> cancelledBy) {
-        var permit = admission.tryAcquire(() -> body.length);
+        var permit = admission.tryAcquire(body.length);
         if (permit == null) {
             log.warn("receiver at capacity ({} requests / {} bytes in flight); refusing a {} request",
                     admission.inFlightRequests(), admission.inFlightBytes(), signal().signalName());
-            return CompletableFuture.completedStage(new Reply.AtCapacity(admission.retryAfterHint()));
+            return CompletableFuture.completedStage(new Reply.AtCapacity(admission.retryAfter()));
         }
         REQ request;
         try {
@@ -113,20 +99,20 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
         } catch (RuntimeException | Error failure) {
             // Not the sender's fault: for example, there was no memory left for the request.
             permit.close();
-            return CompletableFuture.completedStage(reply(WireFailures.rejection(failure, provenance), encoding));
+            return CompletableFuture.completedStage(reply(source.rejection(failure), encoding));
         }
         var context = RequestContext.open(
                 new ClientMetadata(headers), Deadline.after(budget, clock), clock, cancelledBy);
         CompletionStage<DeliveryResult> dispatched;
         try {
-            dispatched = dispatch.dispatch(context, PayloadWire.proto(codec, request));
+            dispatched = source.dispatch(context, PayloadWire.proto(codec, request));
         } catch (Throwable failure) {
             dispatched = CompletableFuture.failedStage(failure);
         }
         return dispatched.handle((result, failure) -> {
             context.close();
             permit.close();
-            return reply(failure == null ? result : WireFailures.rejection(failure, provenance), encoding);
+            return reply(failure == null ? result : source.rejection(failure), encoding);
         });
     }
 
