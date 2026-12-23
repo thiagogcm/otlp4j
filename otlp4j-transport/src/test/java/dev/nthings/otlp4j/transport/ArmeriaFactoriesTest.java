@@ -80,7 +80,7 @@ class ArmeriaFactoriesTest {
         var captured = new AtomicReference<TracesData>();
         var sink = cleanup.receiver(OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
-                        .protocols(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
                         .ephemeralPort()
                         .build())
                 .route(TRACES, Consumers.record(TRACES, captured))
@@ -89,7 +89,7 @@ class ArmeriaFactoriesTest {
 
         var gw = Gateway.builder();
         var in = gw.receiver(R, new OtlpReceiverFactory(),
-                OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF).build().withEphemeralPort());
+                OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build().withEphemeralPort());
         var out = gw.exporter(E, new OtlpExporterFactory(),
                 OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build()
                         .toBuilder().endpoint("localhost", sink.port()).build());

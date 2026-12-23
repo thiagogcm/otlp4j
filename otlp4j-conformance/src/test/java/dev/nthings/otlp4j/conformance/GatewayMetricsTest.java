@@ -55,7 +55,7 @@ class GatewayMetricsTest {
     void gatewayMetricsReachTheBackend(OtlpProtocol protocol) {
         var gatewayMetrics = new AtomicReference<MetricsData>();
         var backend = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder().protocols(protocol).ephemeralPort().build())
+                .config(OtlpReceiverConfig.builder().protocol(protocol).ephemeralPort().build())
                 .route(TRACES, (context, traces) ->
                         DeliveryResult.acceptedStage(new Provenance(id("backend"), ComponentKind.EXPORTER, TRACES)))
                 .route(METRICS, (context, metrics) -> {
@@ -68,7 +68,7 @@ class GatewayMetricsTest {
             backend.start();
             var builder = Gateway.builder();
             var in = builder.receiver(id("otlp/in"), new OtlpReceiverFactory(),
-                    OtlpReceiverConfig.builder().protocols(protocol).ephemeralPort().build());
+                    OtlpReceiverConfig.builder().protocol(protocol).ephemeralPort().build());
             var out = builder.exporter(id("otlp/out"), new OtlpExporterFactory(), toward(protocol, backend.port()));
             // Logs have no pipeline, so the gateway refuses them.
             builder.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));

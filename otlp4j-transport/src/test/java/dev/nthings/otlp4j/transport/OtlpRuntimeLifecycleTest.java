@@ -134,7 +134,7 @@ class OtlpRuntimeLifecycleTest {
     void receiverLifecycle() {
         var receiver = OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
-                        .protocols(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
                         .ephemeralPort()
                         .build())
                 .build();

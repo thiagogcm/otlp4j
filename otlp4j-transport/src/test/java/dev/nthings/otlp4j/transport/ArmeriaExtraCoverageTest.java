@@ -21,7 +21,6 @@ import dev.nthings.otlp4j.testing.TransportFixtures;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -30,8 +29,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-/// Additional coverage for the header path, the dual-protocol public builder, the exporter's OTLP/HTTP
-/// knobs, and the less-common request and status mappings.
+/// Additional coverage for the header path, the exporter's OTLP/HTTP knobs, and the less-common request
+/// and status mappings.
 @Timeout(60)
 @DisplayName("Armeria transport extra coverage")
 class ArmeriaExtraCoverageTest {
@@ -50,45 +49,6 @@ class ArmeriaExtraCoverageTest {
     private static byte[] traceBytes() {
         return SignalCodec.TRACES.toProto(
                 Fixtures.traceData(Fixtures.span("op", Span.Kind.SERVER))).toByteArray();
-    }
-
-    @DisplayName("the dual-protocol public builder serves gRPC and HTTP on one port")
-    @Test
-    void dualBuilderServesBothProtocols() {
-        var received = new CopyOnWriteArrayList<TracesData>();
-        var receiver = start(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.GRPC, OtlpProtocol.HTTP_PROTOBUF))
-                .route(TRACES, Consumers.of(p -> {
-                    received.add(p.data());
-                    return DeliveryResult.accepted(Consumers.PROV);
-                })));
-
-        var grpcExporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .endpoint("localhost", receiver.port())
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(grpcExporter);
-        var httpExporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
-                        .endpoint("localhost", receiver.port())
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(httpExporter);
-
-        var grpcSent = Fixtures.traceData(Fixtures.span("grpc", Span.Kind.SERVER));
-        var httpSent = Fixtures.traceData(Fixtures.span("http", Span.Kind.CLIENT));
-        assertThat(grpcExporter.export(TRACES, grpcSent).toCompletableFuture().join())
-                .isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(httpExporter.export(TRACES, httpSent).toCompletableFuture().join())
-                .isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(received).containsExactly(grpcSent, httpSent);
     }
 
     @DisplayName("gRPC per-call headers reach the server and the export round-trips")
@@ -125,7 +85,7 @@ class ArmeriaExtraCoverageTest {
     void httpHeadersAndKnobsRoundTrip() {
         var received = new AtomicReference<TracesData>();
         var metadata = new AtomicReference<ClientMetadata>();
-        var receiver = start(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF))
+        var receiver = start(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
                 .route(TRACES, (context, payload) -> {
                     received.set(payload.data());
                     metadata.set(context.metadata());
@@ -177,7 +137,7 @@ class ArmeriaExtraCoverageTest {
     void httpAdmissionNoHintYields429() throws Exception {
         var entered = new CountDownLatch(1);
         var gate = new CompletableFuture<DeliveryResult>();
-        var receiver = start(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF).maxInFlightRequests(1))
+        var receiver = start(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).maxInFlightRequests(1))
                 .route(TRACES, Consumers.gated(entered::countDown, gate)));
         var client = WebClient.of("http://localhost:" + receiver.port());
 
@@ -197,7 +157,7 @@ class ArmeriaExtraCoverageTest {
     @DisplayName("a body declared gzip but not gzip yields 400")
     @Test
     void invalidGzipBodyYields400() {
-        var receiver = start(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF)).route(TRACES, Consumers.accepting()));
+        var receiver = start(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF)).route(TRACES, Consumers.accepting()));
         var request = HttpRequest.builder().post("/v1/traces")
                 .content(PROTOBUF, HttpData.wrap(new byte[] {1, 2, 3, 4, 5}).array())
                 .header(HttpHeaderNames.CONTENT_ENCODING, "gzip")

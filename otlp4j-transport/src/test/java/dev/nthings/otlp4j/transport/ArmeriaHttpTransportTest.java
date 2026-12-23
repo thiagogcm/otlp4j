@@ -40,7 +40,7 @@ class ArmeriaHttpTransportTest {
         var metrics = new AtomicReference<MetricsData>();
         var logs = new AtomicReference<LogsData>();
         var profiles = new AtomicReference<ProfilesData>();
-        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF))
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
                 .route(TRACES, Consumers.record(TRACES, traces))
                 .route(METRICS, Consumers.record(METRICS, metrics))
                 .route(LOGS, Consumers.record(LOGS, logs))
@@ -70,7 +70,7 @@ class ArmeriaHttpTransportTest {
     @DisplayName("propagates partial success")
     @Test
     void propagatesPartialSuccess() {
-        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF))
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
                 .route(TRACES, Consumers.partial(1L, "one span rejected")));
         var result = exporterTo(receiver)
                 .export(TRACES, Fixtures.traceData(Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
@@ -84,7 +84,7 @@ class ArmeriaHttpTransportTest {
     @Test
     void gzipRoundTrips() {
         var received = new AtomicReference<TracesData>();
-        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocols(OtlpProtocol.HTTP_PROTOBUF))
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
                 .route(TRACES, Consumers.record(TRACES, received)));
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()

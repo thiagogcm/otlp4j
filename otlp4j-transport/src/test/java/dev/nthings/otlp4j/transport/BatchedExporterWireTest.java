@@ -48,7 +48,7 @@ class BatchedExporterWireTest {
     private static <T> Pipeline<T> pipeline(SignalDescriptor<T> signal, OtlpProtocol protocol, List<T> requests) {
         var destination = cleanup.receiver(OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
-                        .protocols(protocol)
+                        .protocol(protocol)
                         .ephemeralPort()
                         .maxInboundMessageSizeBytes(REQUEST_LIMIT)
                         .build())

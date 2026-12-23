@@ -292,7 +292,7 @@ class OwnedExporterLifecycleTest {
 
     private static OtlpReceiver.Builder receiver(boolean grpc) {
         return OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder().protocols(protocol(grpc)).ephemeralPort().build());
+                .config(OtlpReceiverConfig.builder().protocol(protocol(grpc)).ephemeralPort().build());
     }
 
     private static OtlpExporterConfig.Builder exporter(boolean grpc) {

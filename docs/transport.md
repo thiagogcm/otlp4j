@@ -9,7 +9,25 @@ Add `otlp4j-transport` for OTLP receivers and exporters. The bundled implementat
 | `OtlpProtocol` | `GRPC`, the default | `HTTP_PROTOBUF`      |
 | Default port   | 4317                | 4318                 |
 
-The protocol is part of the configuration: `OtlpExporterConfig.protocol(...)` (or `OTEL_EXPORTER_OTLP_PROTOCOL`) for an exporter, and `OtlpReceiverConfig.protocols(...)` for a receiver, which can serve both on one port. One `OtlpExporterFactory`, `OtlpReceiverFactory`, `OtlpExporter.builder()` and `OtlpReceiver.builder()` serve every protocol. An exporter endpoint without a port uses its protocol's default port; a receiver without a port binds 4318 when it serves OTLP/HTTP alone and 4317 otherwise.
+The protocol is part of the configuration: `OtlpExporterConfig.protocol(...)` (or `OTEL_EXPORTER_OTLP_PROTOCOL`) for an exporter, and `OtlpReceiverConfig.protocol(...)` for a receiver. One `OtlpExporterFactory`, `OtlpReceiverFactory`, `OtlpExporter.builder()` and `OtlpReceiver.builder()` serve every protocol. A configuration without a port uses its protocol's default port.
+
+A receiver serves one protocol on one port. To accept both, register two receivers and pass both to the pipeline. This example uses an existing `graph` and `output`:
+
+```java
+import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.pipeline.PipelineId;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
+import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
+
+var receivers = new OtlpReceiverFactory();
+var grpc = graph.receiver(ComponentId.parse("grpc"), receivers, OtlpReceiverConfig.defaults());
+var http = graph.receiver(ComponentId.parse("http"), receivers,
+        OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build());
+graph.pipeline(PipelineId.of(TRACES), path -> path.from(grpc, http).to(output));
+```
 
 Each transport keeps its settings in one place, its config record. The owned builders take a config with `config(...)` and add only what is not a transport setting: routes, a component id, a clock, and a metrics registry.
 

@@ -165,7 +165,7 @@ public class ReceiveForwardExportBenchmark {
     /// The chosen factory's default config carries the conventional port for the protocol and is
     /// rebound to an ephemeral one for the benchmark.
     private static OtlpReceiverConfig ephemeralReceiver(String protocol) {
-        return OtlpReceiverConfig.builder().protocols(otlp(protocol)).ephemeralPort().build();
+        return OtlpReceiverConfig.builder().protocol(otlp(protocol)).ephemeralPort().build();
     }
 
     private static int boundPort(GatewayRuntime runtime) {

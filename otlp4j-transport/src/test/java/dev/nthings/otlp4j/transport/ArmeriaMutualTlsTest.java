@@ -165,7 +165,7 @@ class ArmeriaMutualTlsTest {
 
     private OtlpReceiver requireReceiver(OtlpProtocol protocol) {
         var config = OtlpReceiverConfig.builder()
-                .protocols(protocol)
+                .protocol(protocol)
                 .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(),
                         TlsTestMaterial.caPem()))
                 .clientAuth(ClientAuth.REQUIRE)

@@ -51,7 +51,7 @@ class PersistentExporterWireTest {
 
     private OtlpReceiver destination(OtlpProtocol protocol) {
         return cleanup.receiver(OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder().protocols(protocol).ephemeralPort().build())
+                .config(OtlpReceiverConfig.builder().protocol(protocol).ephemeralPort().build())
                 .route(TRACES, (context, payload) -> {
                     if (!up.get()) {
                         return CompletableFuture.completedFuture(DeliveryResult.retryable("outage", Consumers.PROV));
