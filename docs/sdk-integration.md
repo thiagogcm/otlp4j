@@ -15,7 +15,7 @@ The bridge targets the SDK version pinned by the build, currently `1.69.1`. The 
 | `SdkExporters.logs(input)` | `TelemetryInput<LogsData>` | `LogRecordExporter` |
 | `SdkProfileExporters.profiles(input)` | `TelemetryInput<ProfilesData>` | `ProfileExporter` |
 
-The profiles adapter is experimental. Its interface comes from `io.opentelemetry:opentelemetry-sdk-profiles`, an alpha artifact outside the SDK's stable BOM. The bridge treats it as optional, so add the `-alpha` release matching the SDK to use this adapter. The other adapters do not need it.
+The profiles adapter is experimental. Its interface comes from `io.opentelemetry:opentelemetry-sdk-profiles`, an alpha artifact outside the SDK's stable BOM. The bridge treats it as optional, so add the `-alpha` release matching the SDK to use this adapter, and require its `sdk.profiles` module in a JPMS application. The other adapters do not need it.
 
 The SDK has no profiles provider, so call the exporter directly from your profiler integration. Each `ProfileData` resolves against its own dictionary, so one export can mix profiles from different dictionaries.
 
