@@ -32,6 +32,6 @@ public final class FilterProcessorFactory implements ProcessorFactory<FilterConf
     @Override
     public <T> Processor<T> create(
             CreateContext ctx, FilterConfig config, SignalDescriptor<T> signal, SignalConsumer<T> next) {
-        return new FilterProcessor<>(ctx.id(), signal, config, next);
+        return new FilterProcessor<>(ctx, signal, config, next);
     }
 }
