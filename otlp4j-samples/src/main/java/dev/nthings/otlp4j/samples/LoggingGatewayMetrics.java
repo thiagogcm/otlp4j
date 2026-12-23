@@ -10,16 +10,9 @@ import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/// A dependency-free sample [GatewayMetrics] adapter that keeps every instrument in memory and logs
-/// through slf4j. Counters accumulate in an [AtomicLong] and log each delta at TRACE; histograms keep
-/// only how many durations they took and their total, which is enough for a mean; gauges hold their live
-/// [LongSupplier] until unregistered. Call [#logSnapshot] on a schedule to emit every instrument series'
-/// current value at INFO (an operator's periodic health line), or read the same values from
-/// [#snapshot].
+/// Keeps the metrics of a gateway in memory and logs them on request: an example of a [GatewayMetrics] of your own.
 ///
-/// This is a reference for writing an adapter. To export the metrics, use the `otlp4j-opentelemetry`
-/// module's `OpenTelemetryGatewayMetrics`. Thread-safe: the maps are concurrent and counter state is
-/// atomic.
+/// To export the metrics, use `OpenTelemetryGatewayMetrics` of `otlp4j-opentelemetry` instead.
 public final class LoggingGatewayMetrics implements GatewayMetrics {
 
     private static final Logger log = LoggerFactory.getLogger(LoggingGatewayMetrics.class);
@@ -68,11 +61,8 @@ public final class LoggingGatewayMetrics implements GatewayMetrics {
         return () -> gauges.remove(series, value);
     }
 
-    /// The current value of every instrument series, keyed `name{attributes}`: counters with their
-    /// accumulated total, registered gauges with a fresh sample, and histograms with a `.count` and a
-    /// `.nanos` total.
-    ///
-    /// @return the series values, sorted by key
+    /// The current value of every series, under its name and attributes. A histogram has two: `.count`, and the
+    /// total in `.nanos`.
     public SortedMap<String, Long> snapshot() {
         var values = new TreeMap<String, Long>();
         counters.forEach((series, total) -> values.put(series.key(), total.get()));
@@ -84,8 +74,7 @@ public final class LoggingGatewayMetrics implements GatewayMetrics {
         return values;
     }
 
-    /// Logs every instrument series' current value at INFO. Intended to be called periodically by an
-    /// operator schedule.
+    /// Logs the current value of every series. Call it on a schedule.
     public void logSnapshot() {
         snapshot().forEach((series, value) -> log.info("otlp4j metric {} = {}", series, value));
     }

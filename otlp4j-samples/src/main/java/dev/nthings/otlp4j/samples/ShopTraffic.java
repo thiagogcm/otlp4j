@@ -24,7 +24,7 @@ import java.util.random.RandomGenerator;
 /// and a `synthetic-monitor` that probes it. Orders fail at a fixed rate, and a failed order has an error
 /// on its spans and an error log with the same trace id.
 ///
-/// Not thread-safe: one thread generates the traffic.
+/// Not thread-safe.
 final class ShopTraffic {
 
     static final String MONITOR_SERVICE = "synthetic-monitor";

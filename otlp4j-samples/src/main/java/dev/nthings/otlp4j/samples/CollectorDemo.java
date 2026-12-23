@@ -114,7 +114,6 @@ public final class CollectorDemo {
         }
     }
 
-    /// Builds the gateway graph.
     static GatewayRuntime gateway(
             OtlpReceiverConfig receiver, OtlpExporterConfig collector, ComponentContext context) {
         var graph = Gateway.builder();
