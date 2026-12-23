@@ -1,12 +1,13 @@
 name: Native image
 
 # Building the image takes minutes, so it runs only where a native image can break while the JVM does not:
-# dependency upgrades and changes to the transport or to the tests themselves.
+# dependency upgrades and changes to the transport, the OpenTelemetry adapters, or the tests themselves.
 on:
   pull_request:
     paths:
       - "**/pom.xml"
       - "otlp4j-transport/**"
+      - "otlp4j-opentelemetry/**"
       - "otlp4j-testing/**"
       - "otlp4j-conformance/**"
       - ".github/workflows/native.yml"

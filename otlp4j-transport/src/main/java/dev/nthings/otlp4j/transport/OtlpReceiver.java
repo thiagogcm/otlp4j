@@ -116,7 +116,7 @@ public final class OtlpReceiver implements AutoCloseable {
 
         @SuppressWarnings("unchecked")
         private <T> SignalSource<T> source(SignalDescriptor<T> signal) {
-            return new SignalSource<>(signal, id, (SignalConsumer<T>) routes.get(signal));
+            return new SignalSource<>(signal, id, (SignalConsumer<T>) routes.get(signal), telemetry);
         }
 
         @SuppressWarnings("unchecked")

@@ -1,4 +1,5 @@
-/// Adapters between the OpenTelemetry Java SDK and the typed in-process otlp4j inputs.
+/// Adapters from the OpenTelemetry Java SDK's exporters to the typed in-process otlp4j inputs, and from
+/// a gateway's own metrics to the OpenTelemetry API.
 // The OpenTelemetry SDK publishes automatic modules; re-exporting their public interfaces to callers is
 // intentional, so javac's requires-transitive-automatic warning is suppressed here.
 @SuppressWarnings("requires-transitive-automatic")

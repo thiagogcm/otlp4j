@@ -13,7 +13,7 @@ Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where th
 | `otlp4j-service` | Pipeline and gateway builders, validation, and lifecycle | Assemble and own processing runtimes |
 | `otlp4j-transport` | Armeria OTLP receivers and exporters | Exchange telemetry over gRPC or HTTP |
 | `otlp4j-components` | Built-in processors and span-count connector | Add configured processing stages |
-| `otlp4j-opentelemetry` | Official Java SDK exporter adapters | Feed local inputs from instrumentation |
+| `otlp4j-opentelemetry` | Adapters for the official Java SDK's exporters and for gateway metrics | Feed local inputs from instrumentation; monitor a gateway |
 | `otlp4j-codec` | Domain/protobuf conversion and wire-payload reuse | Internal implementation dependency |
 | `otlp4j-proto` | Generated protobuf messages and gRPC services | Internal implementation dependency |
 | `otlp4j-samples` | Runnable examples and their tests | Learn and exercise complete flows |
@@ -94,4 +94,4 @@ New receiver, processor, exporter, and connector factories implement the core co
 
 An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Delivery](delivery.md#exporter-queues). The owner supplies a sizer that weighs payloads, a codec that encodes them for the disk, and an observer that receives losses, which keeps core free of protobuf, logging, and metrics dependencies.
 
-`GatewayMetrics` supplies optional counters and gauge registrations without choosing a monitoring backend. It defaults to a no-op implementation. See [Public API](public-api.md#self-observability) for installation and thread-safety requirements.
+`GatewayMetrics` lets components report on themselves without choosing a monitoring backend, and does nothing by default. The `otlp4j-opentelemetry` module implements it with the OpenTelemetry API, so core and transport do not depend on it. See [Gateway metrics](metrics.md).

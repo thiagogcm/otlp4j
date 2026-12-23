@@ -55,7 +55,7 @@ public final class AdmissionControl implements AutoCloseable {
         this.maxRequests = 0;
         this.maxBytes = 0L;
         this.retryAfterHint = null;
-        this.rejectedCounter = GatewayMetrics.noop().counter("otlp4j.receiver.admission.rejected", "", Map.of());
+        this.rejectedCounter = GatewayMetrics.noop().counter("otlp4j.receiver.admission.rejected", "", "", Map.of());
         this.registrations = List.of();
     }
 
@@ -66,12 +66,12 @@ public final class AdmissionControl implements AutoCloseable {
         this.maxBytes = config.maxInFlightBytes();
         this.retryAfterHint = config.throttleRetryAfter();
         var attributes = GatewayMetrics.attributes(receiver);
-        this.rejectedCounter = telemetry.counter("otlp4j.receiver.admission.rejected",
+        this.rejectedCounter = telemetry.counter("otlp4j.receiver.admission.rejected", "{request}",
                 "requests rejected at admission because the receiver was at capacity", attributes);
         this.registrations = List.of(
-                telemetry.gauge("otlp4j.receiver.admission.in_flight.requests",
+                telemetry.gauge("otlp4j.receiver.admission.in_flight.requests", "{request}",
                         "decoded export requests currently admitted and in flight", attributes, requests::get),
-                telemetry.gauge("otlp4j.receiver.admission.in_flight.bytes",
+                telemetry.gauge("otlp4j.receiver.admission.in_flight.bytes", "By",
                         "decoded request bytes currently admitted and in flight", attributes, bytes::get));
     }
 

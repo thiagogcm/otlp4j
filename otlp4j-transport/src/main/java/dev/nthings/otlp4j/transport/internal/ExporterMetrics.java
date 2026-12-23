@@ -3,64 +3,50 @@ package dev.nthings.otlp4j.transport.internal;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
-/// The single owner of the exporter's self-observability instruments. One instance is built per
-/// exporter from a [GatewayMetrics] registry and is the only place each `otlp4j.exporter.*` counter is
-/// written, so the outcome switch and the item, byte, latency, and retry accounting live in exactly one
-/// place. Each [dev.nthings.otlp4j.transport.OtlpExporter] constructs one instance and hands the same
-/// object to both the wire client (which alone can observe a retry attempt, since that happens inside the retry loop) and the
-/// [OtlpExporter] send boundary (which records everything visible when a send settles).
+/// The single owner of the exporter's `otlp4j.exporter.export.*` instruments, so the outcome, item,
+/// byte, latency, and retry accounting live in exactly one place. Each
+/// [dev.nthings.otlp4j.transport.OtlpExporter] constructs one instance and hands the same object to both
+/// the wire client (which alone can observe a retry attempt, since that happens inside the retry loop)
+/// and its own send boundary (which records everything visible when a send settles).
 ///
-/// Latency is accumulated as a nanosecond counter rather than a histogram because [GatewayMetrics]
-/// exposes only counters and gauges. Paired with the success and failure counts it yields an average
-/// send latency. A real latency histogram is a known limitation of the current self-observability SPI.
+/// An exporter carries whichever signals its callers send, so a signal's instruments are registered when
+/// it is first exported.
 ///
-/// Instances are cheap and hold only counter handles. [GatewayMetrics] implementations are required to
-/// be thread-safe, so a single instance is safely shared across the export virtual threads that write
-/// the retry counter and the boundary that writes the rest.
+/// Thread-safe, as [GatewayMetrics] implementations are required to be: an instance is shared across the
+/// threads that count retries and the boundary that records the rest.
 public final class ExporterMetrics {
 
-    private static final ExporterMetrics NOOP = new ExporterMetrics(GatewayMetrics.noop(), Map.of());
+    private static final ExporterMetrics NOOP =
+            new ExporterMetrics(GatewayMetrics.noop(), ComponentId.parse("noop"));
 
-    private final GatewayMetrics.LongCounter success;
-    private final GatewayMetrics.LongCounter failure;
-    private final GatewayMetrics.LongCounter items;
-    private final GatewayMetrics.LongCounter bytes;
-    private final GatewayMetrics.LongCounter durationNanos;
-    private final GatewayMetrics.LongCounter retries;
+    private record SignalMetrics(
+            DeliveryMetrics deliveries, GatewayMetrics.LongCounter bytes, GatewayMetrics.LongCounter retries) {}
 
-    private ExporterMetrics(GatewayMetrics telemetry, Map<String, String> attributes) {
-        this.success = telemetry.counter(
-                "otlp4j.exporter.export.success", "batches the endpoint acknowledged", attributes);
-        this.failure = telemetry.counter(
-                "otlp4j.exporter.export.failure",
-                "batches the endpoint rejected or that failed to send", attributes);
-        this.items = telemetry.counter(
-                "otlp4j.exporter.export.items", "OTLP items sent across all exports", attributes);
-        this.bytes = telemetry.counter(
-                "otlp4j.exporter.export.bytes", "serialized request bytes sent across all exports", attributes);
-        this.durationNanos = telemetry.counter(
-                "otlp4j.exporter.export.duration.nanos", "accumulated send latency in nanoseconds", attributes);
-        this.retries = telemetry.counter(
-                "otlp4j.exporter.export.retries",
-                "retry attempts beyond the first across all exports", attributes);
+    private final GatewayMetrics telemetry;
+    private final ComponentId exporter;
+    private final Map<SignalDescriptor<?>, SignalMetrics> bySignal = new ConcurrentHashMap<>();
+
+    private ExporterMetrics(GatewayMetrics telemetry, ComponentId exporter) {
+        this.telemetry = telemetry;
+        this.exporter = exporter;
     }
 
-    /// Builds an instrument owner backed by `telemetry`, registering all the counters once. When
-    /// `telemetry` is the shared [GatewayMetrics#noop] registry the shared [#noop] owner is returned,
-    /// so the wire client's `metrics == noop()` guard can short-circuit the retry-accounting context
-    /// read when self-observability is disabled.
+    /// Builds an instrument owner backed by `telemetry`. When `telemetry` is the shared
+    /// [GatewayMetrics#noop] registry the shared [#noop] owner is returned, so the wire client's
+    /// `metrics == noop()` guard can short-circuit the retry-accounting context read when
+    /// self-observability is disabled.
     ///
-    /// @param telemetry the registry the counters report to
-    /// @param exporter  the exporter the counters are attributed to
+    /// @param telemetry the registry the instruments report to
+    /// @param exporter  the exporter the instruments are attributed to
     /// @return the instrument owner
     public static ExporterMetrics from(GatewayMetrics telemetry, ComponentId exporter) {
-        return telemetry == GatewayMetrics.noop()
-                ? NOOP
-                : new ExporterMetrics(telemetry, GatewayMetrics.attributes(exporter));
+        return telemetry == GatewayMetrics.noop() ? NOOP : new ExporterMetrics(telemetry, exporter);
     }
 
     /// The shared no-op instrument owner, backed by [GatewayMetrics#noop]: what [#from] returns when
@@ -71,33 +57,55 @@ public final class ExporterMetrics {
         return NOOP;
     }
 
-    /// Records one settled send at the exporter boundary: adds the payload's item count and serialized
-    /// size, adds the measured latency, and increments success or failure. A send that failed
-    /// exceptionally or returned a [DeliveryResult.Rejected] is a failure; anything else is a success.
+    /// Records one settled send at the exporter boundary. A send that completed exceptionally is
+    /// retryable: only the caller's cancellation or an exporter that was never started ends that way,
+    /// and neither says anything against the payload.
     ///
-    /// @param payload      the payload that was sent
-    /// @param latencyNanos the measured send latency in nanoseconds
-    /// @param result       the delivery result, or null when the send failed exceptionally
-    /// @param failure      the failure the send completed with, or null on a returned result
+    /// @param payload         the payload that was sent
+    /// @param serializedBytes the size of the encoded request
+    /// @param latencyNanos    the send latency in nanoseconds, from the first attempt to the last
+    /// @param result          the delivery result, or null when the send failed exceptionally
+    /// @param failure         the failure the send completed with, or null on a returned result
     public void recordSend(
             Payload<?> payload,
             long serializedBytes,
             long latencyNanos,
             @Nullable DeliveryResult result,
             @Nullable Throwable failure) {
-        items.add(payload.itemCount());
-        bytes.add(serializedBytes);
-        durationNanos.add(latencyNanos);
-        if (failure != null || result instanceof DeliveryResult.Rejected) {
-            this.failure.add(1);
+        if (this == NOOP) {
+            return;
+        }
+        var metrics = of(payload.signal());
+        metrics.bytes().add(serializedBytes);
+        if (failure != null) {
+            metrics.deliveries().record(payload.itemCount(), latencyNanos, DeliveryMetrics.Outcome.RETRYABLE);
         } else {
-            success.add(1);
+            metrics.deliveries().record(payload.itemCount(), latencyNanos, result);
         }
     }
 
-    /// Records one retry attempt beyond the first. Called from the wire client's retry event listener,
-    /// once per scheduled retry.
-    public void recordRetry() {
-        retries.add(1);
+    /// Records the attempts beyond the first that one export took. Called from the wire client once the
+    /// export's request log completes.
+    ///
+    /// @param signal  the signal exported
+    /// @param retries the number of retries
+    public void recordRetries(SignalDescriptor<?> signal, int retries) {
+        of(signal).retries().add(retries);
+    }
+
+    private SignalMetrics of(SignalDescriptor<?> signal) {
+        return bySignal.computeIfAbsent(signal, this::register);
+    }
+
+    private SignalMetrics register(SignalDescriptor<?> signal) {
+        var attributes = GatewayMetrics.attributes(exporter, signal);
+        return new SignalMetrics(
+                new DeliveryMetrics(telemetry, "otlp4j.exporter.export",
+                        "items in settled exports; an item exported again counts again",
+                        "time an export took, including its retries", exporter, signal),
+                telemetry.counter("otlp4j.exporter.export.bytes", "By",
+                        "encoded request bytes exported, before compression", attributes),
+                telemetry.counter("otlp4j.exporter.export.retries", "{retry}",
+                        "attempts beyond the first across all exports", attributes));
     }
 }

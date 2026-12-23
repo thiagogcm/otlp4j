@@ -11,8 +11,9 @@
     </parent>
 
     <artifactId>otlp4j-opentelemetry</artifactId>
-    <name>otlp4j OpenTelemetry SDK bridge</name>
-    <description>Adapters from the OpenTelemetry Java SDK exporters to otlp4j inputs</description>
+    <name>otlp4j OpenTelemetry bridge</name>
+    <description>Adapters from the OpenTelemetry Java SDK exporters to otlp4j inputs, and from gateway
+        metrics to the OpenTelemetry API</description>
 
     <dependencies>
         <dependency>
@@ -43,6 +44,11 @@
             <scope>test</scope>
             <!-- The bridge remains wire-free at runtime; tests use the codec as a model-to-wire
                  oracle for the SDK snapshot. -->
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-sdk-testing</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

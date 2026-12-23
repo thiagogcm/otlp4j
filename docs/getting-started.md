@@ -37,7 +37,7 @@ The service dependency brings the core contracts. Add modules only for the capab
 | ----------------------------------- | ---------------------- |
 | OTLP network receivers or exporters | `otlp4j-transport`     |
 | Built-in processors and connectors  | `otlp4j-components`    |
-| OpenTelemetry Java SDK adapters     | `otlp4j-opentelemetry` |
+| OpenTelemetry Java adapters         | `otlp4j-opentelemetry` |
 
 All artifacts use the group and version shown above. A JPMS application also declares the modules it reads in `module-info.java`; see [module boundaries](architecture.md#modules).
 

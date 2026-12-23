@@ -43,6 +43,7 @@ The sample redacts a user identifier, enriches resource attributes, filters span
 | Configure endpoints, TLS, headers, compression, or retries | [OTLP transport](docs/transport.md) |
 | Size queues and batches, and interpret acceptance, flush reports, and shutdown | [Delivery and lifecycle](docs/delivery.md) |
 | Connect OpenTelemetry Java instrumentation | [SDK integration](docs/sdk-integration.md) |
+| Monitor what a gateway receives, exports, and loses | [Gateway metrics](docs/metrics.md) |
 | Construct or inspect telemetry batches | [Domain model](docs/model.md) |
 | Find public types or extend the library | [Public API](docs/public-api.md) |
 | Understand module dependencies and wire boundaries | [Architecture](docs/architecture.md) |
