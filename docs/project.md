@@ -47,7 +47,7 @@ The repository includes unit, property, integration, wire-conformance, and lifec
 | Configuration | Java builders and immutable configuration records | No bundled YAML loader or configuration-reload service |
 | Buffering | Exporter queues bounded in bytes, with batching and redelivery, in memory or on [local disk](delivery.md#persistence) | No replicated or remote queue storage |
 | Security | TLS, client certificates, and outgoing headers | No bundled application authentication or authorization subsystem; see [Transport](transport.md#tls-and-client-authentication) |
-| Operational visibility | Optional [gateway metrics](metrics.md), with an OpenTelemetry adapter | No built-in storage, query engine, or telemetry UI |
+| Operational visibility | Optional [metrics](metrics.md) and [spans](tracing.md) of the gateway, with an OpenTelemetry adapter, and [logs](logs.md) through SLF4J | No built-in storage, query engine, or telemetry UI |
 | Extensibility | Receiver, processor, exporter, and connector factories | No extension host or plugin-discovery service |
 
 Wire receivers require an explicit downstream route for each signal the application intends to accept. An unwired signal is refused retryably.

@@ -16,7 +16,7 @@ Public library modules use explicit JPMS exports. Reference types are non-null b
 | Standalone wire ownership | `OtlpReceiver`, `OtlpExporter` | [Owned transports](transport.md#owned-transports) |
 | Graph wire components | `OtlpReceiverFactory`, `OtlpExporterFactory`, `OtlpProtocol` | [Transport](transport.md) |
 | SDK exporter adaptation | `SdkExporters` | [SDK integration](sdk-integration.md) |
-| Gateway metrics in OpenTelemetry | `OpenTelemetryGatewayMetrics` | [Gateway metrics](metrics.md) |
+| Gateway metrics and spans in OpenTelemetry | `OpenTelemetryGatewayMetrics`, `OpenTelemetryGatewayTracing` | [Gateway metrics](metrics.md), [Gateway tracing](tracing.md) |
 | Telemetry values | Types in `dev.nthings.otlp4j.model` | [Domain model](model.md) |
 
 Service builders, handles, options, and runtimes are in `dev.nthings.otlp4j.service`. Transport types are in `.transport`; OpenTelemetry adapters are in `.opentelemetry`.
@@ -29,7 +29,7 @@ All packages below have the prefix `dev.nthings.otlp4j.core`.
 | --- | --- | --- |
 | `.signal` | `SignalDescriptor<T>`, `SignalPair<I, O>`, `Payload<T>`, `PayloadSizer`, `PayloadCodec<T>` | Signal identity, batch views, and payload weight and storage |
 | `.consumer` | `SignalConsumer<T>`, `SignalConsumers`, `TelemetryInput<T>` | Delivery callbacks and application input |
-| `.consumer` | `ConsumeContext`, `RequestContext`, `ClientMetadata`, `Deadline` | Request metadata, time budget, cancellation |
+| `.consumer` | `ConsumeContext`, `RequestContext`, `ClientMetadata`, `Deadline`, `TraceContext` | Request metadata, time budget, cancellation, and the spans a payload comes from |
 | `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector<I>` | Lifecycle and processing components |
 | `.component` | Component factories, `ComponentConfig`, `ComponentId`, `ComponentKind` | Construction, configuration, identity |
 | `.component` | `ComponentContext`, `CreateContext`, `TimeBudget`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |
@@ -38,6 +38,7 @@ All packages below have the prefix `dev.nthings.otlp4j.core`.
 | `.delivery` | `QueuedExporter<T>` | Decorator that gives an exporter a byte-bounded queue with batching, optional redelivery, and optional persistence. It logs and counts what it loses |
 | `.pipeline` | `PipelineId` | Signal and optional pipeline name |
 | `.telemetry` | `GatewayMetrics` | Counters, duration histograms, and gauges for component health; see [Gateway metrics](metrics.md) |
+| `.telemetry` | `GatewayTracing` | Spans for requests and exports; see [Gateway tracing](tracing.md) |
 | `.telemetry` | `LogThrottle` | Keeps a warning that every request can repeat from flooding the log |
 
 `SignalDescriptor` has four fixed descriptors with generic batch types. A `SignalPair` identifies a connector's input and output signals. Policies are configuration values; the component or transport implements their behavior.
