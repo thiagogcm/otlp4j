@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
 import dev.nthings.otlp4j.codec.ExportRequests;
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.TimeBudget;
@@ -8,7 +9,6 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import java.time.Clock;
 import java.util.List;
@@ -24,7 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /// Delivers payloads to one endpoint, whichever protocol it speaks. It prepares each request on the
-/// calling thread, has an [ExportDelivery] carry it over the configured [Wire], measures it, and drains
+/// calling thread, has an [ExportDelivery] carry it over the configured [Wire], reports it, and drains
 /// what is in flight at shutdown.
 public final class OtlpClient {
 
@@ -32,8 +32,7 @@ public final class OtlpClient {
 
     private final ComponentId id;
     private final OtlpExporterConfig config;
-    private final ExporterMetrics metrics;
-    private final OutageLog outages;
+    private final ExporterTelemetry telemetry;
     private final RequestEncoder encoder;
     private final Set<ExportDelivery> inFlight = ConcurrentHashMap.newKeySet();
     private final CountDownLatch stopped = new CountDownLatch(1);
@@ -42,12 +41,11 @@ public final class OtlpClient {
 
     /// Builds a client; it acquires network resources only on [#start()].
     ///
-    /// @param id the exporter that results and instruments are attributed to
-    public OtlpClient(ComponentId id, OtlpExporterConfig config, GatewayMetrics telemetry) {
+    /// @param id the exporter that results, metrics and spans are attributed to
+    public OtlpClient(ComponentId id, OtlpExporterConfig config, ComponentContext context) {
         this.id = id;
         this.config = config;
-        this.metrics = new ExporterMetrics(telemetry, id);
-        this.outages = new OutageLog(log, id, config, System::nanoTime);
+        this.telemetry = new ExporterTelemetry(id, config, context, log);
         this.encoder = new RequestEncoder(config);
     }
 
@@ -75,30 +73,28 @@ public final class OtlpClient {
     /// Exports one payload. Every failure is a typed result, except that of an exporter that was never
     /// started, which fails the future.
     ///
-    /// @param context has the client's headers, for those the config forwards, and can cancel the export
+    /// @param context has the client's headers, for those the config forwards, and the spans the payload comes
+    ///                from, and can cancel the export
     /// @param budget  the time the export may take, retries included
     /// @return the outcome; cancelling the future abandons the export
     public CompletableFuture<DeliveryResult> export(ConsumeContext context, Payload<?> payload, TimeBudget budget) {
         var provenance = new Provenance(id, ComponentKind.EXPORTER, payload.signal());
-        var startedAt = System.nanoTime();
+        var export = telemetry.begin(payload, context.origins());
         final Payload<?> encoded;
         try {
             encoded = ExportRequests.encoded(payload);
         } catch (RuntimeException e) {
             var result = unprepared(e, provenance);
-            metrics.recordExport(payload, 0, System.nanoTime() - startedAt, result);
+            export.unprepared(result);
             return CompletableFuture.completedFuture(result);
         }
-        var settled = deliver(context, encoded, provenance, budget);
-        settled.whenComplete((result, _) -> {
-            metrics.recordExport(encoded, ExportRequests.size(encoded), System.nanoTime() - startedAt, result);
-            outages.ended(result);
-        });
+        var settled = deliver(context, encoded, export, provenance, budget);
+        settled.whenComplete((result, _) -> export.ended(encoded, result));
         return settled;
     }
 
-    private CompletableFuture<DeliveryResult> deliver(
-            ConsumeContext context, Payload<?> encoded, Provenance provenance, TimeBudget budget) {
+    private CompletableFuture<DeliveryResult> deliver(ConsumeContext context, Payload<?> encoded,
+            ExporterTelemetry.Export export, Provenance provenance, TimeBudget budget) {
         final ExportDelivery delivery;
         synchronized (this) {
             if (closing) {
@@ -109,8 +105,7 @@ public final class OtlpClient {
                 return CompletableFuture.failedFuture(new IllegalStateException("exporter has not been started"));
             }
             // Under the lock, so that shutdown waits for every export that was accepted.
-            delivery = new ExportDelivery(
-                    wire, config, () -> metrics.recordRetry(encoded.signal()), provenance, budget);
+            delivery = new ExportDelivery(wire, config, export::retries, provenance, budget);
             inFlight.add(delivery);
         }
         var settled = delivery.settled();
@@ -124,8 +119,8 @@ public final class OtlpClient {
                 }
             });
             delivery.start(new Wire.Request(
-                    encoder.encode(ExportRequests.bytes(encoded)), ExportHeaders.resolve(config, context.metadata()),
-                    provenance));
+                    encoder.encode(ExportRequests.bytes(encoded)),
+                    ExportHeaders.resolve(config, context.metadata(), export.traceHeaders()), provenance));
         } catch (RuntimeException e) {
             settled.complete(unprepared(e, provenance));
         } catch (Error fatal) {

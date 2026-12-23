@@ -91,7 +91,7 @@ public final class QueuedExporter<T> implements Exporter<T> {
             return CompletableFuture.completedFuture(
                     DeliveryResult.timedOut("submission deadline elapsed", provenance));
         }
-        var result = queue.offer(context.metadata(), data);
+        var result = queue.offer(context, data);
         return result instanceof DeliveryResult.Rejected refusal
                 ? refuse(data, refusal)
                 : CompletableFuture.completedFuture(result);

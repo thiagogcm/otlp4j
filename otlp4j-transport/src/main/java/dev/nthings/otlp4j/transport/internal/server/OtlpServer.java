@@ -1,13 +1,12 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import java.io.IOException;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -29,8 +28,7 @@ public final class OtlpServer {
     private final ComponentId id;
     private final OtlpReceiverConfig config;
     private final SignalConsumers consumers;
-    private final GatewayMetrics telemetry;
-    private final Clock clock;
+    private final ComponentContext context;
     private final CountDownLatch stopped = new CountDownLatch(1);
 
     private @Nullable WireServer server;
@@ -39,14 +37,13 @@ public final class OtlpServer {
 
     /// Builds a server; it acquires network resources only on [#start()].
     ///
-    /// @param clock the clock request deadlines are measured on
-    public OtlpServer(ComponentId id, OtlpReceiverConfig config, SignalConsumers consumers,
-            GatewayMetrics telemetry, Clock clock) {
+    /// @param context where it reports, and the clock request deadlines are measured on
+    public OtlpServer(
+            ComponentId id, OtlpReceiverConfig config, SignalConsumers consumers, ComponentContext context) {
         this.id = id;
         this.config = config;
         this.consumers = consumers;
-        this.telemetry = telemetry;
-        this.clock = clock;
+        this.context = context;
     }
 
     /// Binds the port and starts serving. Idempotent until shutdown begins.
@@ -59,7 +56,7 @@ public final class OtlpServer {
         if (server != null) {
             return;
         }
-        var control = new AdmissionControl(config, telemetry, id);
+        var control = new AdmissionControl(config, context.metrics(), id);
         try {
             var endpoints = SignalDescriptor.values().stream()
                     .<ExportEndpoint<?>>map(signal -> endpoint(signal, control))
@@ -73,7 +70,8 @@ public final class OtlpServer {
         }
         admission = control;
         keepProcessRunning();
-        log.info("receiver {} listens for OTLP over {} on {}, port {}", id, config.protocol(), config.bindHost(), server.port());
+        log.info("receiver {} listens for OTLP over {} on {}, port {}",
+                id, config.protocol(), config.bindHost(), server.port());
     }
 
     private WireServer wireServer(List<ExportEndpoint<?>> endpoints) {
@@ -86,7 +84,7 @@ public final class OtlpServer {
     private <T> ExportEndpoint<T> endpoint(SignalDescriptor<T> signal, AdmissionControl admission) {
         var consumer = consumers.signals().contains(signal) ? consumers.consumer(signal) : null;
         return new ExportEndpoint<>(
-                signal, new SignalSource<>(signal, id, consumer, telemetry), admission, clock, telemetry);
+                signal, new SignalSource<>(signal, id, consumer, context.metrics()), admission, context);
     }
 
     /// Lets the main method of an application start a receiver and return. The network threads do not

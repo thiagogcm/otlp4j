@@ -20,6 +20,10 @@ class ExportHeadersTest {
         return new ClientMetadata(headers);
     }
 
+    private static Map<String, List<String>> resolve(OtlpExporterConfig config, ClientMetadata client) {
+        return ExportHeaders.resolve(config, client, Map.of());
+    }
+
     @DisplayName("overlays the supplier over the static headers, supplier winning per name in any case")
     @Test
     void supplierOverlaysStaticHeaders() {
@@ -29,7 +33,7 @@ class ExportHeadersTest {
                 .headers(() -> Map.of("AUTHORIZATION", "Bearer fresh"))
                 .build();
 
-        assertThat(ExportHeaders.resolve(config, NO_CLIENT)).containsOnly(
+        assertThat(resolve(config, NO_CLIENT)).containsOnly(
                 Map.entry("x-region", List.of("eu")), Map.entry("authorization", List.of("Bearer fresh")));
     }
 
@@ -41,20 +45,20 @@ class ExportHeadersTest {
                 .headers(() -> Map.of("authorization", "Bearer " + counter.incrementAndGet()))
                 .build();
 
-        assertThat(ExportHeaders.resolve(config, NO_CLIENT)).containsEntry("authorization", List.of("Bearer 1"));
-        assertThat(ExportHeaders.resolve(config, NO_CLIENT)).containsEntry("authorization", List.of("Bearer 2"));
+        assertThat(resolve(config, NO_CLIENT)).containsEntry("authorization", List.of("Bearer 1"));
+        assertThat(resolve(config, NO_CLIENT)).containsEntry("authorization", List.of("Bearer 2"));
     }
 
     @DisplayName("a supplier injecting an invalid header fails the resolve")
     @Test
     void invalidSupplierHeaderFails() {
         var injectedValue = OtlpExporterConfig.builder().headers(() -> Map.of("evil", "a\r\nb")).build();
-        assertThatThrownBy(() -> ExportHeaders.resolve(injectedValue, NO_CLIENT))
+        assertThatThrownBy(() -> resolve(injectedValue, NO_CLIENT))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("evil");
 
         var invalidName = OtlpExporterConfig.builder().headers(() -> Map.of("bad name", "v")).build();
-        assertThatThrownBy(() -> ExportHeaders.resolve(invalidName, NO_CLIENT))
+        assertThatThrownBy(() -> resolve(invalidName, NO_CLIENT))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -66,9 +70,19 @@ class ExportHeadersTest {
                 .forwardHeaders("X-Tenant")
                 .build();
 
-        assertThat(ExportHeaders.resolve(config, client(Map.of("x-tenant", List.of("acme")))))
+        assertThat(resolve(config, client(Map.of("x-tenant", List.of("acme")))))
                 .containsOnly(Map.entry("x-tenant", List.of("acme")));
-        assertThat(ExportHeaders.resolve(config, client(Map.of("x-request", List.of("1")))))
+        assertThat(resolve(config, client(Map.of("x-request", List.of("1")))))
                 .containsOnly(Map.entry("x-tenant", List.of("shared")));
+    }
+
+    @DisplayName("the trace of the export replaces the one the client sent")
+    @Test
+    void theTraceOfTheExportWins() {
+        var config = OtlpExporterConfig.builder().forwardHeaders("traceparent").build();
+
+        assertThat(ExportHeaders.resolve(
+                config, client(Map.of("traceparent", List.of("sender"))), Map.of("traceparent", "export")))
+                .containsOnly(Map.entry("traceparent", List.of("export")));
     }
 }

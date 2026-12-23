@@ -26,7 +26,6 @@ import dev.nthings.otlp4j.service.GatewayLifecycleException;
 import dev.nthings.otlp4j.service.GatewayRuntime;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -170,7 +169,7 @@ class QueuedExporterWireTest {
             outs.add(gw.exporter(id, exporterFactory, exporters.get(i)));
         }
         gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(outs.toArray(ExporterHandle[]::new)));
-        var runtime = cleanup.runtime(gw.build(new ComponentContext(metrics, Clock.systemUTC())));
+        var runtime = cleanup.runtime(gw.build(ComponentContext.defaults().withMetrics(metrics)));
         runtime.start();
         return runtime;
     }

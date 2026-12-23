@@ -21,6 +21,7 @@ import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.opentelemetry.OpenTelemetryGatewayMetrics;
+import dev.nthings.otlp4j.opentelemetry.OpenTelemetryGatewayTracing;
 import dev.nthings.otlp4j.opentelemetry.SdkExporters;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayRuntime;
@@ -33,7 +34,8 @@ import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
 import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
-import java.time.Clock;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import java.time.Duration;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
@@ -46,7 +48,7 @@ import org.slf4j.LoggerFactory;
 /// A client sends the telemetry of a [ShopTraffic] to the gateway over OTLP/gRPC. The gateway drops the
 /// monitor's probes, masks user ids, names the deployment environment, derives the rate, errors, and
 /// duration of every operation from its spans, and exports to the Collector. It reports its own metrics
-/// there too, through a pipeline of their own.
+/// and spans there too, through pipelines of their own.
 ///
 /// The standard `OTEL_EXPORTER_OTLP_*` variables select the Collector, and `DEMO_ORDERS_PER_SECOND` the
 /// load (5 by default). The demo runs until the process is asked to stop, and then delivers what it
@@ -57,6 +59,11 @@ public final class CollectorDemo {
 
     private static final ComponentId IN = ComponentId.parse("otlp/in");
     private static final Duration REPORT_INTERVAL = Duration.ofSeconds(10);
+
+    /// What the gateway's own metrics and spans are attributed to.
+    private static final io.opentelemetry.sdk.resources.Resource GATEWAY_SERVICE =
+            io.opentelemetry.sdk.resources.Resource.create(io.opentelemetry.api.common.Attributes.of(
+                    AttributeKey.stringKey("service.name"), "otlp4j-gateway"));
 
     private CollectorDemo() {
     }
@@ -78,20 +85,25 @@ public final class CollectorDemo {
             }
         }));
 
-        // Closing in reverse order drains the gateway before the last report of its metrics, and that
-        // report before the pipeline that carries it.
-        try (var ownMetrics = Pipeline.builder(METRICS).to(new OtlpExporterFactory(), collector).build()) {
+        // Closing in reverse order drains the gateway before the last report of its metrics and spans, and
+        // that report before the pipelines that carry it.
+        try (var ownMetrics = Pipeline.builder(METRICS).to(new OtlpExporterFactory(), collector).build();
+                var ownSpans = Pipeline.builder(TRACES).to(new OtlpExporterFactory(), collector).build()) {
             ownMetrics.start();
+            ownSpans.start();
             try (var meterProvider = SdkMeterProvider.builder()
-                            .addResource(io.opentelemetry.sdk.resources.Resource.create(
-                                    io.opentelemetry.api.common.Attributes.of(
-                                            AttributeKey.stringKey("service.name"), "otlp4j-gateway")))
+                            .addResource(GATEWAY_SERVICE)
                             .registerMetricReader(PeriodicMetricReader.builder(SdkExporters.metrics(ownMetrics))
                                     .setInterval(REPORT_INTERVAL)
                                     .build())
                             .build();
-                    var gateway = gateway(receiver, collector, new ComponentContext(
-                            OpenTelemetryGatewayMetrics.create(meterProvider), Clock.systemUTC()))) {
+                    var tracerProvider = SdkTracerProvider.builder()
+                            .addResource(GATEWAY_SERVICE)
+                            .addSpanProcessor(BatchSpanProcessor.builder(SdkExporters.spans(ownSpans)).build())
+                            .build();
+                    var gateway = gateway(receiver, collector, ComponentContext.defaults()
+                            .withMetrics(OpenTelemetryGatewayMetrics.create(meterProvider))
+                            .withTracing(OpenTelemetryGatewayTracing.create(tracerProvider)))) {
                 gateway.start();
                 log.info("Gateway receives OTLP/gRPC on port {} and exports to {}:{}.",
                         gateway.boundPort(IN).orElseThrow(), collector.host(), collector.port());

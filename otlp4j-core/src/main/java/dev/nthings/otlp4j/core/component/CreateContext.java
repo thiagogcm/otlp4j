@@ -5,7 +5,7 @@ import java.util.Objects;
 /// What a factory receives to create one component.
 ///
 /// @param id               the id the component is registered under
-/// @param base             the metrics and clock it uses
+/// @param base             the metrics, spans, and clock it uses
 /// @param sharedComponents what it shares with the other components of its id
 public record CreateContext(ComponentId id, ComponentContext base, SharedComponents sharedComponents) {
 

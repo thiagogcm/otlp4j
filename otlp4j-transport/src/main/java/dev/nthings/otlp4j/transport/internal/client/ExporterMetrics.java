@@ -17,12 +17,12 @@ final class ExporterMetrics {
     private record SignalMetrics(
             DeliveryMetrics deliveries, GatewayMetrics.LongCounter bytes, GatewayMetrics.LongCounter retries) {}
 
-    private final GatewayMetrics telemetry;
+    private final GatewayMetrics registry;
     private final ComponentId exporter;
     private final Map<SignalDescriptor<?>, SignalMetrics> bySignal = new ConcurrentHashMap<>();
 
-    ExporterMetrics(GatewayMetrics telemetry, ComponentId exporter) {
-        this.telemetry = telemetry;
+    ExporterMetrics(GatewayMetrics registry, ComponentId exporter) {
+        this.registry = registry;
         this.exporter = exporter;
     }
 
@@ -34,7 +34,7 @@ final class ExporterMetrics {
     ///                which says nothing against the payload and so counts as retryable
     void recordExport(Payload<?> payload, long bytes, long nanos, @Nullable DeliveryResult result) {
         // Without a registry an export must not pay for counting the items.
-        if (telemetry == GatewayMetrics.noop()) {
+        if (registry == GatewayMetrics.noop()) {
             return;
         }
         var metrics = of(payload.signal());
@@ -58,12 +58,12 @@ final class ExporterMetrics {
     private SignalMetrics register(SignalDescriptor<?> signal) {
         var attributes = GatewayMetrics.attributes(exporter, signal);
         return new SignalMetrics(
-                new DeliveryMetrics(telemetry, "otlp4j.exporter.export",
+                new DeliveryMetrics(registry, "otlp4j.exporter.export",
                         "items in settled exports; an item exported again counts again",
                         "time an export took, including its retries", exporter, signal),
-                telemetry.counter("otlp4j.exporter.export.bytes", "By",
+                registry.counter("otlp4j.exporter.export.bytes", "By",
                         "encoded request bytes exported, before compression", attributes),
-                telemetry.counter("otlp4j.exporter.export.retries", "{retry}",
+                registry.counter("otlp4j.exporter.export.retries", "{retry}",
                         "attempts beyond the first across all exports", attributes));
     }
 }

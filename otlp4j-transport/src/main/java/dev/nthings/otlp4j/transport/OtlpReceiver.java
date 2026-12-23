@@ -1,11 +1,13 @@
 package dev.nthings.otlp4j.transport;
 
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
 import dev.nthings.otlp4j.transport.internal.server.OtlpServer;
 import java.io.IOException;
 import java.time.Clock;
@@ -21,9 +23,8 @@ public final class OtlpReceiver implements AutoCloseable {
 
     private final OtlpServer server;
 
-    OtlpReceiver(ComponentId id, OtlpReceiverConfig config, SignalConsumers consumers,
-            GatewayMetrics telemetry, Clock clock) {
-        this.server = new OtlpServer(id, config, consumers, telemetry, clock);
+    OtlpReceiver(ComponentId id, OtlpReceiverConfig config, SignalConsumers consumers, ComponentContext context) {
+        this.server = new OtlpServer(id, config, consumers, context);
     }
 
     /// A receiver builder, for OTLP/gRPC on localhost port 4317 unless configured otherwise. Building a receiver
@@ -74,7 +75,8 @@ public final class OtlpReceiver implements AutoCloseable {
         private final SignalConsumers.Builder routes = SignalConsumers.builder();
         private ComponentId id = ComponentId.parse("otlp");
         private Clock clock = Clock.systemUTC();
-        private GatewayMetrics telemetry = GatewayMetrics.noop();
+        private GatewayMetrics metrics = GatewayMetrics.noop();
+        private GatewayTracing tracing = GatewayTracing.noop();
 
         private Builder() {}
 
@@ -91,7 +93,7 @@ public final class OtlpReceiver implements AutoCloseable {
             return this;
         }
 
-        /// The id the receiver's results and instruments are attributed to; `otlp` when not set.
+        /// The id the receiver's results, metrics and spans are attributed to; `otlp` when not set.
         public Builder componentId(ComponentId id) {
             this.id = Objects.requireNonNull(id, "id");
             return this;
@@ -102,14 +104,20 @@ public final class OtlpReceiver implements AutoCloseable {
             return this;
         }
 
-        /// The registry the receiver's instruments report to; none when not set.
-        public Builder telemetry(GatewayMetrics telemetry) {
-            this.telemetry = Objects.requireNonNull(telemetry, "telemetry");
+        /// Where the receiver reports its metrics; nowhere when not set.
+        public Builder metrics(GatewayMetrics metrics) {
+            this.metrics = Objects.requireNonNull(metrics, "metrics");
+            return this;
+        }
+
+        /// Where the receiver records a span for each request; nowhere when not set.
+        public Builder tracing(GatewayTracing tracing) {
+            this.tracing = Objects.requireNonNull(tracing, "tracing");
             return this;
         }
 
         public OtlpReceiver build() {
-            return new OtlpReceiver(id, config, routes.build(), telemetry, clock);
+            return new OtlpReceiver(id, config, routes.build(), new ComponentContext(metrics, tracing, clock));
         }
     }
 }

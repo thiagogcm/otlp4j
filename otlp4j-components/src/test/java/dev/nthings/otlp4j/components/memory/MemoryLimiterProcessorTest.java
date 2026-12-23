@@ -16,7 +16,6 @@ import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
@@ -32,7 +31,7 @@ class MemoryLimiterProcessorTest {
     private final RecordingGatewayMetrics metrics = new RecordingGatewayMetrics();
     private final RecordingConsumer<TracesData> next = new RecordingConsumer<>();
     private final MemoryLimiterProcessor<TracesData> processor = new MemoryLimiterProcessor<>(
-            new CreateContext(ComponentId.parse("memory_limiter"), new ComponentContext(metrics, Clock.systemUTC())),
+            new CreateContext(ComponentId.parse("memory_limiter"), ComponentContext.defaults().withMetrics(metrics)),
             SignalDescriptor.TRACES,
             new MemoryLimiterConfig(Duration.ofSeconds(1), 200, RETRY_AFTER), used::get, next);
 

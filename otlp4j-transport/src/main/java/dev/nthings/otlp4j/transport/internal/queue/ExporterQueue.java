@@ -23,11 +23,11 @@ public final class ExporterQueue {
     ///
     /// @param id the exporter's component id
     public static <T> Exporter<T> inFrontOf(Exporter<T> exporter, DeliveryQueuePolicy policy, ComponentId id,
-            SignalDescriptor<T> signal, OtlpExporterConfig config, GatewayMetrics telemetry) {
+            SignalDescriptor<T> signal, OtlpExporterConfig config, GatewayMetrics metrics) {
         var provenance = new Provenance(id, ComponentKind.EXPORTER, signal);
         var queue = new QueuedExporter<>(
                 exporter, withinOneRequest(policy, config), config.redelivery(), ExportRequests::size,
-                ExportRequests.codec(signal), provenance, telemetry);
+                ExportRequests.codec(signal), provenance, metrics);
         return new EncodingExporter<>(queue, provenance, config, policy.batch() != null);
     }
 

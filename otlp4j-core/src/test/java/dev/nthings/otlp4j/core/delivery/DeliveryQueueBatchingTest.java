@@ -10,7 +10,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
+import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
 import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
@@ -27,6 +30,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -129,10 +133,10 @@ class DeliveryQueueBatchingTest {
             return DeliveryResult.acceptedStage(PROV);
         });
 
-        q.offer(headers(Map.of("x-tenant", List.of("a"), "x-request", List.of("1"))), traces(1));
-        q.offer(headers(Map.of("x-tenant", List.of("b"))), traces(2));
-        q.offer(headers(Map.of("x-tenant", List.of("a"), "x-request", List.of("2"))), traces(3));
-        q.offer(headers(Map.of("x-request", List.of("3"))), traces(5));
+        q.offer(from(headers(Map.of("x-tenant", List.of("a"), "x-request", List.of("1")))), traces(1));
+        q.offer(from(headers(Map.of("x-tenant", List.of("b")))), traces(2));
+        q.offer(from(headers(Map.of("x-tenant", List.of("a"), "x-request", List.of("2")))), traces(3));
+        q.offer(from(headers(Map.of("x-request", List.of("3")))), traces(5));
         flushed(q);
 
         // The other headers describe one sender, not the batch.
@@ -144,6 +148,42 @@ class DeliveryQueueBatchingTest {
 
     private static ClientMetadata headers(Map<String, List<String>> headers) {
         return new ClientMetadata(headers);
+    }
+
+    private static ConsumeContext from(ClientMetadata client, TraceContext... origins) {
+        return ConsumeContext.of(client, Deadline.never(), List.of(origins));
+    }
+
+    @Test
+    void aRequestKnowsTheSpansThatItsOwnPayloadsComeFrom() {
+        var delivered = new CopyOnWriteArrayList<List<TraceContext>>();
+        var spans = IntStream.range(0, 4).mapToObj(i -> new TraceContext(Map.of("traceparent", "span-" + i))).toList();
+        // The four payloads outgrow the cap once merged, so the batch is delivered as two requests.
+        PayloadSizer superlinear = payload -> payload.itemCount() * payload.itemCount();
+        var q = started(100, batches(4, 4, NEVER), superlinear, (context, payload) -> {
+            delivered.add(context.origins());
+            return DeliveryResult.acceptedStage(PROV);
+        });
+
+        spans.forEach(span -> q.offer(from(ClientMetadata.empty(), span), traces(1)));
+        flushed(q);
+
+        assertThat(delivered).containsExactly(spans.subList(0, 2), spans.subList(2, 4));
+    }
+
+    @Test
+    void theRequestsOfASplitPayloadShareItsSpan() {
+        var delivered = new CopyOnWriteArrayList<List<TraceContext>>();
+        var span = new TraceContext(Map.of("traceparent", "span"));
+        var q = started(100, batches(1, 4, NEVER), SPANS, (context, payload) -> {
+            delivered.add(context.origins());
+            return DeliveryResult.acceptedStage(PROV);
+        });
+
+        q.offer(from(ClientMetadata.empty(), span), traces(8));
+        flushed(q);
+
+        assertThat(delivered).hasSizeGreaterThan(1).containsOnly(List.of(span));
     }
 
     @Test

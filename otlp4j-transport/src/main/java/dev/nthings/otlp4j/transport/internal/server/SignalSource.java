@@ -30,12 +30,12 @@ final class SignalSource<T> {
 
     /// @param consumer the routed consumer, or null when the signal is not routed
     SignalSource(SignalDescriptor<T> signal, ComponentId receiver, @Nullable SignalConsumer<T> consumer,
-            GatewayMetrics telemetry) {
+            GatewayMetrics metrics) {
         this.provenance = new Provenance(receiver, ComponentKind.RECEIVER, signal);
         this.consumer = consumer == null ? null : SignalConsumer.guarded(consumer, provenance);
         // Without a registry a delivery must not pay for the clock or for counting the items.
-        this.metrics = telemetry == GatewayMetrics.noop() ? null : new DeliveryMetrics(
-                telemetry, "otlp4j.receiver.request",
+        this.metrics = metrics == GatewayMetrics.noop() ? null : new DeliveryMetrics(
+                metrics, "otlp4j.receiver.request",
                 "items received in requests the receiver decoded",
                 "time from a decoded request to its result", receiver, signal);
     }

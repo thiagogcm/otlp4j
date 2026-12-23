@@ -3,15 +3,14 @@ package dev.nthings.otlp4j.transport.internal.server;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.Tls;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,8 +23,7 @@ class OtlpServerLifecycleTest {
 
     private static OtlpServer server(OtlpReceiverConfig.Builder config) {
         return new OtlpServer(ComponentId.parse("otlp"), config.ephemeralPort().build(),
-                SignalConsumers.builder().build(),
-                GatewayMetrics.noop(), Clock.systemUTC());
+                SignalConsumers.builder().build(), ComponentContext.defaults());
     }
 
     @DisplayName("shutdown before start is a safe no-op")

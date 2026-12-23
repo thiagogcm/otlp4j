@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import java.util.ArrayDeque;
 import java.util.List;
@@ -9,8 +10,11 @@ import java.util.List;
 /// it, and no longer once a worker has taken it.
 final class Batch<T> {
 
-    /// A payload and its place in the order of arrival.
-    private record Arrival<T>(long sequence, StoredPayload<T> part) {}
+    /// A payload in the queue.
+    ///
+    /// @param sequence its place in the order of arrival
+    /// @param origins  the spans it comes from
+    record Arrival<T>(long sequence, StoredPayload<T> part, List<TraceContext> origins) {}
 
     private final ClientMetadata metadata;
     private final long openedAt;
@@ -36,8 +40,12 @@ final class Batch<T> {
         return openedAt;
     }
 
-    List<StoredPayload<T>> parts() {
-        return arrivals.stream().map(Arrival::part).toList();
+    List<Arrival<T>> arrivals() {
+        return List.copyOf(arrivals);
+    }
+
+    long items() {
+        return arrivals.stream().mapToLong(arrival -> arrival.part().items()).sum();
     }
 
     long bytes() {
@@ -48,9 +56,9 @@ final class Batch<T> {
         return arrivals.isEmpty();
     }
 
-    void add(long sequence, StoredPayload<T> part) {
-        arrivals.addLast(new Arrival<>(sequence, part));
-        bytes += part.bytes();
+    void add(Arrival<T> arrival) {
+        arrivals.addLast(arrival);
+        bytes += arrival.part().bytes();
     }
 
     StoredPayload<T> removeOldest() {

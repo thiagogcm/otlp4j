@@ -8,6 +8,7 @@ import static org.awaitility.Awaitility.await;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
+import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
@@ -337,6 +338,7 @@ class OwnedExporterLifecycleTest {
         private CallerContext(Deadline deadline) { this.deadline = deadline; }
         @Override public ClientMetadata metadata() { return ClientMetadata.empty(); }
         @Override public Deadline deadline() { return deadline; }
+        @Override public List<TraceContext> origins() { return List.of(); }
         @Override public boolean isCancelled() { return cancelled.isDone(); }
         @Override public void onCancel(Runnable callback) { cancelled.thenRun(callback); }
     }

@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -22,7 +23,7 @@ class RequestContextTest {
     @Test
     void theSourceCancelsTheContextAndRunsEachCallbackOnce() throws InterruptedException {
         var source = new CompletableFuture<Void>();
-        var context = RequestContext.open(ClientMetadata.empty(), Deadline.never(), CLOCK, source);
+        var context = RequestContext.open(ClientMetadata.empty(), Deadline.never(), CLOCK, source, List.of());
         var calls = new AtomicInteger();
         var cancelled = new CountDownLatch(1);
         context.onCancel(() -> {
@@ -41,7 +42,7 @@ class RequestContextTest {
     @Test
     void closingBeforeTheDeadlineStopsCancellation() {
         var context = RequestContext.open(
-                ClientMetadata.empty(), Deadline.after(Duration.ofMillis(50), CLOCK), CLOCK, new CompletableFuture<>());
+                ClientMetadata.empty(), Deadline.after(Duration.ofMillis(50), CLOCK), CLOCK, new CompletableFuture<>(), List.of());
         var calls = new AtomicInteger();
         context.onCancel(calls::incrementAndGet);
 
@@ -54,7 +55,7 @@ class RequestContextTest {
     @Test
     void closingBeforeTheSourceCancelsStopsCancellation() {
         var source = new CompletableFuture<Void>();
-        var context = RequestContext.open(ClientMetadata.empty(), Deadline.never(), CLOCK, source);
+        var context = RequestContext.open(ClientMetadata.empty(), Deadline.never(), CLOCK, source, List.of());
         var calls = new AtomicInteger();
         context.onCancel(calls::incrementAndGet);
 

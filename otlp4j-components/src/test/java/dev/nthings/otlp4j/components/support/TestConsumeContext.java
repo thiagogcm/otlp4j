@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.components.support;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
+import dev.nthings.otlp4j.core.consumer.TraceContext;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -44,6 +45,11 @@ public final class TestConsumeContext implements ConsumeContext {
     @Override
     public Deadline deadline() {
         return deadline;
+    }
+
+    @Override
+    public List<TraceContext> origins() {
+        return List.of();
     }
 
     @Override

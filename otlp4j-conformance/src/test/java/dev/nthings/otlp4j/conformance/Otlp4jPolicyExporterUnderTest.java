@@ -38,8 +38,8 @@ final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
     public ExportObservation runOnce(ExportProgram program) {
         var server = ProgrammedOtlpServer.start(protocol, program.script());
         try {
-            var telemetry = new RecordingGatewayMetrics();
-            var exporter = buildExporter(server.port(), program, telemetry);
+            var metrics = new RecordingGatewayMetrics();
+            var exporter = buildExporter(server.port(), program, metrics);
             DeliveryResult result = null;
             Throwable failure = null;
             long start = System.nanoTime();
@@ -61,7 +61,7 @@ final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
                     Duration.ofNanos(elapsedNanos),
                     result,
                     failure,
-                    (int) telemetry.counterValue(RETRIES_COUNTER));
+                    (int) metrics.counterValue(RETRIES_COUNTER));
         } finally {
             server.close();
         }
@@ -70,9 +70,9 @@ final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
     /// Builds a real exporter pointed at the programmed server, configured with the program's policies
     /// through the public config surface: the per-attempt timeout maps to the client timeout and the
     /// total timeout to the configured total budget.
-    /// The exporter reports to `telemetry`, so the real wire client's per-attempt retry counting is
+    /// The exporter reports to `metrics`, so the real wire client's per-attempt retry counting is
     /// observable through the exporter's `otlp4j.exporter.export.retries` instrument.
-    private OtlpExporter buildExporter(int port, ExportProgram program, RecordingGatewayMetrics telemetry) {
+    private OtlpExporter buildExporter(int port, ExportProgram program, RecordingGatewayMetrics metrics) {
         var config = OtlpExporterConfig.builder()
                 .protocol(protocol == Protocol.GRPC ? OtlpProtocol.GRPC : OtlpProtocol.HTTP)
                 .host("127.0.0.1")
@@ -81,7 +81,7 @@ final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
                 .totalTimeout(program.timeout().total())
                 .retryPolicy(program.retry())
                 .build();
-        return OtlpExporter.builder().config(config).telemetry(telemetry).build().start();
+        return OtlpExporter.builder().config(config).metrics(metrics).build().start();
     }
 
     private static TracesData batch() {

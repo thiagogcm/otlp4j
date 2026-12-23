@@ -22,7 +22,6 @@ import dev.nthings.otlp4j.transport.OtlpExporterFactory;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -79,7 +78,7 @@ public class ReceiveForwardExportBenchmark {
     @Setup(Level.Trial)
     public void setUp() throws Exception {
         base = ComponentContext.defaults();
-        context = new BenchContext(base.clock());
+        context = ConsumeContext.of(ClientMetadata.empty(), Deadline.after(Duration.ofSeconds(30), base.clock()));
         payload = Payload.of(TRACES, BenchmarkPayloads.traces(BenchmarkPayloads.itemCount(size)));
 
         backend = buildBackend(protocol);
@@ -124,8 +123,8 @@ public class ReceiveForwardExportBenchmark {
         var in = gw.receiver(RECV, new OtlpReceiverFactory(), ephemeralReceiver(protocol));
         // The backend's terminal exporter accepts every batch immediately, standing in for a backend
         // store while keeping the forwarding path fully exercised.
-        var out = gw.exporter(
-                SINK, ExporterFactory.of("accept", (ctx, data, provenance) -> DeliveryResult.acceptedStage(provenance)));
+        var out = gw.exporter(SINK,
+                ExporterFactory.of("accept", (ctx, data, provenance) -> DeliveryResult.acceptedStage(provenance)));
         gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
         return gw.build();
     }
@@ -169,35 +168,5 @@ public class ReceiveForwardExportBenchmark {
 
     private static int boundPort(GatewayRuntime runtime) {
         return runtime.boundPort(RECV).orElseThrow(() -> new IllegalStateException("receiver has no bound port"));
-    }
-
-    // ---- fixtures --------------------------------------------------------------------------------
-
-    private static final class BenchContext implements ConsumeContext {
-        private final Deadline deadline;
-
-        BenchContext(Clock clock) {
-            this.deadline = Deadline.after(Duration.ofSeconds(30), clock);
-        }
-
-        @Override
-        public ClientMetadata metadata() {
-            return ClientMetadata.empty();
-        }
-
-        @Override
-        public Deadline deadline() {
-            return deadline;
-        }
-
-        @Override
-        public boolean isCancelled() {
-            return false;
-        }
-
-        @Override
-        public void onCancel(Runnable callback) {
-            // never cancelled in the benchmark
-        }
     }
 }

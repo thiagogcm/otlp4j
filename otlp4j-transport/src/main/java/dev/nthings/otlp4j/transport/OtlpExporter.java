@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.transport;
 
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
@@ -7,6 +8,7 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
 import dev.nthings.otlp4j.transport.internal.client.OtlpClient;
 import java.time.Clock;
 import java.time.Duration;
@@ -29,9 +31,9 @@ public final class OtlpExporter implements AutoCloseable {
     private final Duration timeout;
     private final OtlpClient client;
 
-    OtlpExporter(OtlpExporterConfig config, ComponentId id, GatewayMetrics telemetry) {
+    OtlpExporter(OtlpExporterConfig config, ComponentId id, ComponentContext context) {
         this.timeout = config.timeout().total();
-        this.client = new OtlpClient(id, config, telemetry);
+        this.client = new OtlpClient(id, config, context);
     }
 
     /// An exporter builder, for OTLP/gRPC on localhost port 4317 unless configured otherwise. Building an
@@ -109,7 +111,8 @@ public final class OtlpExporter implements AutoCloseable {
 
         private OtlpExporterConfig config = OtlpExporterConfig.defaults();
         private ComponentId id = ComponentId.parse("otlp");
-        private GatewayMetrics telemetry = GatewayMetrics.noop();
+        private GatewayMetrics metrics = GatewayMetrics.noop();
+        private GatewayTracing tracing = GatewayTracing.noop();
 
         private Builder() {}
 
@@ -119,20 +122,26 @@ public final class OtlpExporter implements AutoCloseable {
             return this;
         }
 
-        /// The registry the exporter's instruments report to; none when not set.
-        public Builder telemetry(GatewayMetrics telemetry) {
-            this.telemetry = Objects.requireNonNull(telemetry, "telemetry");
+        /// Where the exporter reports its metrics; nowhere when not set.
+        public Builder metrics(GatewayMetrics metrics) {
+            this.metrics = Objects.requireNonNull(metrics, "metrics");
             return this;
         }
 
-        /// The id the exporter's results and instruments are attributed to; `otlp` when not set.
+        /// Where the exporter records a span for each export; nowhere when not set.
+        public Builder tracing(GatewayTracing tracing) {
+            this.tracing = Objects.requireNonNull(tracing, "tracing");
+            return this;
+        }
+
+        /// The id the exporter's results, metrics and spans are attributed to; `otlp` when not set.
         public Builder componentId(ComponentId id) {
             this.id = Objects.requireNonNull(id, "id");
             return this;
         }
 
         public OtlpExporter build() {
-            return new OtlpExporter(config, id, telemetry);
+            return new OtlpExporter(config, id, new ComponentContext(metrics, tracing, Clock.systemUTC()));
         }
     }
 }

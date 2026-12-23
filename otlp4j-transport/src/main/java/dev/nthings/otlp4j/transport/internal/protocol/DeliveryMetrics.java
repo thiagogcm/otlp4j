@@ -21,14 +21,14 @@ public final class DeliveryMetrics {
     private final Map<Outcome, Series> byOutcome = new EnumMap<>(Outcome.class);
 
     /// Registers `<prefix>.items` and `<prefix>.duration`.
-    public DeliveryMetrics(GatewayMetrics telemetry, String prefix, String itemsDescription, String durationDescription,
+    public DeliveryMetrics(GatewayMetrics metrics, String prefix, String itemsDescription, String durationDescription,
             ComponentId component, SignalDescriptor<?> signal) {
         for (var outcome : Outcome.values()) {
             var attributes = new HashMap<>(GatewayMetrics.attributes(component, signal));
             attributes.put(GatewayMetrics.OUTCOME, outcome.name().toLowerCase(Locale.ROOT));
             byOutcome.put(outcome, new Series(
-                    telemetry.counter(prefix + ".items", "{item}", itemsDescription, attributes),
-                    telemetry.durationHistogram(prefix + ".duration", durationDescription, attributes)));
+                    metrics.counter(prefix + ".items", "{item}", itemsDescription, attributes),
+                    metrics.durationHistogram(prefix + ".duration", durationDescription, attributes)));
         }
     }
 
