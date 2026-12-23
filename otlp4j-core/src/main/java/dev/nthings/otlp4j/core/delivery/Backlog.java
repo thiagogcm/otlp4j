@@ -65,13 +65,19 @@ final class Backlog<T> {
         return bytes <= capacityBytes - heldBytes;
     }
 
+    /// Whether `bytes` fit once enough waiting payloads are evicted. They may not, because of the batches
+    /// being delivered.
+    boolean canMakeRoomFor(long bytes) {
+        return bytes <= capacityBytes - (heldBytes - waitingBytes);
+    }
+
     /// Evicts the oldest waiting payloads until `bytes` fit, or nothing when evicting them all would not
-    /// make enough room, because of the batches being delivered.
+    /// make enough room.
     ///
-    /// @return the evicted payloads, empty when there is no room to be made
+    /// @return the evicted payloads, empty when none had to be or there is no room to be made
     List<StoredPayload<T>> makeRoomFor(long bytes) {
         var evicted = new ArrayList<StoredPayload<T>>();
-        if (bytes > capacityBytes - (heldBytes - waitingBytes)) {
+        if (!canMakeRoomFor(bytes)) {
             return evicted;
         }
         while (!hasRoomFor(bytes)) {
