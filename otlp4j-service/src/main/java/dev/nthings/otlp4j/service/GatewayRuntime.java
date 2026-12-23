@@ -26,7 +26,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// Runs the components of one validated gateway. It starts them downstream first, so that a component is
 /// live before anything reaches it, and flushes and shuts them down upstream first, so that each hands on
@@ -37,6 +40,8 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A runtime starts once. Failures carry the component they came from in a [GatewayLifecycleException].
 public final class GatewayRuntime implements AutoCloseable {
+
+    private static final Logger log = LoggerFactory.getLogger(GatewayRuntime.class);
 
     private enum State { NEW, STARTING, RUNNING, CLOSED }
 
@@ -72,6 +77,8 @@ public final class GatewayRuntime implements AutoCloseable {
         if (!state.compareAndSet(State.NEW, State.STARTING)) {
             throw new IllegalStateException("gateway cannot start in state " + state);
         }
+        log.debug("the graph of the gateway:\n{}", dot);
+        var begun = System.nanoTime();
         var budget = TimeBudget.of(options.startDeadline());
         try {
             for (var component : downstreamFirst) {
@@ -83,6 +90,7 @@ public final class GatewayRuntime implements AutoCloseable {
             if (!state.compareAndSet(State.STARTING, State.RUNNING)) {
                 throw new IllegalStateException("shutdown requested during start");
             }
+            log.info("gateway started in {} ms, with {}", millisSince(begun), ids());
         } catch (Error | RuntimeException failure) {
             // Otherwise the shutdown that was requested releases the components.
             if (state.compareAndSet(State.STARTING, State.CLOSED)) {
@@ -134,9 +142,24 @@ public final class GatewayRuntime implements AutoCloseable {
         shutdown(options.shutdownDeadline());
     }
 
+    private static long millisSince(long nanoTime) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - nanoTime);
+    }
+
+    /// The component ids, each once, upstream first.
+    private String ids() {
+        return downstreamFirst.reversed().stream()
+                .map(component -> component.id().toString())
+                .distinct()
+                .collect(Collectors.joining(", "));
+    }
+
     private @Nullable Throwable release(TimeBudget budget, @Nullable Throwable primary) {
+        log.info("gateway stopping, with {}", ids());
+        var begun = System.nanoTime();
         try {
             var failure = upstreamFirst(primary, component -> component.shutdown(budget));
+            log.info("gateway stopped in {} ms", millisSince(begun));
             var lost = losses.take();
             return lost.isSuccess() ? failure : combine(failure, new GatewayLifecycleException(
                     null, "the gateway stopped with losses it had not reported: " + lost, lost.firstFailure()));

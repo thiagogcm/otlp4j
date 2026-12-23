@@ -13,11 +13,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 
 /// Makes the lifecycle calls of one component, each on a virtual thread of its own, so that a component
 /// that hangs costs its caller no more than the time budget. The calls never overlap: one that outlives
 /// its budget holds the turn until it returns, and the next waits for it.
 final class ComponentLifecycle {
+
+    private static final Logger log = LoggerFactory.getLogger(ComponentLifecycle.class);
 
     private static final Duration LONGEST_RESERVE = Duration.ofMillis(500);
 
@@ -34,9 +39,13 @@ final class ComponentLifecycle {
         this.losses = losses;
     }
 
+    ComponentId id() {
+        return id;
+    }
+
     /// Starts the component. A start that runs out of time is interrupted.
     void start(TimeBudget budget) {
-        var start = run("start", () -> {
+        var start = run("start", budget, () -> {
             turn.lockInterruptibly();
             try {
                 if (shutdown != null) {
@@ -57,7 +66,7 @@ final class ComponentLifecycle {
 
     /// Flushes the component. One that is shutting down has nothing left to flush.
     void flush(TimeBudget budget) {
-        await(run("flush", () -> {
+        await(run("flush", budget, () -> {
             if (!turn.tryLock(budget.remainingNanos(), TimeUnit.NANOSECONDS)) {
                 throw new TimeoutException("an earlier lifecycle call has not returned");
             }
@@ -81,7 +90,7 @@ final class ComponentLifecycle {
     private synchronized FutureTask<Void> shuttingDown(TimeBudget budget) {
         var running = shutdown;
         if (running == null) {
-            running = new FutureTask<>(() -> {
+            running = new FutureTask<>(logged("shutdown", budget, () -> {
                 turn.lock();
                 try {
                     component.shutdown(shareOf(budget));
@@ -89,7 +98,7 @@ final class ComponentLifecycle {
                 } finally {
                     turn.unlock();
                 }
-            });
+            }));
             // Set before it runs, so that no start or flush takes the turn after it.
             shutdown = running;
             Thread.ofVirtual().name("otlp-shutdown-" + id).start(running);
@@ -105,10 +114,30 @@ final class ComponentLifecycle {
         return TimeBudget.of(remaining.minus(reserve.compareTo(LONGEST_RESERVE) < 0 ? reserve : LONGEST_RESERVE));
     }
 
-    private FutureTask<Void> run(String phase, Callable<Void> call) {
-        var task = new FutureTask<>(call);
+    private FutureTask<Void> run(String phase, TimeBudget budget, Callable<Void> call) {
+        var task = new FutureTask<>(logged(phase, budget, call));
         Thread.ofVirtual().name("otlp-" + phase + "-" + id).start(task);
         return task;
+    }
+
+    /// Logs how long `call` took. Of one that outlives its budget the log is the only witness, because its
+    /// caller has stopped waiting.
+    private Callable<Void> logged(String phase, TimeBudget budget, Callable<Void> call) {
+        return () -> {
+            var begun = System.nanoTime();
+            try {
+                call.call();
+            } catch (Throwable failure) {
+                if (budget.isSpent()) {
+                    log.warn("{} of {} failed after its time was up", phase, id, failure);
+                }
+                throw failure;
+            }
+            var late = budget.isSpent();
+            log.atLevel(late ? Level.WARN : Level.DEBUG).log("{} of {} took {} ms{}", phase, id,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begun), late ? ", more than it was given" : "");
+            return null;
+        };
     }
 
     private void await(FutureTask<Void> call, String phase, TimeBudget budget) {
