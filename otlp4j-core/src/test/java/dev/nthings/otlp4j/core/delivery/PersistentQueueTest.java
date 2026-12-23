@@ -389,6 +389,22 @@ class PersistentQueueTest {
     }
 
     @Test
+    void aFileWhoseContentAPowerLossTookDoesNotKeepTheQueueFromStarting() throws Exception {
+        accept(queue(directory, new Destination()), "a");
+        var crashed = crash();
+        var segment = segments(crashed).getFirst();
+        // File systems may record the length of a file before its content.
+        Files.write(segment, new byte[(int) Files.size(segment)]);
+
+        var up = Destination.up();
+        var restarted = queue(crashed, up);
+        accept(restarted, "after");
+        flushed(restarted);
+
+        assertThat(up.accepted).containsExactly("after");
+    }
+
+    @Test
     void aPayloadDamagedOnDiskIsReportedLostAndTheOthersAreDelivered() throws Exception {
         var queue = queue(directory, new Destination());
         accept(queue, "a");

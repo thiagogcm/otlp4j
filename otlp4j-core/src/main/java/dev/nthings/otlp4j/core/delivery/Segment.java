@@ -86,10 +86,13 @@ final class Segment {
         var position = (long) FORMAT.length;
         var segment = new Segment(path, size);
         try (var in = new DataInputStream(new BufferedInputStream(new FileInputStream(path.toFile()), SCAN_BUFFER))) {
-            if (!Arrays.equals(FORMAT, in.readNBytes(FORMAT.length))) {
+            var format = in.readNBytes(FORMAT.length);
+            // After a power loss a file may have its length and not its content, which reads as zeros.
+            var written = !Arrays.equals(format, new byte[FORMAT.length]);
+            if (written && !Arrays.equals(format, FORMAT)) {
                 throw new IOException(path + " was not written by this version of the exporter queue");
             }
-            while (size - position >= SegmentRecord.HEADER_LENGTH) {
+            while (written && size - position >= SegmentRecord.HEADER_LENGTH) {
                 var header = in.readNBytes(SegmentRecord.HEADER_LENGTH);
                 var metadataLength = SegmentRecord.metadataLength(header);
                 var available = size - position - SegmentRecord.HEADER_LENGTH;
