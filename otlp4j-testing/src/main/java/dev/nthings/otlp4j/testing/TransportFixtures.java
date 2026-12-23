@@ -15,16 +15,11 @@ import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.SummaryPoint;
 import dev.nthings.otlp4j.model.TracesData;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 
-/// Rich, fully-populated telemetry payloads for the transport tests - one place to build the
-/// "every field set" domain objects the integration tests round-trip over the wire.
-///
-/// The small/basic domain factories live in the shared [Fixtures] testkit; this class keeps
-/// only the transport-specific payloads.
+/// A batch of each signal with every field set.
 public final class TransportFixtures {
 
     private TransportFixtures() {}
@@ -33,7 +28,6 @@ public final class TransportFixtures {
         return ProfilesData.of(Resource.EMPTY, InstrumentationScope.EMPTY, List.of(profiles));
     }
 
-    /// A trace with every span field - events, links, status, dropped counts - populated.
     public static TracesData richTraceData() {
         var span = Span.builder()
                 .traceId("0102030405060708090a0b0c0d0e0f10")
@@ -77,7 +71,6 @@ public final class TransportFixtures {
                         List.of(span))))));
     }
 
-    /// Metrics covering all five data kinds: gauge, sum, histogram, exponential histogram, summary.
     public static MetricsData richMetricsData() {
         var gauge = Metric.builder()
                 .name("process.cpu.utilization")
@@ -161,7 +154,6 @@ public final class TransportFixtures {
         return Fixtures.metricsData(gauge, sum, histogram, exponential, summary);
     }
 
-    /// A log batch with every log-record field populated.
     public static LogsData richLogsData() {
         var record = LogRecord.builder()
                 .epochNanos(1_700_000_000_000_000_000L)
@@ -179,8 +171,7 @@ public final class TransportFixtures {
         return Fixtures.logsData(record);
     }
 
-    /// A profile with every field populated: samples of each shape, a link, inlined frames, a mapping,
-    /// and attributes with units at every level that takes them.
+    /// Has samples of each shape, a link, inlined frames, a mapping, and units at every level that takes them.
     public static ProfilesData profilesData() {
         var mapping = Profile.Mapping.builder()
                 .memoryStart(0x1000L)
@@ -228,45 +219,5 @@ public final class TransportFixtures {
                 .originalPayloadFormat("pprof")
                 .originalPayload(new byte[] {1, 2, 3})
                 .build());
-    }
-
-    // --- malformed / mutated inputs for the bug-hunt tests -------------------------------------
-
-    /// A [TracesData] carrying a single span whose traceId is the given (possibly malformed)
-    /// hex string - used to probe CommonMapper.bytes input validation through TraceMapper.
-    public static TracesData traceWithTraceId(String traceId) {
-        return Fixtures.traceData(Span.builder()
-                .traceId(traceId)
-                .spanId("0102030405060708")
-                .name("probe")
-                .kind(Span.Kind.INTERNAL)
-                .build());
-    }
-
-    /// A [TracesData] with a single span whose flags is set to the given value - used to probe
-    /// the unsigned-int (int) cast / & 0xFFFFFFFFL decode round-trip.
-    public static TracesData traceWithSpanFlags(long flags) {
-        return Fixtures.traceData(Span.builder()
-                .traceId("0102030405060708090a0b0c0d0e0f10")
-                .spanId("0102030405060708")
-                .name("probe")
-                .kind(Span.Kind.INTERNAL)
-                .flags(flags)
-                .build());
-    }
-
-    /// A [TracesData] with one resource holding the given number of single-span scopes - used to
-    /// exercise the multi-resource / multi-scope mapper loops.
-    public static TracesData traceWithScopes(int scopeCount) {
-        var scopes = new ArrayList<TracesData.ScopeSpans>(scopeCount);
-        for (var i = 0; i < scopeCount; i++) {
-            scopes.add(new TracesData.ScopeSpans(
-                    new InstrumentationScope("scope-" + i, "1.0." + i, Attributes.empty(), i),
-                    "https://schema/scope/" + i,
-                    List.of(Fixtures.span("op-" + i, Span.Kind.INTERNAL))));
-        }
-        return new TracesData(List.of(
-                new TracesData.ResourceSpans(Fixtures.checkoutResource(), "https://schema/r", scopes),
-                new TracesData.ResourceSpans(Resource.EMPTY, "", scopes)));
     }
 }

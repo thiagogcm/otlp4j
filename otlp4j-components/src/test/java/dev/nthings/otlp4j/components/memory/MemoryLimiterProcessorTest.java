@@ -4,7 +4,6 @@ import static dev.nthings.otlp4j.components.support.TestPayloads.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.components.support.RecordingConsumer;
-import dev.nthings.otlp4j.components.support.TestConsumeContext;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.CreateContext;
@@ -23,7 +22,7 @@ import org.junit.jupiter.api.Test;
 
 class MemoryLimiterProcessorTest {
 
-    private static final ConsumeContext CTX = new TestConsumeContext();
+    private static final ConsumeContext CTX = ConsumeContext.defaults();
     private static final TimeBudget SHUTDOWN = TimeBudget.of(Duration.ofSeconds(5));
     private static final Duration RETRY_AFTER = Duration.ofSeconds(2);
 
