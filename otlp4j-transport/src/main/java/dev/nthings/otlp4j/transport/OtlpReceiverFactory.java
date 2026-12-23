@@ -4,7 +4,6 @@ import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Receiver;
 import dev.nthings.otlp4j.core.component.ReceiverFactory;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
-import dev.nthings.otlp4j.transport.internal.ReceiverComponentAdapter;
 
 /// The graph [ReceiverFactory] for the OTLP receiver, type `otlp`. The configuration's protocol
 /// selects OTLP/gRPC or OTLP/HTTP; the default configuration serves OTLP/gRPC on localhost port 4317.
@@ -30,6 +29,6 @@ public final class OtlpReceiverFactory implements ReceiverFactory<OtlpReceiverCo
 
     @Override
     public Receiver create(CreateContext ctx, OtlpReceiverConfig config, SignalConsumers consumers) {
-        return ReceiverComponentAdapter.create(config, consumers, ctx.base(), ctx.id());
+        return ReceiverComponent.create(config, consumers, ctx.base(), ctx.id());
     }
 }

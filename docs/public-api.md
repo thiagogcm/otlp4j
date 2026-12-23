@@ -73,5 +73,3 @@ A custom receiver opens a `RequestContext` per request with the request's own ca
 ## Component and transport configuration
 
 Use [Built-in components](components.md) for factory/configuration pairs and their supported signals. Use [Transport](transport.md) for `OtlpReceiverConfig`, `OtlpExporterConfig`, `Tls`, `ClientAuth`, `Compression`, and header configuration.
-
-`Headers` validates outgoing header names and values. Environment parsing is reached through the exporter builder's `fromEnvironment()` method; its parser is an internal implementation detail.
