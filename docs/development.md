@@ -91,7 +91,7 @@ Without `just`, the native conformance run is:
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-A native image can build and still fail when it runs, because it has no reflection, resources, or generated classes beyond what the build could see. Run the conformance tests natively after upgrading Armeria, Netty, gRPC, or protobuf, and after changing how the transport uses them. The `Native image` workflow does so for pull requests that touch those parts, on the latest GraalVM 25 release.
+A native image can build and still fail when it runs, because it has no reflection, resources, or generated classes beyond what the build could see. Run the conformance tests natively after upgrading Armeria, Netty, gRPC, protobuf, or the OpenTelemetry SDK, and after changing how the transport or the OpenTelemetry adapters use them. The `Native image` workflow does so for pull requests that touch those parts, on the latest GraalVM 25 release.
 
 When a native test fails and its JVM counterpart passes, prefer a direct call over reflection. Where a dependency leaves no such choice, add reachability metadata under the module's `META-INF/native-image/`, or a substitution such as `UnframedGrpcErrorHandlerSubstitution`.
 

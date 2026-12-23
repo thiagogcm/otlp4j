@@ -6,7 +6,7 @@ The samples demonstrate application code using the public model, service, transp
 | --- | --- | --- |
 | [EmbeddedPipelineDemo](src/main/java/dev/nthings/otlp4j/samples/EmbeddedPipelineDemo.java) | A typed trace pipeline with empty-batch filtering, identifier redaction, and OTLP/gRPC export | Required when running its `main` method |
 | [OtlpE2eDemo](src/main/java/dev/nthings/otlp4j/samples/OtlpE2eDemo.java) | A gateway, resource filtering, fan-out, and a traces-to-metrics connector across two OTLP/gRPC hops | None; the sample starts its own backend |
-| [LoggingGatewayMetrics](src/main/java/dev/nthings/otlp4j/samples/LoggingGatewayMetrics.java) | A logging adapter for the self-observability SPI | None |
+| [LoggingGatewayMetrics](src/main/java/dev/nthings/otlp4j/samples/LoggingGatewayMetrics.java) | A logging adapter for [gateway metrics](../docs/metrics.md) | None |
 
 For a complete introductory program, use [Getting started](../docs/getting-started.md). For pipeline assembly, use [Typed pipelines](../docs/pipelines.md).
 

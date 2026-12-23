@@ -51,6 +51,13 @@
             <artifactId>otlp4j-transport</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- The adapter that reports a gateway's own metrics through the OpenTelemetry SDK, which
+             GatewayMetricsTest exercises end to end, on the JVM and as a native image. -->
+        <dependency>
+            <groupId>dev.nthings.otlp4j</groupId>
+            <artifactId>otlp4j-opentelemetry</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- The reusable conformance suites, wire clients, seam interface and TLS material. Its
              harness dependencies are declared optional there, so they do not flow transitively and
              are re-declared below where the runner needs them at compile and run time. -->

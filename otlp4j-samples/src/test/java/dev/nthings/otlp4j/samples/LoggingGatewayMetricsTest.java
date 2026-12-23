@@ -13,9 +13,9 @@ class LoggingGatewayMetricsTest {
     @Test
     void handlesOfOneSeriesShareATotal() {
         var registry = new LoggingGatewayMetrics();
-        registry.counter("otlp4j.exporter.queue.lost.items", "lost", Map.of("otlp4j.component", "otlp")).add(2);
-        registry.counter("otlp4j.exporter.queue.lost.items", "lost", Map.of("otlp4j.component", "otlp")).add(3);
-        registry.counter("otlp4j.exporter.queue.lost.items", "lost", Map.of("otlp4j.component", "otlp/2")).add(1);
+        registry.counter("otlp4j.exporter.queue.lost.items", "{item}", "lost", Map.of("otlp4j.component", "otlp")).add(2);
+        registry.counter("otlp4j.exporter.queue.lost.items", "{item}", "lost", Map.of("otlp4j.component", "otlp")).add(3);
+        registry.counter("otlp4j.exporter.queue.lost.items", "{item}", "lost", Map.of("otlp4j.component", "otlp/2")).add(1);
 
         assertThat(registry.snapshot()).containsExactly(
                 Map.entry("otlp4j.exporter.queue.lost.items{otlp4j.component=otlp/2}", 1L),
@@ -26,8 +26,8 @@ class LoggingGatewayMetricsTest {
     @Test
     void gaugeCloseIsValueScoped() {
         var registry = new LoggingGatewayMetrics();
-        var older = registry.gauge("otlp4j.exporter.queue.bytes", "size", Map.of(), () -> 1L);
-        var newer = registry.gauge("otlp4j.exporter.queue.bytes", "size", Map.of(), () -> 2L);
+        var older = registry.gauge("otlp4j.exporter.queue.bytes", "By", "size", Map.of(), () -> 1L);
+        var newer = registry.gauge("otlp4j.exporter.queue.bytes", "By", "size", Map.of(), () -> 2L);
 
         older.close();
         assertThat(registry.snapshot()).containsExactly(Map.entry("otlp4j.exporter.queue.bytes{}", 2L));

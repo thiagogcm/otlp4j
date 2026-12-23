@@ -35,9 +35,9 @@ public final class QueueEvents implements QueueObserver {
         this.signal = signal;
         this.telemetry = telemetry;
         this.attributes = GatewayMetrics.attributes(id, signal);
-        this.refused = telemetry.counter("otlp4j.exporter.queue.refused.items",
+        this.refused = telemetry.counter("otlp4j.exporter.queue.refused.items", "{item}",
                 "items an exporter queue refused to its sender", attributes);
-        this.lost = telemetry.counter("otlp4j.exporter.queue.lost.items",
+        this.lost = telemetry.counter("otlp4j.exporter.queue.lost.items", "{item}",
                 "items an exporter queue acknowledged and then lost", attributes);
     }
 
@@ -65,7 +65,7 @@ public final class QueueEvents implements QueueObserver {
 
     @Override
     public GatewayMetrics.Registration size(LongSupplier bytes) {
-        return telemetry.gauge("otlp4j.exporter.queue.bytes",
+        return telemetry.gauge("otlp4j.exporter.queue.bytes", "By",
                 "encoded telemetry an exporter queue acknowledged and has not yet delivered or given up",
                 attributes, bytes);
     }

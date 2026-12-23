@@ -400,7 +400,7 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
         var context = contexts.isEmpty() ? null : contexts.getLast();
         var settled = new CompletableFuture<DeliveryResult>();
         stage.whenComplete((result, error) ->
-                recordRetries(context)
+                recordRetries(provenance.signal(), context)
                         .whenComplete((ignored, recordFailure) -> {
                     if (error == null) {
                         settled.complete(result);
@@ -486,19 +486,19 @@ public final class ArmeriaOtlpClient implements AutoCloseable {
     /// Counts the retrying decorator's re-sends into the exporter's retry instrument once the request
     /// log completes, off the export thread. A no-op instrument owner (the standalone and lifecycle
     /// paths) or an uncaptured context skips the log read entirely and completes at once.
-    private CompletionStage<Void> recordRetries(@Nullable ClientRequestContext ctx) {
+    private CompletionStage<Void> recordRetries(SignalDescriptor<?> signal, @Nullable ClientRequestContext ctx) {
         if (ctx == null || metrics == ExporterMetrics.noop()) {
             return CompletableFuture.completedFuture(null);
         }
-        return ctx.log().whenComplete().thenAccept(this::recordRetriesFromLog);
+        return ctx.log().whenComplete().thenAccept(log -> recordRetriesFromLog(signal, log));
     }
 
     /// Adds one retry to the exporter's retry instrument per rule-driven re-send, read from the number
     /// of per-attempt children the retrying context accumulated (total attempts minus the first).
-    private void recordRetriesFromLog(RequestLog requestLog) {
-        var attempts = requestLog.children().isEmpty() ? 1 : requestLog.children().size();
-        for (int i = 1; i < attempts; i++) {
-            metrics.recordRetry();
+    private void recordRetriesFromLog(SignalDescriptor<?> signal, RequestLog requestLog) {
+        var retries = requestLog.children().size() - 1;
+        if (retries > 0) {
+            metrics.recordRetries(signal, retries);
         }
     }
 

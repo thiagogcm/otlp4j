@@ -2,6 +2,8 @@
 
 Add `otlp4j-opentelemetry` when OpenTelemetry Java instrumentation should feed an otlp4j input directly. The adapters implement the SDK's exporter interfaces and snapshot SDK data into immutable domain batches. This avoids a local encode, network, and decode hop.
 
+To send a gateway's own metrics to OpenTelemetry instead, see [Gateway metrics](metrics.md).
+
 The bridge targets the SDK version pinned by the build, currently `1.69.1`. The model, core, service, and transport do not depend on the official SDK. Continue using the SDK for instrumentation, propagation, sampling, and metric aggregation.
 
 ## Select an adapter

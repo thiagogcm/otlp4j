@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.transport.internal;
 
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
@@ -12,13 +13,18 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
+import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -27,8 +33,19 @@ class SignalSourceTest {
 
     private static final ComponentId RECEIVER = ComponentId.parse("otlp/in");
 
-    private static SignalSource<TracesData> source(SignalConsumer<TracesData> consumer) {
-        return new SignalSource<>(TRACES, RECEIVER, consumer);
+    private final RecordingGatewayMetrics registry = new RecordingGatewayMetrics();
+
+    private SignalSource<TracesData> source(SignalConsumer<TracesData> consumer) {
+        return new SignalSource<>(TRACES, RECEIVER, consumer, registry);
+    }
+
+    private long received(String outcome) {
+        return registry.counterValue("otlp4j.receiver.request.items", series(outcome));
+    }
+
+    private static Map<String, String> series(String outcome) {
+        return Map.of(GatewayMetrics.COMPONENT, "otlp/in", GatewayMetrics.SIGNAL, "traces",
+                GatewayMetrics.OUTCOME, outcome);
     }
 
     private static Payload<TracesData> payload() {
@@ -48,6 +65,7 @@ class SignalSourceTest {
             assertThat(rejected.reason()).isEqualTo(DeliveryReason.NO_CONSUMER);
             assertThat(rejected.message()).contains("no consumer attached for TracesData");
         });
+        assertThat(received("retryable")).isEqualTo(1);
     }
 
     @DisplayName("dispatch invokes the routed consumer once per payload")
@@ -59,6 +77,7 @@ class SignalSourceTest {
         assertThat(dispatch(source)).isInstanceOf(DeliveryResult.Accepted.class);
         dispatch(source);
         assertThat(hits.get()).isEqualTo(2);
+        assertThat(received("accepted")).isEqualTo(2);
     }
 
     @DisplayName("dispatch turns a synchronous consumer throw into a retryable rejection")
@@ -91,6 +110,39 @@ class SignalSourceTest {
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.message()).contains("async boom");
         });
+    }
+
+    @DisplayName("a request is measured when its delivery settles, not when it is dispatched")
+    @Test
+    void requestIsMeasuredWhenItSettles() {
+        var pending = new CompletableFuture<DeliveryResult>();
+        var source = source((context, data) -> pending);
+
+        var startedAt = System.nanoTime();
+        var stage = source.dispatch(new TestConsumeContext(), payload());
+        assertThat(received("accepted")).isZero();
+        var dispatchedAt = System.nanoTime();
+
+        await().pollDelay(Duration.ofMillis(20)).until(() -> true);
+        var settling = System.nanoTime();
+        pending.complete(DeliveryResult.accepted(new Provenance(RECEIVER, ComponentKind.EXPORTER, TRACES)));
+
+        assertThat(stage.toCompletableFuture()).isCompleted();
+        assertThat(received("accepted")).isEqualTo(1);
+        assertThat(registry.durations("otlp4j.receiver.request.duration", series("accepted")))
+                .singleElement(InstanceOfAssertFactories.LONG)
+                .isBetween(settling - dispatchedAt, System.nanoTime() - startedAt);
+    }
+
+    @DisplayName("a fatal consumer error is counted as the permanent rejection its sender gets")
+    @Test
+    void fatalErrorIsPermanent() {
+        var source = source((context, data) -> CompletableFuture.failedFuture(new StackOverflowError()));
+
+        assertThat(source.dispatch(new TestConsumeContext(), payload()).toCompletableFuture())
+                .isCompletedExceptionally();
+        assertThat(received("permanent")).isEqualTo(1);
+        assertThat(received("retryable")).isZero();
     }
 
     @DisplayName("dispatch keeps the empty payload path exercised")
