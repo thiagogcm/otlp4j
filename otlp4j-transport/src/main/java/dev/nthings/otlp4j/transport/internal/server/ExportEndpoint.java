@@ -1,14 +1,15 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import com.google.protobuf.InvalidProtocolBufferException;
-import com.google.protobuf.MessageLite;
-import dev.nthings.otlp4j.codec.PayloadWire;
-import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.codec.ExportRequests;
+import dev.nthings.otlp4j.codec.ExportResponses;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.RequestContext;
+import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.time.Clock;
 import java.time.Duration;
@@ -22,7 +23,7 @@ import org.slf4j.LoggerFactory;
 
 /// Serves the export requests of one signal, whichever protocol carried them: it admits, decodes and dispatches
 /// each, and tells the protocol what to [reply][Reply].
-final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite> {
+final class ExportEndpoint<T> {
 
     private static final Logger log = LoggerFactory.getLogger(ExportEndpoint.class);
 
@@ -39,28 +40,34 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
         record Malformed(String message) implements Reply {}
 
         /// The graph rejected the whole payload.
-        record Refused(DeliveryResult.Rejected rejection) implements Reply {}
+        record Refused(DeliveryResult.Rejected rejection) implements Reply {
+
+            /// Whether the content of the request is to blame, so that sending it again cannot help.
+            boolean blamesRequest() {
+                return !rejection.isRetryable() && rejection.reason() == DeliveryReason.PROTOCOL_TRANSLATION;
+            }
+        }
     }
 
-    private final SignalCodec<T, REQ, RESP> codec;
+    private final SignalDescriptor<T> signal;
     private final SignalSource<T> source;
     private final AdmissionControl admission;
     private final Clock clock;
 
-    ExportEndpoint(SignalCodec<T, REQ, RESP> codec, SignalSource<T> source, AdmissionControl admission, Clock clock) {
-        this.codec = codec;
+    ExportEndpoint(SignalDescriptor<T> signal, SignalSource<T> source, AdmissionControl admission, Clock clock) {
+        this.signal = signal;
         this.source = source;
         this.admission = admission;
         this.clock = clock;
     }
 
     SignalDescriptor<T> signal() {
-        return codec.descriptor();
+        return signal;
     }
 
     /// Why a request with these headers is refused before its body is read, or null to read it.
     @Nullable String refusal(Map<String, List<String>> headers) {
-        return codec == SignalCodec.PROFILES
+        return signal == SignalDescriptor.PROFILES
                 ? ProfilesDevelopmentVersion.rejection(
                         headers.getOrDefault(ProfilesDevelopmentVersion.HEADER, List.of()))
                 : null;
@@ -79,12 +86,12 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
         var permit = admission.tryAcquire(body.length);
         if (permit == null) {
             log.warn("receiver at capacity ({} requests / {} bytes in flight); refusing a {} request",
-                    admission.inFlightRequests(), admission.inFlightBytes(), signal().signalName());
+                    admission.inFlightRequests(), admission.inFlightBytes(), signal.signalName());
             return CompletableFuture.completedStage(new Reply.AtCapacity(admission.retryAfter()));
         }
-        REQ request;
+        Payload<T> payload;
         try {
-            request = codec.parseRequest(body, encoding);
+            payload = ExportRequests.decode(signal, body, encoding);
         } catch (InvalidProtocolBufferException e) {
             permit.close();
             return CompletableFuture.completedStage(new Reply.Malformed("malformed request: " + e.getMessage()));
@@ -97,7 +104,7 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
                 new ClientMetadata(headers), Deadline.after(budget, clock), clock, cancelledBy);
         CompletionStage<DeliveryResult> dispatched;
         try {
-            dispatched = source.dispatch(context, PayloadWire.proto(codec, request));
+            dispatched = source.dispatch(context, payload);
         } catch (Throwable failure) {
             dispatched = CompletableFuture.failedStage(failure);
         }
@@ -110,9 +117,9 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
 
     private Reply reply(DeliveryResult result, WireEncoding encoding) {
         if (result instanceof DeliveryResult.Rejected rejection) {
-            log.warn("the whole {} payload was rejected: {}", signal().signalName(), rejection.message());
+            log.warn("the whole {} payload was rejected: {}", signal.signalName(), rejection.message());
             return new Reply.Refused(rejection);
         }
-        return new Reply.Answered(codec.encodeResponse(result, encoding));
+        return new Reply.Answered(ExportResponses.encode(signal, result, encoding));
     }
 }

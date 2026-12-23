@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.InvalidProtocolBufferException;
@@ -9,7 +10,6 @@ import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
-import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -17,11 +17,8 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Domain-backed payload")
 class DomainRequestPayloadTest {
 
-    private static DomainRequestPayload<
-            TracesData,
-            ExportTraceServiceRequest,
-            ExportTraceServiceResponse> tracePayload(TracesData batch) {
-        return new DomainRequestPayload<>(SignalCodec.TRACES, batch);
+    private static DomainRequestPayload<TracesData> tracePayload(TracesData batch) {
+        return new DomainRequestPayload<>(TRACES, batch);
     }
 
     @Test
@@ -44,10 +41,10 @@ class DomainRequestPayloadTest {
     void sizeAndBytes() {
         var batch = Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER));
         Payload<TracesData> payload = tracePayload(batch);
-        var request = SignalCodec.TRACES.toProto(batch);
+        var request = TRACES.toProto(batch);
 
-        assertThat(PayloadWire.size(payload)).isEqualTo(request.getSerializedSize());
-        assertThat(PayloadWire.bytes(payload)).isEqualTo(request.toByteString());
+        assertThat(ExportRequests.size(payload)).isEqualTo(request.getSerializedSize());
+        assertThat(ExportRequests.bytes(payload)).isEqualTo(request.toByteString());
     }
 
     @Test
@@ -62,7 +59,7 @@ class DomainRequestPayloadTest {
     }
 
     private static String sentSpanName(Payload<TracesData> payload) throws InvalidProtocolBufferException {
-        return SignalCodec.TRACES.parseRequest(PayloadWire.bytes(payload).toByteArray())
+        return ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(payload))
                 .getResourceSpans(0).getScopeSpans(0).getSpans(0).getName();
     }
 }

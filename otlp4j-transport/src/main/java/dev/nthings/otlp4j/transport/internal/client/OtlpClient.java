@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
-import dev.nthings.otlp4j.codec.PayloadWire;
-import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.TimeBudget;
@@ -80,7 +79,7 @@ public final class OtlpClient {
         var provenance = new Provenance(id, ComponentKind.EXPORTER, payload.signal());
         final Payload<?> encoded;
         try {
-            encoded = PayloadWire.encoded(payload);
+            encoded = ExportRequests.encoded(payload);
         } catch (RuntimeException e) {
             return CompletableFuture.completedFuture(unprepared(e, provenance));
         }
@@ -117,8 +116,8 @@ public final class OtlpClient {
                 }
             });
             delivery.start(new Wire.Request(
-                    SignalCodec.forDescriptor(encoded.signal()), encoder.encode(PayloadWire.bytes(encoded)),
-                    ExportHeaders.resolve(config, context.metadata()), provenance));
+                    encoder.encode(ExportRequests.bytes(encoded)), ExportHeaders.resolve(config, context.metadata()),
+                    provenance));
         } catch (RuntimeException e) {
             settled.complete(unprepared(e, provenance));
         } catch (Error fatal) {

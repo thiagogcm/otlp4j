@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.queue;
 
-import dev.nthings.otlp4j.codec.PayloadWire;
+import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.Exporter;
@@ -27,8 +27,8 @@ public final class ExporterQueue {
         var provenance = new Provenance(id, ComponentKind.EXPORTER, signal);
         var events = new QueueEvents(id, signal, telemetry);
         var queue = new QueuedExporter<>(
-                exporter, withinOneRequest(policy, config), config.redelivery(), PayloadWire::size,
-                PayloadWire.codec(signal), provenance, events);
+                exporter, withinOneRequest(policy, config), config.redelivery(), ExportRequests::size,
+                ExportRequests.codec(signal), provenance, events);
         return new EncodingExporter<>(queue, provenance, config, policy.batch() != null, events);
     }
 

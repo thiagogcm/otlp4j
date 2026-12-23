@@ -8,66 +8,56 @@ import dev.nthings.otlp4j.model.Attributes;
 import java.util.List;
 import java.util.Objects;
 
-/// A pass-through payload carrying a decoded OTLP request. Its domain representation is decoded lazily
-/// only when a component explicitly calls [#data()], preserving receive-to-export forwarding without a
-/// domain allocation.
-final class ProtoRequestPayload<T, REQ extends MessageLite, RESP extends MessageLite> implements Payload<T> {
+/// A received request. It becomes a batch only when a component asks for [#data()], so that a gateway that only
+/// forwards telemetry does not pay for mapping it.
+final class ProtoRequestPayload<T, REQ extends MessageLite> implements Payload<T> {
 
-    private final SignalCodec<T, REQ, RESP> codec;
+    private final RequestMapper<T, REQ> mapper;
     private final REQ request;
-    private final List<Attributes> resourceAttributes;
-    private volatile T data;
-    private volatile EncodedRequestPayload<T, REQ, RESP> encoded;
+    private final Lazy<T> data = new Lazy<>(this::mapped);
+    private final Lazy<List<Attributes>> resourceAttributes;
+    private final Lazy<EncodedRequestPayload<T>> encoded;
 
-    ProtoRequestPayload(SignalCodec<T, REQ, RESP> codec, REQ request) {
-        this.codec = Objects.requireNonNull(codec, "codec");
-        this.request = Objects.requireNonNull(request, "request");
-        this.resourceAttributes = codec.resourceAttributes(request);
+    ProtoRequestPayload(RequestMapper<T, REQ> mapper, REQ request) {
+        this.mapper = mapper;
+        this.request = request;
+        this.resourceAttributes = new Lazy<>(() -> mapper.resourceAttributes(request));
+        this.encoded = new Lazy<>(() -> EncodedRequestPayload.of(mapper, request));
     }
 
     @Override
     public SignalDescriptor<T> signal() {
-        return codec.descriptor();
+        return mapper.signal();
     }
 
     @Override
     public T data() {
-        var value = data;
-        if (value == null) {
-            synchronized (this) {
-                value = data;
-                if (value == null) {
-                    value = decode();
-                    data = value;
-                }
-            }
-        }
-        return value;
+        return data.get();
     }
 
-    private T decode() {
+    private T mapped() {
         try {
-            return codec.toDomain(request);
+            return mapper.toDomain(request);
         } catch (IllegalArgumentException failure) {
             throw new UndecodablePayloadException(
-                    "invalid " + codec.descriptor().signalName() + " request: " + failure.getMessage(), failure);
+                    "invalid " + signal() + " request: " + failure.getMessage(), failure);
         }
     }
 
     @Override
     public long itemCount() {
-        return codec.protoItemCount(request);
+        return mapper.itemCount(request);
     }
 
     @Override
     public List<Attributes> resourceAttributes() {
-        return resourceAttributes;
+        return resourceAttributes.get();
     }
 
     @Override
     public Payload<T> withData(T replacement) {
         Objects.requireNonNull(replacement, "replacement");
-        return replacement == data ? this : new DomainRequestPayload<>(codec, replacement);
+        return data.isComputed() && replacement == data.get() ? this : new DomainRequestPayload<>(mapper, replacement);
     }
 
     REQ request() {
@@ -75,21 +65,11 @@ final class ProtoRequestPayload<T, REQ extends MessageLite, RESP extends Message
     }
 
     /// The request as bytes, serialized once for all the exporters of a fan-out.
-    EncodedRequestPayload<T, REQ, RESP> encoded() {
-        var value = encoded;
-        if (value == null) {
-            synchronized (this) {
-                value = encoded;
-                if (value == null) {
-                    value = new EncodedRequestPayload<>(codec, request);
-                    encoded = value;
-                }
-            }
-        }
-        return value;
+    EncodedRequestPayload<T> encoded() {
+        return encoded.get();
     }
 
-    boolean dataMaterialized() {
-        return data != null;
+    boolean isMapped() {
+        return data.isComputed();
     }
 }

@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.transport;
 
-import dev.nthings.otlp4j.codec.PayloadWire;
+import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.signal.PayloadCodec;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 
@@ -15,6 +15,6 @@ public final class OtlpPayloadCodec {
     ///
     /// @return the OTLP codec of `signal`
     public static <T> PayloadCodec<T> of(SignalDescriptor<T> signal) {
-        return PayloadWire.codec(signal);
+        return ExportRequests.codec(signal);
     }
 }

@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.Attributes;
@@ -100,7 +101,7 @@ class ExemplarRoundTripTest {
         var sent = Fixtures.metricsData(
                 gaugeWithExemplars(), histogramWithExemplar(), exponentialHistogramWithExemplar());
 
-        var roundTripped = MetricsMapper.toDomain(MetricsMapper.toProto(sent));
+        var roundTripped = METRICS.toDomain(METRICS.toProto(sent));
 
         assertThat(roundTripped)
                 .as("exemplars must survive toDomain(toProto(x)) on every point kind")
@@ -118,7 +119,7 @@ class ExemplarRoundTripTest {
                 .data(new Metric.Gauge(List.of(point)))
                 .build());
 
-        var roundTripped = MetricsMapper.toDomain(MetricsMapper.toProto(sent));
+        var roundTripped = METRICS.toDomain(METRICS.toProto(sent));
 
         assertThat(roundTripped).isEqualTo(sent);
         assertThat(firstNumberPoint(roundTripped).exemplars().getFirst().value()).isNull();

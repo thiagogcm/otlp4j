@@ -1,10 +1,12 @@
 package dev.nthings.otlp4j.codec;
 
+import com.google.protobuf.Descriptors.Descriptor;
+import com.google.protobuf.Parser;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
-import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceResponse;
 import io.opentelemetry.proto.trace.v1.ResourceSpans;
 import io.opentelemetry.proto.trace.v1.ScopeSpans;
 import io.opentelemetry.proto.trace.v1.Span.Event;
@@ -13,21 +15,30 @@ import io.opentelemetry.proto.trace.v1.Span.SpanKind;
 import java.util.ArrayList;
 import java.util.List;
 
-/// Maps OTLP trace types between proto and domain, in both directions.
-///
-/// Internal. Part of the transport layer; not public API.
-final class TraceMapper {
+final class TraceMapper implements RequestMapper<TracesData, ExportTraceServiceRequest> {
 
-    private TraceMapper() {}
+    @Override
+    public SignalDescriptor<TracesData> signal() {
+        return SignalDescriptor.TRACES;
+    }
 
-    // --- proto item count ---
+    @Override
+    public Parser<ExportTraceServiceRequest> parser() {
+        return ExportTraceServiceRequest.parser();
+    }
 
-    /// Counts spans in a proto trace export request without decoding it to the domain, walking the
-    /// full resource then scope then span hierarchy so the count agrees with `TracesData.spanCount`.
-    ///
-    /// @param request the proto trace export request
-    /// @return the total span count
-    static long itemCount(ExportTraceServiceRequest request) {
+    @Override
+    public Descriptor type() {
+        return ExportTraceServiceRequest.getDescriptor();
+    }
+
+    @Override
+    public boolean concatenates() {
+        return true;
+    }
+
+    @Override
+    public long itemCount(ExportTraceServiceRequest request) {
         long count = 0;
         for (var rs : request.getResourceSpansList()) {
             for (var ss : rs.getScopeSpansList()) {
@@ -37,20 +48,15 @@ final class TraceMapper {
         return count;
     }
 
-    /// The resource-level attributes of a proto traces export request, one entry per resource in wire
-    /// order. Converts only the top-level resource attribute lists through [CommonMapper#attributes],
-    /// so the spans are never decoded and no domain batch is materialised.
-    static List<Attributes> protoResourceAttributes(ExportTraceServiceRequest request) {
-        var result = new ArrayList<Attributes>(request.getResourceSpansCount());
-        for (var rs : request.getResourceSpansList()) {
-            result.add(CommonMapper.attributes(rs.getResource().getAttributesList()));
-        }
-        return result;
+    @Override
+    public List<Attributes> resourceAttributes(ExportTraceServiceRequest request) {
+        return request.getResourceSpansList().stream()
+                .map(rs -> CommonMapper.attributes(rs.getResource().getAttributesList()))
+                .toList();
     }
 
-    // --- proto -> domain ---
-
-    static TracesData toDomain(ExportTraceServiceRequest request) {
+    @Override
+    public TracesData toDomain(ExportTraceServiceRequest request) {
         var resourceSpans = new ArrayList<TracesData.ResourceSpans>(request.getResourceSpansCount());
         for (var rs : request.getResourceSpansList()) {
             resourceSpans.add(toDomain(rs));
@@ -58,8 +64,7 @@ final class TraceMapper {
         return new TracesData(resourceSpans);
     }
 
-    private static TracesData.ResourceSpans toDomain(
-            ResourceSpans rs) {
+    private static TracesData.ResourceSpans toDomain(ResourceSpans rs) {
         var scopeSpans = new ArrayList<TracesData.ScopeSpans>(rs.getScopeSpansCount());
         for (var ss : rs.getScopeSpansList()) {
             scopeSpans.add(toDomain(ss));
@@ -122,18 +127,8 @@ final class TraceMapper {
                 Span.Status.Code.fromNumber(status.getCodeValue()), status.getMessage());
     }
 
-    /// Interprets an OTLP trace export response as a [dev.nthings.otlp4j.core.result.DeliveryResult].
-    ///
-    /// @param provenance the provenance to attribute the result to
-    static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
-            ExportTraceServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
-        var partial = response.getPartialSuccess();
-        return CommonMapper.deliveryResult(partial.getRejectedSpans(), partial.getErrorMessage(), provenance);
-    }
-
-    // --- domain -> proto ---
-
-    static ExportTraceServiceRequest toProto(TracesData traces) {
+    @Override
+    public ExportTraceServiceRequest toProto(TracesData traces) {
         var request = ExportTraceServiceRequest.newBuilder();
         for (var rs : traces.resourceSpans()) {
             request.addResourceSpans(toProto(rs));
@@ -141,12 +136,10 @@ final class TraceMapper {
         return request.build();
     }
 
-    private static ResourceSpans toProto(
-            TracesData.ResourceSpans rs) {
-        var builder =
-                ResourceSpans.newBuilder()
-                        .setResource(CommonMapper.toProtoResource(rs.resource()))
-                        .setSchemaUrl(rs.schemaUrl());
+    private static ResourceSpans toProto(TracesData.ResourceSpans rs) {
+        var builder = ResourceSpans.newBuilder()
+                .setResource(CommonMapper.toProtoResource(rs.resource()))
+                .setSchemaUrl(rs.schemaUrl());
         for (var ss : rs.scopeSpans()) {
             builder.addScopeSpans(toProto(ss));
         }
@@ -154,10 +147,9 @@ final class TraceMapper {
     }
 
     private static ScopeSpans toProto(TracesData.ScopeSpans ss) {
-        var builder =
-                ScopeSpans.newBuilder()
-                        .setScope(CommonMapper.toProtoScope(ss.scope()))
-                        .setSchemaUrl(ss.schemaUrl());
+        var builder = ScopeSpans.newBuilder()
+                .setScope(CommonMapper.toProtoScope(ss.scope()))
+                .setSchemaUrl(ss.schemaUrl());
         for (var span : ss.spans()) {
             builder.addSpans(toProto(span));
         }
@@ -165,27 +157,26 @@ final class TraceMapper {
     }
 
     private static io.opentelemetry.proto.trace.v1.Span toProto(Span span) {
-        var builder =
-                io.opentelemetry.proto.trace.v1.Span.newBuilder()
-                        .setTraceId(CommonMapper.bytes(span.traceId()))
-                        .setSpanId(CommonMapper.bytes(span.spanId()))
-                        .setParentSpanId(CommonMapper.bytes(span.parentSpanId()))
-                        .setTraceState(span.traceState())
-                        .setFlags((int) span.flags())
-                        .setName(span.name())
-                        .setType(span.type())
-                        .setKind(SpanKind.forNumber(
-                                span.kind().number()))
-                        .setStartTimeUnixNano(span.startEpochNanos())
-                        .setEndTimeUnixNano(span.endEpochNanos())
-                        .addAllAttributes(CommonMapper.toKeyValues(span.attributes()))
-                        .setDroppedAttributesCount(span.droppedAttributesCount())
-                        .setDroppedEventsCount(span.droppedEventsCount())
-                        .setDroppedLinksCount(span.droppedLinksCount())
-                        .setStatus(io.opentelemetry.proto.trace.v1.Status.newBuilder()
-                                .setCode(io.opentelemetry.proto.trace.v1.Status.StatusCode
-                                        .forNumber(span.status().code().number()))
-                                .setMessage(span.status().message()));
+        var builder = io.opentelemetry.proto.trace.v1.Span.newBuilder()
+                .setTraceId(CommonMapper.bytes(span.traceId()))
+                .setSpanId(CommonMapper.bytes(span.spanId()))
+                .setParentSpanId(CommonMapper.bytes(span.parentSpanId()))
+                .setTraceState(span.traceState())
+                .setFlags((int) span.flags())
+                .setName(span.name())
+                .setType(span.type())
+                .setKind(SpanKind.forNumber(
+                        span.kind().number()))
+                .setStartTimeUnixNano(span.startEpochNanos())
+                .setEndTimeUnixNano(span.endEpochNanos())
+                .addAllAttributes(CommonMapper.toKeyValues(span.attributes()))
+                .setDroppedAttributesCount(span.droppedAttributesCount())
+                .setDroppedEventsCount(span.droppedEventsCount())
+                .setDroppedLinksCount(span.droppedLinksCount())
+                .setStatus(io.opentelemetry.proto.trace.v1.Status.newBuilder()
+                        .setCode(io.opentelemetry.proto.trace.v1.Status.StatusCode
+                                .forNumber(span.status().code().number()))
+                        .setMessage(span.status().message()));
         for (var event : span.events()) {
             builder.addEvents(Event.newBuilder()
                     .setTimeUnixNano(event.epochNanos())

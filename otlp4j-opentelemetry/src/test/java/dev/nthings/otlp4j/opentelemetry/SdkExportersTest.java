@@ -2,13 +2,14 @@ package dev.nthings.otlp4j.opentelemetry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.TelemetryInput;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
+import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Metric;
@@ -21,29 +22,32 @@ import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.TraceFlags;
 import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
+import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
+import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.sdk.common.InstrumentationScopeInfo;
 import io.opentelemetry.sdk.logs.data.LogRecordData;
+import io.opentelemetry.sdk.metrics.data.AggregationTemporality;
 import io.opentelemetry.sdk.metrics.data.Data;
 import io.opentelemetry.sdk.metrics.data.DoubleExemplarData;
 import io.opentelemetry.sdk.metrics.data.DoublePointData;
 import io.opentelemetry.sdk.metrics.data.ExponentialHistogramBuckets;
 import io.opentelemetry.sdk.metrics.data.ExponentialHistogramData;
 import io.opentelemetry.sdk.metrics.data.ExponentialHistogramPointData;
-import io.opentelemetry.sdk.metrics.data.LongPointData;
 import io.opentelemetry.sdk.metrics.data.HistogramData;
 import io.opentelemetry.sdk.metrics.data.HistogramPointData;
+import io.opentelemetry.sdk.metrics.data.LongPointData;
 import io.opentelemetry.sdk.metrics.data.MetricData;
 import io.opentelemetry.sdk.metrics.data.MetricDataType;
+import io.opentelemetry.sdk.metrics.data.SumData;
 import io.opentelemetry.sdk.metrics.data.SummaryData;
 import io.opentelemetry.sdk.metrics.data.SummaryPointData;
-import io.opentelemetry.sdk.metrics.data.SumData;
 import io.opentelemetry.sdk.metrics.data.ValueAtQuantile;
-import io.opentelemetry.sdk.metrics.data.AggregationTemporality;
+import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.data.EventData;
 import io.opentelemetry.sdk.trace.data.LinkData;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.data.StatusData;
-import io.opentelemetry.sdk.resources.Resource;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -422,7 +426,7 @@ final class SdkExportersTest {
     }
 
     @Test
-    void tracesMapToTheSameWireFieldsAfterTheDomainSnapshot() {
+    void tracesMapToTheSameWireFieldsAfterTheDomainSnapshot() throws Exception {
         var input = new RecordingInput<>(SignalDescriptor.TRACES);
         var exporter = SdkExporters.spans(input);
         var event = EventData.create(150L, "annotated", Attributes.empty(), 0);
@@ -434,7 +438,8 @@ final class SdkExportersTest {
                 1, 1, 0, SCOPE, Resource.empty());
 
         assertThat(exporter.export(List.of(sdkSpan)).isSuccess()).isTrue();
-        var request = SignalCodec.TRACES.toProto(input.onlyBatch());
+        var request = ExportTraceServiceRequest.parseFrom(
+                ExportRequests.bytes(Payload.of(SignalDescriptor.TRACES, input.onlyBatch())));
         var span = request.getResourceSpans(0).getScopeSpans(0).getSpans(0);
 
         assertThat(HexFormat.of().formatHex(span.getTraceId().toByteArray())).isEqualTo(TRACE_ID);
@@ -449,11 +454,10 @@ final class SdkExportersTest {
         assertThat(span.getLinks(0).getFlags()).isEqualTo(0x301);
         assertThat(span.getStatus().getCode())
                 .isEqualTo(io.opentelemetry.proto.trace.v1.Status.StatusCode.STATUS_CODE_ERROR);
-        assertThat(SignalCodec.TRACES.toDomain(request)).isEqualTo(input.onlyBatch());
     }
 
     @Test
-    void metricsMapToTheSameWireFieldsAfterTheDomainSnapshot() {
+    void metricsMapToTheSameWireFieldsAfterTheDomainSnapshot() throws Exception {
         var input = new RecordingInput<>(SignalDescriptor.METRICS);
         var exporter = SdkExporters.metrics(input);
         var point = LongPointData.create(10L, 20L, Attributes.empty(), 42L);
@@ -463,7 +467,8 @@ final class SdkExportersTest {
                 Resource.empty(), SCOPE);
 
         assertThat(exporter.export(List.of(metric)).isSuccess()).isTrue();
-        var request = SignalCodec.METRICS.toProto(input.onlyBatch());
+        var request = ExportMetricsServiceRequest.parseFrom(
+                ExportRequests.bytes(Payload.of(SignalDescriptor.METRICS, input.onlyBatch())));
         var wireMetric = request.getResourceMetrics(0).getScopeMetrics(0).getMetrics(0);
         var wireSum = wireMetric.getSum();
         var wirePoint = wireSum.getDataPoints(0);
@@ -479,11 +484,10 @@ final class SdkExportersTest {
         assertThat(wirePoint.getFlags()).isZero();
         assertThat(wirePoint.getStartTimeUnixNano()).isEqualTo(10L);
         assertThat(wirePoint.getTimeUnixNano()).isEqualTo(20L);
-        assertThat(SignalCodec.METRICS.toDomain(request)).isEqualTo(input.onlyBatch());
     }
 
     @Test
-    void logsMapStructuredBodiesToAnyValueOnTheWire() {
+    void logsMapStructuredBodiesToAnyValueOnTheWire() throws Exception {
         var input = new RecordingInput<>(SignalDescriptor.LOGS);
         var exporter = SdkExporters.logs(input);
         var body = Value.of(Map.of("answer", Value.of(42L), "nested", Value.of(Value.of("x"))));
@@ -492,7 +496,8 @@ final class SdkExportersTest {
                 Attributes.empty(), 0, "log-event", SCOPE);
 
         assertThat(exporter.export(List.of(sdkLog)).isSuccess()).isTrue();
-        var request = SignalCodec.LOGS.toProto(input.onlyBatch());
+        var request = ExportLogsServiceRequest.parseFrom(
+                ExportRequests.bytes(Payload.of(SignalDescriptor.LOGS, input.onlyBatch())));
         var record = request.getResourceLogs(0).getScopeLogs(0).getLogRecords(0);
         var bodyValue = record.getBody();
 
@@ -506,7 +511,6 @@ final class SdkExportersTest {
                 .findFirst()
                 .orElseThrow();
         assertThat(answer.getValue().getIntValue()).isEqualTo(42L);
-        assertThat(SignalCodec.LOGS.toDomain(request)).isEqualTo(input.onlyBatch());
     }
 
     @Test

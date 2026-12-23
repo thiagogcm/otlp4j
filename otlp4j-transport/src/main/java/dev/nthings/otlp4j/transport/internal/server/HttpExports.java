@@ -34,14 +34,14 @@ final class HttpExports {
 
         /// @param headers the request headers by lower-case name
         /// @param body    the body as it was received, perhaps compressed
-        record Export(ExportEndpoint<?, ?, ?> endpoint, Map<String, List<String>> headers, byte[] body)
+        record Export(ExportEndpoint<?> endpoint, Map<String, List<String>> headers, byte[] body)
                 implements Opened {}
     }
 
     private final OtlpReceiverConfig config;
-    private final Map<String, ExportEndpoint<?, ?, ?>> byPath;
+    private final Map<String, ExportEndpoint<?>> byPath;
 
-    HttpExports(OtlpReceiverConfig config, List<ExportEndpoint<?, ?, ?>> endpoints) {
+    HttpExports(OtlpReceiverConfig config, List<ExportEndpoint<?>> endpoints) {
         this.config = config;
         this.byPath = endpoints.stream()
                 .collect(Collectors.toMap(endpoint -> OtlpHttpPaths.of(endpoint.signal()), Function.identity()));

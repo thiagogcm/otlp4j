@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -132,7 +133,7 @@ class ProfilesRoundTripTest {
     @DisplayName("decoding resolves every reference to its value")
     @Test
     void decodingResolvesEveryReference() {
-        var decoded = ProfilesMapper.toDomain(request(profile(), dictionary()));
+        var decoded = PROFILES.toDomain(request(profile(), dictionary()));
 
         var profile = decoded.profiles().getFirst();
         assertThat(profile.profileId()).isEqualTo(ID);
@@ -162,9 +163,9 @@ class ProfilesRoundTripTest {
     @DisplayName("a decoded request re-encodes to a request with the same meaning")
     @Test
     void reencodingKeepsTheMeaning() {
-        var decoded = ProfilesMapper.toDomain(request(profile(), dictionary()));
+        var decoded = PROFILES.toDomain(request(profile(), dictionary()));
 
-        assertThat(ProfilesMapper.toDomain(ProfilesMapper.toProto(decoded))).isEqualTo(decoded);
+        assertThat(PROFILES.toDomain(PROFILES.toProto(decoded))).isEqualTo(decoded);
     }
 
     @DisplayName("every populated field survives domain to proto to domain")
@@ -172,7 +173,7 @@ class ProfilesRoundTripTest {
     void richBatchRoundTrips() {
         var batch = TransportFixtures.profilesData();
 
-        assertThat(ProfilesMapper.toDomain(ProfilesMapper.toProto(batch))).isEqualTo(batch);
+        assertThat(PROFILES.toDomain(PROFILES.toProto(batch))).isEqualTo(batch);
     }
 
     @DisplayName("unsigned wire values survive bit for bit")
@@ -190,7 +191,7 @@ class ProfilesRoundTripTest {
                         .build())
                 .build());
 
-        assertThat(ProfilesMapper.toDomain(ProfilesMapper.toProto(batch))).isEqualTo(batch);
+        assertThat(PROFILES.toDomain(PROFILES.toProto(batch))).isEqualTo(batch);
     }
 
     @DisplayName("an encoded dictionary drops orphans and duplicates and keeps the required zero values")
@@ -210,7 +211,7 @@ class ProfilesRoundTripTest {
                 profile().addSamples(sample().setStackIndex(2).setLinkIndex(0).clearAttributeIndices()),
                 withOrphansAndDuplicates);
 
-        var encoded = ProfilesMapper.toProto(ProfilesMapper.toDomain(request)).getDictionary();
+        var encoded = PROFILES.toProto(PROFILES.toDomain(request)).getDictionary();
 
         assertThat(encoded.getStackTableCount()).isEqualTo(2);
         assertThat(encoded.getLocationTableCount()).isEqualTo(2);
@@ -234,22 +235,22 @@ class ProfilesRoundTripTest {
     @DisplayName("a batch without profiles carries no dictionary")
     @Test
     void anEmptyBatchHasNoDictionary() {
-        assertThat(ProfilesMapper.toProto(new ProfilesData(List.of())).hasDictionary()).isFalse();
+        assertThat(PROFILES.toProto(new ProfilesData(List.of())).hasDictionary()).isFalse();
     }
 
     @DisplayName("merging requests that use one index for different things keeps each profile's meaning")
     @Test
     void mergingConflictingDictionariesKeepsEachProfileIntact() {
-        var first = ProfilesMapper.toDomain(request(profile(), dictionary()));
+        var first = PROFILES.toDomain(request(profile(), dictionary()));
         var shifted = dictionary().setStringTable(3, "free").setFunctionTable(1, Function.newBuilder()
                 .setNameStrindex(3)
                 .setStartLine(99L));
-        var second = ProfilesMapper.toDomain(request(profile(), shifted));
+        var second = PROFILES.toDomain(request(profile(), shifted));
         assertThat(first).isNotEqualTo(second);
 
         var merged = SignalDescriptor.PROFILES.merge(List.of(first, second));
 
-        var received = ProfilesMapper.toDomain(ProfilesMapper.toProto(merged));
+        var received = PROFILES.toDomain(PROFILES.toProto(merged));
         assertThat(received.profiles()).containsExactly(first.profiles().getFirst(), second.profiles().getFirst());
     }
 
@@ -260,10 +261,10 @@ class ProfilesRoundTripTest {
 
         var parts = SignalDescriptor.PROFILES.split(batch, 1);
 
-        assertThat(ProfilesMapper.toProto(parts.get(0)).getDictionary().getStringTableList())
+        assertThat(PROFILES.toProto(parts.get(0)).getDictionary().getStringTableList())
                 .contains("alpha")
                 .doesNotContain("beta");
-        assertThat(ProfilesMapper.toProto(parts.get(1)).getDictionary().getStringTableList())
+        assertThat(PROFILES.toProto(parts.get(1)).getDictionary().getStringTableList())
                 .contains("beta")
                 .doesNotContain("alpha");
     }
@@ -286,11 +287,11 @@ class ProfilesRoundTripTest {
                 .build();
         var expected = Attributes.builder().put("resource.key", "resource.value").build();
 
-        var group = ProfilesMapper.toDomain(request).resourceProfiles().getFirst();
+        var group = PROFILES.toDomain(request).resourceProfiles().getFirst();
 
         assertThat(group.resource()).isEqualTo(Resource.of(expected));
         assertThat(group.scopeProfiles().getFirst().scope().attributes()).isEqualTo(expected);
-        assertThat(ProfilesMapper.protoResourceAttributes(request)).containsExactly(expected);
+        assertThat(PROFILES.resourceAttributes(request)).containsExactly(expected);
     }
 
     @DisplayName("encoded resource and scope attributes hold their keys and strings in the dictionary")
@@ -307,7 +308,7 @@ class ProfilesRoundTripTest {
                 List.of(new ProfilesData.ScopeProfiles(
                         new InstrumentationScope("cpu", "1.0", nested, 0), "", List.of(Fixtures.profile(ID)))))));
 
-        var encoded = ProfilesMapper.toProto(batch);
+        var encoded = PROFILES.toProto(batch);
 
         var strings = encoded.getDictionary().getStringTableList();
         var attributes = encoded.getResourceProfiles(0).getResource().getAttributesList();
@@ -316,8 +317,8 @@ class ProfilesRoundTripTest {
                 .forEach(ProfilesRoundTripTest::assertHoldsNoInlineString);
         assertThat(strings.get(attributes.get(0).getKeyStrindex())).isEqualTo("service.name");
         assertThat(strings.get(attributes.get(0).getValue().getStringValueStrindex())).isEqualTo("checkout");
-        assertThat(ProfilesMapper.toDomain(encoded)).isEqualTo(batch);
-        assertThat(ProfilesMapper.protoResourceAttributes(encoded)).containsExactly(nested);
+        assertThat(PROFILES.toDomain(encoded)).isEqualTo(batch);
+        assertThat(PROFILES.resourceAttributes(encoded)).containsExactly(nested);
     }
 
     private static void assertHoldsNoInlineString(KeyValue attribute) {
@@ -337,7 +338,7 @@ class ProfilesRoundTripTest {
         var batch = new ProfilesData(List.of(
                 new ProfilesData.ResourceProfiles(Fixtures.checkoutResource(), "", List.of())));
 
-        assertThat(ProfilesMapper.toDomain(ProfilesMapper.toProto(batch))).isEqualTo(batch);
+        assertThat(PROFILES.toDomain(PROFILES.toProto(batch))).isEqualTo(batch);
     }
 
     @DisplayName("a string many resources repeat by reference stays one string when encoded")
@@ -352,7 +353,7 @@ class ProfilesRoundTripTest {
         }
         var received = request.build();
 
-        var encoded = ProfilesMapper.toProto(ProfilesMapper.toDomain(received));
+        var encoded = PROFILES.toProto(PROFILES.toDomain(received));
 
         assertThat(encoded.getSerializedSize()).isLessThan(2 * received.getSerializedSize());
     }
@@ -371,7 +372,7 @@ class ProfilesRoundTripTest {
                         .setValue(AnyValue.newBuilder().setArrayValue(array)));
 
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> ProfilesMapper.toDomain(request(profile(), dictionary)))
+                .isThrownBy(() -> PROFILES.toDomain(request(profile(), dictionary)))
                 .withMessageContaining("expand");
     }
 
@@ -389,7 +390,7 @@ class ProfilesRoundTripTest {
                         .setValue(AnyValue.newBuilder().setArrayValue(array)));
 
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> ProfilesMapper.toDomain(request(profile(), threeBytesEach)))
+                .isThrownBy(() -> PROFILES.toDomain(request(profile(), threeBytesEach)))
                 .withMessageContaining("expand");
     }
 
@@ -407,7 +408,7 @@ class ProfilesRoundTripTest {
                         .setValue(AnyValue.newBuilder().setArrayValue(array)));
 
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> ProfilesMapper.toDomain(request(profile(), dictionary)))
+                .isThrownBy(() -> PROFILES.toDomain(request(profile(), dictionary)))
                 .withMessageContaining("expand");
     }
 
@@ -426,7 +427,7 @@ class ProfilesRoundTripTest {
             profile.addAttributeIndices(i);
         }
 
-        var decoded = ProfilesMapper.toDomain(request(profile, dictionary)).profiles().getFirst();
+        var decoded = PROFILES.toDomain(request(profile, dictionary)).profiles().getFirst();
 
         assertThat(decoded.attributes().size()).isEqualTo(12);
         assertThat(decoded.attributes().getString("key-1")).isEqualTo(repeated);
@@ -435,7 +436,7 @@ class ProfilesRoundTripTest {
     @DisplayName("samples repeating an attribute list share one unit map")
     @Test
     void repeatedAttributeListsShareOneUnitMap() {
-        var decoded = ProfilesMapper.toDomain(request(profile().addSamples(sample()), dictionary()));
+        var decoded = PROFILES.toDomain(request(profile().addSamples(sample()), dictionary()));
 
         var samples = decoded.profiles().getFirst().samples();
 
@@ -455,14 +456,14 @@ class ProfilesRoundTripTest {
                         .build())
                 .build());
 
-        assertThat(ProfilesMapper.toDomain(ProfilesMapper.toProto(batch))).isEqualTo(batch);
+        assertThat(PROFILES.toDomain(PROFILES.toProto(batch))).isEqualTo(batch);
     }
 
     @DisplayName("a non-empty first string is read like any other entry")
     @Test
     void aNonEmptyFirstStringIsRead() {
         var dictionary = dictionary().setStringTable(0, "first");
-        var decoded = ProfilesMapper.toDomain(request(profile().setSampleType(ValueType.getDefaultInstance()), dictionary));
+        var decoded = PROFILES.toDomain(request(profile().setSampleType(ValueType.getDefaultInstance()), dictionary));
 
         assertThat(decoded.profiles().getFirst().sampleType()).isEqualTo(new Profile.ValueType("first", "first"));
     }
@@ -476,7 +477,7 @@ class ProfilesRoundTripTest {
         var dictionary = dictionary()
                 .addAttributeTable(KeyValueAndUnit.newBuilder().setKeyStrindex(7).setValue(nested));
 
-        var decoded = ProfilesMapper.toDomain(request(profile().clearAttributeIndices().addAttributeIndices(3), dictionary));
+        var decoded = PROFILES.toDomain(request(profile().clearAttributeIndices().addAttributeIndices(3), dictionary));
 
         assertThat(decoded.profiles().getFirst().attributes().get("thread.id"))
                 .isEqualTo(AttributeValue.of(Map.of("resource.key", AttributeValue.of("resource.value"))));
@@ -500,7 +501,7 @@ class ProfilesRoundTripTest {
                                 .addAttributes(negative)))
                 .build();
 
-        assertThat(ProfilesMapper.protoResourceAttributes(request)).containsExactly(Attributes.builder()
+        assertThat(PROFILES.resourceAttributes(request)).containsExactly(Attributes.builder()
                 .put("service.name", AttributeValue.empty())
                 .put("host.name", AttributeValue.empty())
                 .build());
@@ -515,7 +516,7 @@ class ProfilesRoundTripTest {
                                 .addSamples(Sample.newBuilder().addValues(1L)))))
                 .build();
 
-        var sample = ProfilesMapper.toDomain(request).profiles().getFirst().samples().getFirst();
+        var sample = PROFILES.toDomain(request).profiles().getFirst().samples().getFirst();
 
         assertThat(sample.stack()).isEqualTo(Profile.Stack.EMPTY);
         assertThat(sample.link()).isEqualTo(Profile.Link.NONE);
@@ -527,7 +528,7 @@ class ProfilesRoundTripTest {
         var dictionary = dictionary().addLinkTable(Link.newBuilder()
                 .setTraceId(ByteString.copyFrom(new byte[16]))
                 .setSpanId(ByteString.copyFrom(new byte[8])));
-        var sample = ProfilesMapper.toDomain(request(profile().setSamples(0, sample().setLinkIndex(2)), dictionary))
+        var sample = PROFILES.toDomain(request(profile().setSamples(0, sample().setLinkIndex(2)), dictionary))
                 .profiles().getFirst().samples().getFirst();
 
         assertThat(sample.link()).isEqualTo(Profile.Link.NONE);
@@ -541,7 +542,7 @@ class ProfilesRoundTripTest {
                 .addSample(Profile.Sample.builder().link(zero).addValue(1L).build())
                 .build());
 
-        var encoded = ProfilesMapper.toProto(batch);
+        var encoded = PROFILES.toProto(batch);
 
         assertThat(encoded.getDictionary().getLinkTableCount()).isEqualTo(1);
         assertThat(encoded.getResourceProfiles(0).getScopeProfiles(0).getProfiles(0).getSamples(0).getLinkIndex())
@@ -551,7 +552,7 @@ class ProfilesRoundTripTest {
     @DisplayName("samples repeating a stack share one resolved object")
     @Test
     void repeatedReferencesShareOneObject() {
-        var decoded = ProfilesMapper.toDomain(request(profile().addSamples(sample()), dictionary()));
+        var decoded = PROFILES.toDomain(request(profile().addSamples(sample()), dictionary()));
 
         var samples = decoded.profiles().getFirst().samples();
 
@@ -562,7 +563,7 @@ class ProfilesRoundTripTest {
     @DisplayName("a profile's own attribute keeps its unit")
     @Test
     void profileAttributeUnitsResolve() {
-        var decoded = ProfilesMapper.toDomain(request(profile().addAttributeIndices(2), dictionary()));
+        var decoded = PROFILES.toDomain(request(profile().addAttributeIndices(2), dictionary()));
 
         assertThat(decoded.profiles().getFirst().attributeUnits()).containsExactly(Map.entry("allocated", "By"));
     }
@@ -573,7 +574,7 @@ class ProfilesRoundTripTest {
         var dictionary = dictionary().addLinkTable(Link.newBuilder()
                 .setTraceId(ByteString.copyFrom(new byte[16]))
                 .setSpanId(ByteString.copyFrom(SPAN_ID)));
-        var sample = ProfilesMapper.toDomain(request(profile().setSamples(0, sample().setLinkIndex(2)), dictionary))
+        var sample = PROFILES.toDomain(request(profile().setSamples(0, sample().setLinkIndex(2)), dictionary))
                 .profiles().getFirst().samples().getFirst();
 
         assertThat(sample.link()).isEqualTo(new Profile.Link("0".repeat(32), "0102030405060708"));
@@ -582,7 +583,7 @@ class ProfilesRoundTripTest {
     @DisplayName("a reference to the zero attribute is skipped")
     @Test
     void aNullAttributeReferenceIsSkipped() {
-        var decoded = ProfilesMapper.toDomain(
+        var decoded = PROFILES.toDomain(
                 request(profile().clearAttributeIndices().addAttributeIndices(0).addAttributeIndices(1), dictionary()));
 
         assertThat(decoded.profiles().getFirst().attributes().keys()).containsExactly("thread.id");
@@ -594,7 +595,7 @@ class ProfilesRoundTripTest {
         var dictionary = dictionary().addAttributeTable(KeyValueAndUnit.newBuilder()
                 .setKeyStrindex(8)
                 .setValue(AnyValue.newBuilder().setIntValue(7L)));
-        var decoded = ProfilesMapper.toDomain(
+        var decoded = PROFILES.toDomain(
                 request(profile().clearAttributeIndices().addAttributeIndices(2).addAttributeIndices(3), dictionary));
 
         var profile = decoded.profiles().getFirst();
@@ -606,9 +607,9 @@ class ProfilesRoundTripTest {
     @Test
     void aMismatchedSampleSurvives() {
         var mismatched = sample().clearValues().addValues(10L);
-        var decoded = ProfilesMapper.toDomain(request(profile().setSamples(0, mismatched), dictionary()));
+        var decoded = PROFILES.toDomain(request(profile().setSamples(0, mismatched), dictionary()));
 
-        var sample = ProfilesMapper.toDomain(ProfilesMapper.toProto(decoded)).profiles().getFirst().samples().getFirst();
+        var sample = PROFILES.toDomain(PROFILES.toProto(decoded)).profiles().getFirst().samples().getFirst();
 
         assertThat(sample.values()).containsExactly(10L);
         assertThat(sample.timestamps()).containsExactly(1L, 2L);
@@ -618,9 +619,9 @@ class ProfilesRoundTripTest {
     @Test
     void aNonZeroFirstEntryIsReadLikeAnyOther() {
         var dictionary = dictionary().setStackTable(0, Stack.newBuilder().addLocationIndices(1));
-        var decoded = ProfilesMapper.toDomain(request(profile().setSamples(0, sample().setStackIndex(0)), dictionary));
+        var decoded = PROFILES.toDomain(request(profile().setSamples(0, sample().setStackIndex(0)), dictionary));
 
-        var received = ProfilesMapper.toDomain(ProfilesMapper.toProto(decoded));
+        var received = PROFILES.toDomain(PROFILES.toProto(decoded));
 
         assertThat(received.profiles().getFirst().samples().getFirst().stack().locations()).hasSize(1);
     }
@@ -641,7 +642,7 @@ class ProfilesRoundTripTest {
                 .setSamples(0, sample().clearAttributeIndices().addAttributeIndices(3))
                 .addSamples(sample().clearAttributeIndices().addAttributeIndices(3).addAttributeIndices(4));
 
-        var samples = ProfilesMapper.toDomain(request(lists, dictionary)).profiles().getFirst().samples();
+        var samples = PROFILES.toDomain(request(lists, dictionary)).profiles().getFirst().samples();
 
         assertThat(samples.get(1).attributes().get("thread.id")).isSameAs(samples.get(0).attributes().get("thread.id"));
     }
@@ -658,7 +659,7 @@ class ProfilesRoundTripTest {
                 .addSample(Profile.Sample.builder().stack(new Profile.Stack(frames)).addValue(1L).build())
                 .build());
 
-        var encoded = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> ProfilesMapper.toProto(batch));
+        var encoded = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> PROFILES.toProto(batch));
 
         assertThat(encoded.getDictionary().getLocationTableCount()).isEqualTo(50_001);
     }
@@ -679,7 +680,7 @@ class ProfilesRoundTripTest {
         assertThat(lists).hasSize(80_000);
         assertThat(lists.stream().map(List::hashCode).distinct()).hasSize(1);
         assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
-                () -> ProfilesMapper.toDomain(request(profile, dictionary)).profileCount())).isEqualTo(1);
+                () -> PROFILES.toDomain(request(profile, dictionary)).profileCount())).isEqualTo(1);
     }
 
     /// `count` distinct four-element lists of indices below `bound` with one [List#hashCode]. Each
@@ -722,8 +723,8 @@ class ProfilesRoundTripTest {
         var request = request(profile, dictionary);
 
         var received = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
-            var decoded = ProfilesMapper.toDomain(request);
-            return ProfilesMapper.toDomain(ProfilesMapper.toProto(decoded));
+            var decoded = PROFILES.toDomain(request);
+            return PROFILES.toDomain(PROFILES.toProto(decoded));
         });
 
         assertThat(received.profiles().getFirst().attributeUnits()).hasSize(1 << 16);
@@ -734,7 +735,7 @@ class ProfilesRoundTripTest {
     void anUnreferencedMalformedEntryIsIgnored() {
         var dictionary = dictionary().addLinkTable(Link.newBuilder().setTraceId(ByteString.copyFromUtf8("short")));
 
-        assertThat(ProfilesMapper.toDomain(request(profile(), dictionary)).profileCount()).isEqualTo(1);
+        assertThat(PROFILES.toDomain(request(profile(), dictionary)).profileCount()).isEqualTo(1);
     }
 
     static Stream<Arguments> danglingReferences() {
@@ -774,7 +775,7 @@ class ProfilesRoundTripTest {
             UnaryOperator<ProfilesDictionary.Builder> dictionary) {
         var request = request(profile.apply(profile()), dictionary.apply(dictionary()));
 
-        assertThatIllegalArgumentException().isThrownBy(() -> ProfilesMapper.toDomain(request));
+        assertThatIllegalArgumentException().isThrownBy(() -> PROFILES.toDomain(request));
     }
 
     @DisplayName("a resource attribute referring outside the string table fails the decode")
@@ -786,7 +787,7 @@ class ProfilesRoundTripTest {
                                 .addAttributes(KeyValue.newBuilder().setKeyStrindex(500))))
                 .build();
 
-        assertThatIllegalArgumentException().isThrownBy(() -> ProfilesMapper.toDomain(request));
+        assertThatIllegalArgumentException().isThrownBy(() -> PROFILES.toDomain(request));
     }
 
     @DisplayName("the scope and resource of a profile survive with their schema URLs")
@@ -800,6 +801,6 @@ class ProfilesRoundTripTest {
                         "https://schema/scope",
                         List.of(Fixtures.profile(ID)))))));
 
-        assertThat(ProfilesMapper.toDomain(ProfilesMapper.toProto(batch))).isEqualTo(batch);
+        assertThat(PROFILES.toDomain(PROFILES.toProto(batch))).isEqualTo(batch);
     }
 }

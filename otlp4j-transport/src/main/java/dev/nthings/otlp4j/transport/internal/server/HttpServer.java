@@ -50,7 +50,7 @@ final class HttpServer implements WireServer {
     private @Nullable EventLoopGroup loops;
     private @Nullable Channel listener;
 
-    HttpServer(OtlpReceiverConfig config, List<ExportEndpoint<?, ?, ?>> endpoints) {
+    HttpServer(OtlpReceiverConfig config, List<ExportEndpoint<?>> endpoints) {
         this.config = config;
         this.exports = new HttpExports(config, endpoints);
         this.tls = NettyTls.server(config.tls(), config.clientAuth(), UnaryOperator.identity());

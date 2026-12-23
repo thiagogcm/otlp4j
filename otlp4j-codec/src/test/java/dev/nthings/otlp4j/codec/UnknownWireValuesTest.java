@@ -1,5 +1,8 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.LOGS;
+import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
+import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.AttributeValue;
@@ -36,7 +39,7 @@ class UnknownWireValuesTest {
                                         .setStatus(Status.newBuilder().setCodeValue(999).setMessage("details")))))
                 .build();
 
-        assertThat(TraceMapper.toDomain(request).spans()).singleElement().satisfies(span -> {
+        assertThat(TRACES.toDomain(request).spans()).singleElement().satisfies(span -> {
             assertThat(span.name()).isEqualTo("checkout");
             assertThat(span.status().message()).isEqualTo("details");
         });
@@ -54,7 +57,7 @@ class UnknownWireValuesTest {
                                                 .addDataPoints(NumberDataPoint.newBuilder().setAsInt(7))))))
                 .build();
 
-        var decoded = MetricsMapper.toDomain(request);
+        var decoded = METRICS.toDomain(request);
 
         assertThat(decoded.metrics()).singleElement().satisfies(metric ->
                 assertThat(metric.name()).isEqualTo("requests"));
@@ -88,7 +91,7 @@ class UnknownWireValuesTest {
                                         .setBody(AnyValue.newBuilder().setStringValue("checkout failed")))))
                 .build();
 
-        assertThat(LogsMapper.toDomain(request).logRecords()).singleElement().satisfies(record ->
+        assertThat(LOGS.toDomain(request).logRecords()).singleElement().satisfies(record ->
                 assertThat(record.body()).isEqualTo(AttributeValue.of("checkout failed")));
     }
 }

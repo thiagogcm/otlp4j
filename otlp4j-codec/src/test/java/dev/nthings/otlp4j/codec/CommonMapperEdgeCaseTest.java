@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.codec;
 
 import dev.nthings.otlp4j.testing.TransportFixtures;
+import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Locale;
@@ -32,7 +33,7 @@ class CommonMapperEdgeCaseTest {
         // are exact inverses, so this value round-trips.
         var sent = TransportFixtures.traceWithSpanFlags(0xFFFFFFFFL);
 
-        var roundTripped = TraceMapper.toDomain(TraceMapper.toProto(sent)).spans().getFirst();
+        var roundTripped = TRACES.toDomain(TRACES.toProto(sent)).spans().getFirst();
 
         assertThat(roundTripped.flags())
                 .as("a flags value within the unsigned 32-bit range must round-trip exactly")

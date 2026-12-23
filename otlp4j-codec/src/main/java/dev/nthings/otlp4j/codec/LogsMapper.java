@@ -1,32 +1,42 @@
 package dev.nthings.otlp4j.codec;
 
+import com.google.protobuf.Descriptors.Descriptor;
+import com.google.protobuf.Parser;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.LogRecord;
 import dev.nthings.otlp4j.model.LogsData;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
-import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceResponse;
 import io.opentelemetry.proto.logs.v1.SeverityNumber;
 import io.opentelemetry.proto.logs.v1.ResourceLogs;
 import io.opentelemetry.proto.logs.v1.ScopeLogs;
 import java.util.ArrayList;
 import java.util.List;
 
-/// Maps OTLP logs types between proto and domain, in both directions.
-///
-/// Internal. Part of the transport layer; not public API.
-final class LogsMapper {
+final class LogsMapper implements RequestMapper<LogsData, ExportLogsServiceRequest> {
 
-    private LogsMapper() {}
+    @Override
+    public SignalDescriptor<LogsData> signal() {
+        return SignalDescriptor.LOGS;
+    }
 
-    // --- proto item count ---
+    @Override
+    public Parser<ExportLogsServiceRequest> parser() {
+        return ExportLogsServiceRequest.parser();
+    }
 
-    /// Counts log records in a proto logs export request without decoding it to the domain, walking
-    /// the full resource then scope then record hierarchy so the count agrees with
-    /// `LogsData.logRecordCount`.
-    ///
-    /// @param request the proto logs export request
-    /// @return the total log record count
-    static long itemCount(ExportLogsServiceRequest request) {
+    @Override
+    public Descriptor type() {
+        return ExportLogsServiceRequest.getDescriptor();
+    }
+
+    @Override
+    public boolean concatenates() {
+        return true;
+    }
+
+    @Override
+    public long itemCount(ExportLogsServiceRequest request) {
         long count = 0;
         for (var rl : request.getResourceLogsList()) {
             for (var sl : rl.getScopeLogsList()) {
@@ -36,20 +46,15 @@ final class LogsMapper {
         return count;
     }
 
-    /// The resource-level attributes of a proto logs export request, one entry per resource in wire
-    /// order. Converts only the top-level resource attribute lists through [CommonMapper#attributes],
-    /// so the log records are never decoded and no domain batch is materialised.
-    static List<Attributes> protoResourceAttributes(ExportLogsServiceRequest request) {
-        var result = new ArrayList<Attributes>(request.getResourceLogsCount());
-        for (var rl : request.getResourceLogsList()) {
-            result.add(CommonMapper.attributes(rl.getResource().getAttributesList()));
-        }
-        return result;
+    @Override
+    public List<Attributes> resourceAttributes(ExportLogsServiceRequest request) {
+        return request.getResourceLogsList().stream()
+                .map(rl -> CommonMapper.attributes(rl.getResource().getAttributesList()))
+                .toList();
     }
 
-    // --- proto -> domain ---
-
-    static LogsData toDomain(ExportLogsServiceRequest request) {
+    @Override
+    public LogsData toDomain(ExportLogsServiceRequest request) {
         var resourceLogs = new ArrayList<LogsData.ResourceLogs>(request.getResourceLogsCount());
         for (var rl : request.getResourceLogsList()) {
             resourceLogs.add(toDomain(rl));
@@ -90,18 +95,8 @@ final class LogsMapper {
                 record.getEventName());
     }
 
-    /// Interprets an OTLP logs export response as a [dev.nthings.otlp4j.core.result.DeliveryResult].
-    ///
-    /// @param provenance the provenance to attribute the result to
-    static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
-            ExportLogsServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
-        var partial = response.getPartialSuccess();
-        return CommonMapper.deliveryResult(partial.getRejectedLogRecords(), partial.getErrorMessage(), provenance);
-    }
-
-    // --- domain -> proto ---
-
-    static ExportLogsServiceRequest toProto(LogsData logs) {
+    @Override
+    public ExportLogsServiceRequest toProto(LogsData logs) {
         var request = ExportLogsServiceRequest.newBuilder();
         for (var rl : logs.resourceLogs()) {
             request.addResourceLogs(toProto(rl));
@@ -110,10 +105,9 @@ final class LogsMapper {
     }
 
     private static ResourceLogs toProto(LogsData.ResourceLogs rl) {
-        var builder =
-                ResourceLogs.newBuilder()
-                        .setResource(CommonMapper.toProtoResource(rl.resource()))
-                        .setSchemaUrl(rl.schemaUrl());
+        var builder = ResourceLogs.newBuilder()
+                .setResource(CommonMapper.toProtoResource(rl.resource()))
+                .setSchemaUrl(rl.schemaUrl());
         for (var sl : rl.scopeLogs()) {
             builder.addScopeLogs(toProto(sl));
         }
@@ -121,10 +115,9 @@ final class LogsMapper {
     }
 
     private static ScopeLogs toProto(LogsData.ScopeLogs sl) {
-        var builder =
-                ScopeLogs.newBuilder()
-                        .setScope(CommonMapper.toProtoScope(sl.scope()))
-                        .setSchemaUrl(sl.schemaUrl());
+        var builder = ScopeLogs.newBuilder()
+                .setScope(CommonMapper.toProtoScope(sl.scope()))
+                .setSchemaUrl(sl.schemaUrl());
         for (var record : sl.logRecords()) {
             builder.addLogRecords(toProto(record));
         }

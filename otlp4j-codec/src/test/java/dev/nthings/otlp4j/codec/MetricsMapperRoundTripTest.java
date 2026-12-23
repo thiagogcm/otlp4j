@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.Attributes;
@@ -132,7 +133,7 @@ class MetricsMapperRoundTripTest {
     @MethodSource("everyMetricDataKind")
     void roundTripsEveryMetricDataKind(Metric metric) {
         var sent = Fixtures.metricsData(metric);
-        assertThat(MetricsMapper.toDomain(MetricsMapper.toProto(sent)))
+        assertThat(METRICS.toDomain(METRICS.toProto(sent)))
                 .as("toDomain(toProto(x)) must equal x for every Metric.Data kind")
                 .isEqualTo(sent);
     }
@@ -146,7 +147,7 @@ class MetricsMapperRoundTripTest {
                 .data(new Metric.Gauge(List.of(point)))
                 .build());
 
-        var roundTripped = MetricsMapper.toDomain(MetricsMapper.toProto(sent));
+        var roundTripped = METRICS.toDomain(METRICS.toProto(sent));
 
         assertThat(roundTripped)
                 .as("a NumberPoint with an unset value oneof must round-trip with a null value")

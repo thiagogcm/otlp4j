@@ -11,23 +11,27 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/// A payload held as the encoded bytes of its export request and nothing else, for a queue whose limit
-/// is the memory it retains. Every view that needs the message decodes it afresh, since a kept decoding
-/// would weigh several times what [#bytes] accounts for.
-final class EncodedRequestPayload<T, REQ extends MessageLite, RESP extends MessageLite> implements Payload<T> {
+/// An encoded request and nothing else, for a queue whose limit is the memory it retains. What needs the
+/// message parses it afresh, because a parsed one weighs several times its bytes.
+final class EncodedRequestPayload<T> implements Payload<T> {
 
-    private final SignalCodec<T, REQ, RESP> codec;
+    private final RequestMapper<T, ?> mapper;
     private final ByteString bytes;
     private final long itemCount;
 
-    EncodedRequestPayload(SignalCodec<T, REQ, RESP> codec, REQ request) {
-        this(codec, request.toByteString(), codec.protoItemCount(request));
+    EncodedRequestPayload(RequestMapper<T, ?> mapper, ByteString bytes, long itemCount) {
+        this.mapper = mapper;
+        this.bytes = bytes;
+        this.itemCount = itemCount;
     }
 
-    EncodedRequestPayload(SignalCodec<T, REQ, RESP> codec, ByteString bytes, long itemCount) {
-        this.codec = Objects.requireNonNull(codec, "codec");
-        this.bytes = Objects.requireNonNull(bytes, "bytes");
-        this.itemCount = itemCount;
+    static <T, REQ extends MessageLite> EncodedRequestPayload<T> of(RequestMapper<T, REQ> mapper, REQ request) {
+        return new EncodedRequestPayload<>(mapper, request.toByteString(), mapper.itemCount(request));
+    }
+
+    static <T> EncodedRequestPayload<T> encode(RequestMapper<T, ?> mapper, T data) {
+        return new EncodedRequestPayload<>(
+                mapper, mapper.toProto(data).toByteString(), mapper.signal().itemCount(data));
     }
 
     ByteString bytes() {
@@ -36,12 +40,12 @@ final class EncodedRequestPayload<T, REQ extends MessageLite, RESP extends Messa
 
     @Override
     public SignalDescriptor<T> signal() {
-        return codec.descriptor();
+        return mapper.signal();
     }
 
     @Override
     public T data() {
-        return decoded().data();
+        return parsed(mapper).data();
     }
 
     @Override
@@ -51,43 +55,42 @@ final class EncodedRequestPayload<T, REQ extends MessageLite, RESP extends Messa
 
     @Override
     public List<Attributes> resourceAttributes() {
-        return decoded().resourceAttributes();
+        return parsed(mapper).resourceAttributes();
     }
 
     @Override
     public Payload<T> withData(T replacement) {
-        return new EncodedRequestPayload<>(codec, codec.toProto(Objects.requireNonNull(replacement, "replacement")));
+        return encode(mapper, Objects.requireNonNull(replacement, "replacement"));
     }
 
-    /// Appends the encoded requests where the signal allows it, which keeps every byte its senders wrote,
-    /// fields this version does not model included. Otherwise merges the domain batches.
+    /// Joins the encoded requests where the signal allows it, which keeps every byte their senders wrote,
+    /// fields this version does not model included. Otherwise merges the batches.
     @Override
     public Payload<T> mergedWith(List<? extends Payload<T>> others) {
-        if (!codec.requestsConcatenate()) {
+        if (!mapper.concatenates()) {
             return Payload.super.mergedWith(others);
         }
         var requests = new ArrayList<ByteString>(others.size() + 1);
         requests.add(bytes);
         var items = itemCount;
         for (var other : others) {
-            requests.add(PayloadWire.bytes(other));
+            requests.add(ExportRequests.bytes(other));
             items += other.itemCount();
         }
-        return new EncodedRequestPayload<>(codec, ByteString.copyFrom(requests), items);
+        return new EncodedRequestPayload<>(mapper, ByteString.copyFrom(requests), items);
     }
 
-    private ProtoRequestPayload<T, REQ, RESP> decoded() {
+    private <REQ extends MessageLite> ProtoRequestPayload<T, REQ> parsed(RequestMapper<T, REQ> mapper) {
         try {
-            return new ProtoRequestPayload<>(codec, codec.parseRequest(bytes.toByteArray()));
+            return new ProtoRequestPayload<>(mapper, mapper.parser().parseFrom(bytes));
         } catch (InvalidProtocolBufferException failure) {
             throw new UndecodablePayloadException(
-                    "invalid " + codec.descriptor().signalName() + " request: " + failure.getMessage(), failure);
+                    "invalid " + signal() + " request: " + failure.getMessage(), failure);
         }
     }
 
     @Override
     public String toString() {
-        return "EncodedPayload(" + codec.descriptor().signalName() + ", items=" + itemCount
-                + ", bytes=" + bytes.size() + ")";
+        return "EncodedPayload(" + signal() + ", items=" + itemCount + ", bytes=" + bytes.size() + ")";
     }
 }

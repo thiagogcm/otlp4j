@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
-import dev.nthings.otlp4j.codec.PayloadWire;
+import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
@@ -39,7 +39,7 @@ final class ExporterMetrics {
             return;
         }
         var metrics = of(encoded.signal());
-        metrics.bytes().add(PayloadWire.size(encoded));
+        metrics.bytes().add(ExportRequests.size(encoded));
         if (result == null) {
             metrics.deliveries().record(encoded.itemCount(), nanos, DeliveryMetrics.Outcome.RETRYABLE);
         } else {

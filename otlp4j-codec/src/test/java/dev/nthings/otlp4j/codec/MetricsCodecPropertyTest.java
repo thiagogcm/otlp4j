@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.MetricsData;
@@ -36,7 +37,7 @@ class MetricsCodecPropertyTest {
     @ParameterizedTest
     @MethodSource("domainRoundTripCases")
     void domainToProtoToDomain(ModelGen.Case<MetricsData> testCase) {
-        var roundTripped = MetricsMapper.toDomain(MetricsMapper.toProto(testCase.value()));
+        var roundTripped = METRICS.toDomain(METRICS.toProto(testCase.value()));
 
         assertThat(roundTripped)
                 .as("seed=%d: toDomain(toProto(x)) must equal x", testCase.seed())
@@ -47,7 +48,7 @@ class MetricsCodecPropertyTest {
     @ParameterizedTest
     @MethodSource("protoRoundTripCases")
     void protoToDomainToProto(ModelGen.Case<ExportMetricsServiceRequest> testCase) {
-        var roundTripped = MetricsMapper.toProto(MetricsMapper.toDomain(testCase.value()));
+        var roundTripped = METRICS.toProto(METRICS.toDomain(testCase.value()));
 
         // Compared on the wire bytes rather than proto equals so a mismatch reports a byte diff
         // instead of tripping protobuf's reflective toString under JPMS.
