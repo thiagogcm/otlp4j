@@ -104,7 +104,8 @@ final class DiskStorage<T> implements QueueStorage<T> {
                 if (unreadable > 0) {
                     LOG.log(System.Logger.Level.WARNING, "the last " + unreadable + " bytes of " + path
                             + " are not a complete record and were skipped; a process that died while writing"
-                            + " leaves at most one submission there, which it had not acknowledged");
+                            + " leaves at most one submission there, which it had not acknowledged, and a machine"
+                            + " that lost power leaves what had not reached its storage device");
                 }
                 nextSegment = numberOf(path) + 1;
             }
