@@ -133,8 +133,7 @@ final class TraceMapper {
     static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
             ExportTraceServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
         var partial = response.getPartialSuccess();
-        return CommonMapper.deliveryResult(
-                response.hasPartialSuccess(), partial.getRejectedSpans(), partial.getErrorMessage(), provenance);
+        return CommonMapper.deliveryResult(partial.getRejectedSpans(), partial.getErrorMessage(), provenance);
     }
 
     // --- domain -> proto ---

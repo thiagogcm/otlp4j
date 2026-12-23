@@ -40,7 +40,7 @@ public sealed interface DeliveryResult
     }
 
     /// The downstream rejected `rejectedItems` items; `message` explains why. Zero is valid when the
-    /// server returned a present partial-success block containing a warning but no rejected items.
+    /// server accepted every item and sent a warning.
     ///
     /// @param rejectedItems the number of rejected items, non-negative
     /// @param message       a human-readable explanation, normalized to the empty string when null

@@ -9,7 +9,7 @@ Consumers return `CompletionStage<DeliveryResult>`. Results include `Provenance`
 | Result | Meaning | Caller action |
 | --- | --- | --- |
 | `Accepted` | The processing boundary handled the payload or accepted ownership | Continue; flush if a buffer owns subsequent delivery |
-| `Partial` | A terminal response reports some rejected items or a partial-success message | Record the rejection; do not retry the whole payload |
+| `Partial` | A terminal response reports some rejected items, or a warning about a request that was fully accepted | Record the rejection; do not retry the whole payload |
 | `Rejected` with `RETRYABLE` | The whole payload was refused and retry may succeed | Apply the retry policy and any wait hint |
 | `Rejected` with `PERMANENT` | The whole payload was refused without a retry recommendation | Report or discard according to application policy |
 
