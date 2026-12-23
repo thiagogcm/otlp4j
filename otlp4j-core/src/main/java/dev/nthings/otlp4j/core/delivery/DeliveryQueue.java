@@ -27,7 +27,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Condition;
@@ -508,14 +507,8 @@ final class DeliveryQueue<T> {
     /// The wait before the next attempt: the larger of the jittered exponential backoff and the
     /// failure's own retry-after hint, as the upstream Collector's retry sender does.
     private static Duration redeliveryDelay(RedeliveryPolicy policy, int attempt, @Nullable Duration retryAfter) {
-        var backoff = policy.backoff();
-        var capNanos = (double) backoff.max().toNanos();
-        var base = Math.min(capNanos, backoff.initial().toNanos() * Math.pow(backoff.multiplier(), attempt - 1));
-        var jitter = backoff.jitter();
-        var spread = 1.0 - jitter + 2.0 * jitter * ThreadLocalRandom.current().nextDouble();
-        // The documented contract of a backoff is that no wait exceeds its cap, jitter included.
-        var jittered = Duration.ofNanos(Math.max(1L, (long) Math.min(capNanos, base * spread)));
-        return retryAfter != null && retryAfter.compareTo(jittered) > 0 ? retryAfter : jittered;
+        var backoff = policy.backoff().delay(attempt);
+        return retryAfter != null && retryAfter.compareTo(backoff) > 0 ? retryAfter : backoff;
     }
 
     // --- losses ---
