@@ -22,7 +22,7 @@ final class MemoryStorage<T> implements QueueStorage<T> {
     }
 
     @Override
-    public void commit() {}
+    public void commit(List<? extends StoredPayload<T>> stored) {}
 
     @Override
     public void remove(List<? extends StoredPayload<T>> finished) {}

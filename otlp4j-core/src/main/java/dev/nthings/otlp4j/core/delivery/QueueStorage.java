@@ -37,8 +37,11 @@ interface QueueStorage<T> {
     /// Prepares the parts of one submission. Throws when a part cannot be stored at all.
     Prepared<T> prepare(List<WeighedPayload<T>> parts, ClientMetadata metadata);
 
-    /// Returns once everything stored before the call is as durable as the storage promises.
-    void commit() throws IOException;
+    /// Returns once the parts of one submission are as durable as the storage promises.
+    ///
+    /// @param stored what [Prepared#store] returned
+    /// @throws IOException when they may not be
+    void commit(List<? extends StoredPayload<T>> stored) throws IOException;
 
     /// Discards payloads the queue has finished with. It cannot fail: a payload that could not be
     /// discarded is recovered, and delivered again, by the next run.

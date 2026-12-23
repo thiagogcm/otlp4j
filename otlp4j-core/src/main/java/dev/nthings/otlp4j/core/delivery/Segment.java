@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 
 /// One file of a [DiskStorage]: a run of [SegmentRecord]s, appended until the segment is sealed.
 ///
@@ -40,6 +41,17 @@ final class Segment {
     private int waiting;
     private boolean sealed;
     private boolean closed;
+    /// Whether the file is gone, because nothing in it waits any more.
+    private boolean discarded;
+    /// How much of the file is known to be on the storage device.
+    private long forced;
+    /// Whether the device failed to take what was written after `forced`.
+    private boolean unforceable;
+
+    /// Held while waiting for the device, never while appending or reading, and taken before `this`. It is
+    /// fair so that the sender served first cannot return and wait for the device again ahead of those it
+    /// could share that wait with.
+    private final ReentrantLock forcing = new ReentrantLock(true);
 
     private Segment(Path path, long end) throws IOException {
         this.path = path;
@@ -98,7 +110,7 @@ final class Segment {
                 position += SegmentRecord.HEADER_LENGTH + metadataLength + record.payloadLength();
             }
         } catch (IOException | RuntimeException failure) {
-            segment.close();
+            segment.closeFile();
             throw failure;
         }
         segment.seal();
@@ -175,27 +187,75 @@ final class Segment {
         return true;
     }
 
-    /// Puts everything appended so far on the storage device. It does not hold up appends and reads.
-    void force() throws IOException {
+    /// Whether nothing appended from now on can be made durable.
+    synchronized boolean isUnforceable() {
+        return unforceable;
+    }
+
+    /// Returns once the first `length` bytes are on the storage device. It does not hold up appends and
+    /// reads, and callers that arrive while one waits for the device are served together by the next wait.
+    ///
+    /// After a failure the system may report the next attempt as successful without having written the
+    /// data, so there is none: what was not on the device by then fails for good.
+    void forceThrough(long length) throws IOException {
+        forcing.lock();
         try {
-            file.getFD().sync();
-        } catch (IOException failure) {
+            long through;
             synchronized (this) {
-                if (!closed) {
-                    throw failure;
+                if (discarded || forced >= length) {
+                    return;
                 }
-                // Nothing in it waits any more, so there is nothing left to keep.
+                if (unforceable) {
+                    throw new IOException("the storage device failed to take what was written to " + path);
+                }
+                through = end;
             }
+            try {
+                file.getFD().sync();
+            } catch (IOException failure) {
+                synchronized (this) {
+                    if (discarded) {
+                        return;
+                    }
+                    unforceable = true;
+                }
+                throw failure;
+            }
+            synchronized (this) {
+                forced = through;
+            }
+        } finally {
+            forcing.unlock();
         }
     }
 
-    synchronized void close() throws IOException {
+    /// Closes the file and leaves it for the next run. Nothing may be appended any more.
+    ///
+    /// @param force whether to put it on the storage device first, for the callers of [#forceThrough] that
+    ///              come too late to do so
+    void close(boolean force) throws IOException {
+        forcing.lock();
+        try {
+            try {
+                if (force) {
+                    forceThrough(size());
+                }
+            } finally {
+                closeFile();
+            }
+        } finally {
+            forcing.unlock();
+        }
+    }
+
+    private synchronized void closeFile() throws IOException {
         closed = true;
         file.close();
     }
 
     private void discard() throws IOException {
-        close();
+        discarded = true;
+        closeFile();
         Files.deleteIfExists(path);
     }
 

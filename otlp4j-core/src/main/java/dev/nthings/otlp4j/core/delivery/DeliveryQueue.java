@@ -224,7 +224,7 @@ final class DeliveryQueue<T> {
             return DeliveryResult.permanentFrom("failed to store the payload", unusable, provenance);
         }
         var evictedItems = 0L;
-        var admitted = false;
+        @Nullable List<? extends StoredPayload<T>> stored = null;
         @Nullable IOException unstorable = null;
         lock.lock();
         try {
@@ -247,14 +247,13 @@ final class DeliveryQueue<T> {
                 }
             }
             if (backlog.hasRoomFor(bytes)) {
-                var stored = prepared.store();
+                stored = prepared.store();
                 var now = System.nanoTime();
                 for (var part : stored) {
                     if (backlog.add(part, partition, now)) {
                         work.signal();
                     }
                 }
-                admitted = true;
             }
         } catch (IOException failure) {
             unstorable = failure;
@@ -264,12 +263,12 @@ final class DeliveryQueue<T> {
         if (evictedItems > 0) {
             lost(evictedItems, EVICTED);
         }
-        if (admitted) {
+        if (stored != null) {
             try {
                 // Outside the lock, so that waiting for the device holds up neither the workers nor the
                 // senders that will share the next wait. A worker may already be delivering the payload: if
                 // this fails, its sender is told to retry and the destination may see it twice.
-                storage.commit();
+                storage.commit(stored);
             } catch (IOException failure) {
                 unstorable = failure;
             }
@@ -278,7 +277,7 @@ final class DeliveryQueue<T> {
             return DeliveryResult.retryable(
                     "the delivery queue could not store the payload: " + unstorable, unstorable, provenance);
         }
-        if (!admitted) {
+        if (stored == null) {
             lost(dropped(parts, DISCARDED), DISCARDED);
         }
         return DeliveryResult.accepted(provenance);
