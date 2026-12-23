@@ -445,7 +445,11 @@ final class DeliveryQueue<T> {
         while (true) {
             attempts++;
             result = attempt(request, context);
-            if (leavesTheRest() && (retryable(result) || storageClosed)) {
+            // Read once, so that one attempt gets one answer. A shutdown that begins after this ends the wait
+            // below, where the request is kept or gets its last attempt. Were it read again before the wait,
+            // it could give up a request that durable storage should have kept.
+            var stopping = stopSignal.getCount() == 0;
+            if (stopping && storage.isDurable() && (retryable(result) || storageClosed)) {
                 // An answer after the storage has closed cannot be recorded. The next start delivers the
                 // request again, so a rejection is not a loss yet.
                 return false;
@@ -453,7 +457,7 @@ final class DeliveryQueue<T> {
             if (redelivery == null || !retryable(result)) {
                 break;
             }
-            if (lastChance || stopSignal.getCount() == 0) {
+            if (lastChance || stopping) {
                 gaveUp = "redelivery stopped by shutdown after " + attempts + " attempts";
                 break;
             }
