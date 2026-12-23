@@ -215,8 +215,8 @@ final class DiskStorage<T> implements QueueStorage<T> {
             retire(active);
         }
         if (active == null) {
-            var created = Segment.create(directory.resolve(SEGMENT.formatted(nextSegment)));
-            nextSegment++;
+            // The number is used up even if this fails, so that whatever is left of it is not in the way.
+            var created = Segment.create(directory.resolve(SEGMENT.formatted(nextSegment++)));
             if (fsync) {
                 try {
                     forceEntries(directory);
