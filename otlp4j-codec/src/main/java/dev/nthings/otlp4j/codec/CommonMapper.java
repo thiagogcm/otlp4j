@@ -38,21 +38,21 @@ final class CommonMapper {
         return bytes.isEmpty() ? "" : HEX.formatHex(bytes.toByteArray());
     }
 
-    /// Interprets an OTLP export partial-success as a [DeliveryResult], attributing the outcome to
-    /// `provenance`. Shared by all four signal mappers.
+    /// Interprets the partial-success fields of an OTLP export response as a [DeliveryResult],
+    /// attributing the outcome to `provenance`. Shared by all four signal mappers.
     ///
-    /// A present partial-success block is always represented as a partial result, including a zero
-    /// rejected count carrying a server warning. Partial success is terminal and is never retried.
+    /// A rejected count or a message makes the result partial, so a server's warning about a request it
+    /// fully accepted is kept. Without either, the request was fully accepted: OTLP gives an empty
+    /// partial-success block the same meaning as an absent one, and some servers always send it. Partial
+    /// success is terminal and is never retried.
     ///
-    /// @param hasPartialSuccess whether the response carried a partial-success message
-    /// @param rejectedItems     the rejected item count
-    /// @param errorMessage      the partial-success error message
-    /// @param provenance        the provenance to attribute the result to
+    /// @param rejectedItems the rejected item count
+    /// @param errorMessage  the partial-success error message
+    /// @param provenance    the provenance to attribute the result to
     /// @return the delivery result
     public static DeliveryResult deliveryResult(
-            boolean hasPartialSuccess, long rejectedItems, String errorMessage,
-            dev.nthings.otlp4j.core.result.Provenance provenance) {
-        if (!hasPartialSuccess) {
+            long rejectedItems, String errorMessage, dev.nthings.otlp4j.core.result.Provenance provenance) {
+        if (rejectedItems == 0 && errorMessage.isEmpty()) {
             return DeliveryResult.accepted(provenance);
         }
         return DeliveryResult.partial(rejectedItems, errorMessage, provenance);

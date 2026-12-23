@@ -121,7 +121,7 @@ class MapperEdgeCaseTest {
                 .isInstanceOf(DeliveryResult.Accepted.class);
     }
 
-    @DisplayName("LogsMapper.deliveryResult preserves every present partial_success block")
+    @DisplayName("LogsMapper.deliveryResult is Partial only for a rejected count or a message")
     @Test
     void logsDeliveryResultDecisionTable() {
         assertThat(LogsMapper.deliveryResult(ExportLogsServiceResponse.getDefaultInstance(), PROV))
@@ -131,8 +131,8 @@ class MapperEdgeCaseTest {
         assertThat(LogsMapper.deliveryResult(ExportLogsServiceResponse.newBuilder()
                         .setPartialSuccess(ExportLogsPartialSuccess.getDefaultInstance())
                         .build(), PROV))
-                .as("empty partial_success block -> terminal warning")
-                .isEqualTo(new DeliveryResult.Partial(0, "", PROV));
+                .as("empty partial_success block -> accepted")
+                .isEqualTo(new DeliveryResult.Accepted(PROV));
 
         var withCount = LogsMapper.deliveryResult(ExportLogsServiceResponse.newBuilder()
                 .setPartialSuccess(ExportLogsPartialSuccess.newBuilder()
@@ -151,14 +151,14 @@ class MapperEdgeCaseTest {
         assertThat(messageOnly).isEqualTo(new DeliveryResult.Partial(0, "log warning", PROV));
     }
 
-    @DisplayName("TraceMapper.deliveryResult with empty partial_success block is Partial")
+    @DisplayName("TraceMapper.deliveryResult with an empty partial_success block is Accepted")
     @Test
     void traceDeliveryResultWithAnEmptyPartialSuccessBlockIsAccepted() {
         var response = ExportTraceServiceResponse.newBuilder()
                 .setPartialSuccess(ExportTracePartialSuccess.getDefaultInstance())
                 .build();
         assertThat(TraceMapper.deliveryResult(response, PROV))
-                .isEqualTo(new DeliveryResult.Partial(0, "", PROV));
+                .isEqualTo(new DeliveryResult.Accepted(PROV));
     }
 
     @DisplayName("TraceMapper.deliveryResult with message only and zero count is Partial")
@@ -174,7 +174,7 @@ class MapperEdgeCaseTest {
                 .isEqualTo(new DeliveryResult.Partial(0, "warning: clock skew detected", PROV));
     }
 
-    @DisplayName("MetricsMapper.deliveryResult preserves every present partial_success block")
+    @DisplayName("MetricsMapper.deliveryResult is Partial only for a rejected count or a message")
     @Test
     void metricsDeliveryResultDecisionTable() {
         assertThat(MetricsMapper.deliveryResult(ExportMetricsServiceResponse.getDefaultInstance(), PROV))
@@ -183,7 +183,7 @@ class MapperEdgeCaseTest {
         assertThat(MetricsMapper.deliveryResult(ExportMetricsServiceResponse.newBuilder()
                         .setPartialSuccess(ExportMetricsPartialSuccess.getDefaultInstance())
                         .build(), PROV))
-                .isEqualTo(new DeliveryResult.Partial(0, "", PROV));
+                .isEqualTo(new DeliveryResult.Accepted(PROV));
 
         var withCount = MetricsMapper.deliveryResult(ExportMetricsServiceResponse.newBuilder()
                 .setPartialSuccess(ExportMetricsPartialSuccess.newBuilder()
@@ -202,7 +202,7 @@ class MapperEdgeCaseTest {
         assertThat(messageOnly).isEqualTo(new DeliveryResult.Partial(0, "metadata warning", PROV));
     }
 
-    @DisplayName("ProfilesMapper.deliveryResult preserves every present partial_success block")
+    @DisplayName("ProfilesMapper.deliveryResult is Partial only for a rejected count or a message")
     @Test
     void profilesDeliveryResultDecisionTable() {
         assertThat(ProfilesMapper.deliveryResult(ExportProfilesServiceResponse.getDefaultInstance(), PROV))
@@ -211,7 +211,7 @@ class MapperEdgeCaseTest {
         assertThat(ProfilesMapper.deliveryResult(ExportProfilesServiceResponse.newBuilder()
                 .setPartialSuccess(ExportProfilesPartialSuccess.getDefaultInstance())
                         .build(), PROV))
-                .isEqualTo(new DeliveryResult.Partial(0, "", PROV));
+                .isEqualTo(new DeliveryResult.Accepted(PROV));
 
         var withCount = ProfilesMapper.deliveryResult(ExportProfilesServiceResponse.newBuilder()
                 .setPartialSuccess(ExportProfilesPartialSuccess.newBuilder()

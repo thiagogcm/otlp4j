@@ -101,8 +101,7 @@ final class LogsMapper {
     static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
             ExportLogsServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
         var partial = response.getPartialSuccess();
-        return CommonMapper.deliveryResult(
-                response.hasPartialSuccess(), partial.getRejectedLogRecords(), partial.getErrorMessage(), provenance);
+        return CommonMapper.deliveryResult(partial.getRejectedLogRecords(), partial.getErrorMessage(), provenance);
     }
 
     // --- domain -> proto ---

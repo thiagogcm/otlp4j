@@ -272,8 +272,7 @@ final class MetricsMapper {
     static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
             ExportMetricsServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
         var partial = response.getPartialSuccess();
-        return CommonMapper.deliveryResult(
-                response.hasPartialSuccess(), partial.getRejectedDataPoints(), partial.getErrorMessage(), provenance);
+        return CommonMapper.deliveryResult(partial.getRejectedDataPoints(), partial.getErrorMessage(), provenance);
     }
 
     // --- domain -> proto ---
