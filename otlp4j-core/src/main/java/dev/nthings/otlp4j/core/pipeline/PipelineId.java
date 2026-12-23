@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.pipeline;
 
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import java.util.Objects;
 import java.util.Optional;
 
 /// A pipeline's identity: a signal and an optional name, in the Collector `signal[/name]` string
@@ -14,12 +15,8 @@ public record PipelineId(SignalDescriptor<?> signal, Optional<String> name) {
 
     /// Validates the components: the signal is required, and a present name must be non-blank.
     public PipelineId {
-        if (signal == null) {
-            throw new IllegalArgumentException("pipeline signal must be non-null");
-        }
-        if (name == null) {
-            throw new IllegalArgumentException("pipeline name must be non-null; use Optional.empty()");
-        }
+        Objects.requireNonNull(signal, "signal");
+        Objects.requireNonNull(name, "name");
         if (name.isPresent() && name.get().isBlank()) {
             throw new IllegalArgumentException("pipeline name, when present, must be non-blank");
         }

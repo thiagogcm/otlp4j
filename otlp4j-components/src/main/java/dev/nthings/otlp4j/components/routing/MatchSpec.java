@@ -34,9 +34,7 @@ public final class MatchSpec {
 
     /// Creates a spec whose alternatives are the supplied rules.
     public static MatchSpec of(MatchRule... rules) {
-        if (rules == null) {
-            throw new IllegalArgumentException("rules must be non-null");
-        }
+        Objects.requireNonNull(rules, "rules");
         return new MatchSpec(List.of(rules));
     }
 

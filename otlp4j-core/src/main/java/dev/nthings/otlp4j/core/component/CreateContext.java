@@ -1,5 +1,7 @@
 package dev.nthings.otlp4j.core.component;
 
+import java.util.Objects;
+
 /// The context a factory receives to create one component instance: the component's identity, the
 /// base component context (the metrics handle and clock) the created component keeps, and the
 /// build-scoped [SharedComponents] cache through which a factory shares one underlying instance across
@@ -12,15 +14,9 @@ public record CreateContext(ComponentId id, ComponentContext base, SharedCompone
 
     /// Validates that every component is present.
     public CreateContext {
-        if (id == null) {
-            throw new IllegalArgumentException("component id must be non-null");
-        }
-        if (base == null) {
-            throw new IllegalArgumentException("base component context must be non-null");
-        }
-        if (sharedComponents == null) {
-            throw new IllegalArgumentException("shared components must be non-null");
-        }
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(base, "base");
+        Objects.requireNonNull(sharedComponents, "sharedComponents");
     }
 
     /// Builds a create context with a fresh, private [SharedComponents] cache, for a caller that

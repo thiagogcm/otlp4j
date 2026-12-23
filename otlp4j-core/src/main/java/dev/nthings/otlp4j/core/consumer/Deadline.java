@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.core.consumer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 
 /// An absolute deadline for a consume call: the instant by which the work must complete. A deadline
 /// is read against a `Clock` so time-dependent behaviour is testable with a fixed or offset clock.
@@ -15,9 +16,7 @@ public record Deadline(Instant at) {
 
     /// Validates that the instant is present.
     public Deadline {
-        if (at == null) {
-            throw new IllegalArgumentException("deadline instant must be non-null");
-        }
+        Objects.requireNonNull(at, "at");
     }
 
     /// A deadline `budget` from now, read against `clock`.
@@ -29,9 +28,7 @@ public record Deadline(Instant at) {
         if (budget == null || budget.isNegative()) {
             throw new IllegalArgumentException("budget must be non-null and non-negative");
         }
-        if (clock == null) {
-            throw new IllegalArgumentException("clock must be non-null");
-        }
+        Objects.requireNonNull(clock, "clock");
         return new Deadline(clock.instant().plus(budget));
     }
 
@@ -48,9 +45,7 @@ public record Deadline(Instant at) {
     /// @param clock the clock to read now from
     /// @return the remaining duration
     public Duration remaining(Clock clock) {
-        if (clock == null) {
-            throw new IllegalArgumentException("clock must be non-null");
-        }
+        Objects.requireNonNull(clock, "clock");
         return Duration.between(clock.instant(), at);
     }
 
@@ -59,9 +54,7 @@ public record Deadline(Instant at) {
     /// @param clock the clock to read now from
     /// @return true once now is at or past the deadline
     public boolean isExpired(Clock clock) {
-        if (clock == null) {
-            throw new IllegalArgumentException("clock must be non-null");
-        }
+        Objects.requireNonNull(clock, "clock");
         return !clock.instant().isBefore(at);
     }
 }

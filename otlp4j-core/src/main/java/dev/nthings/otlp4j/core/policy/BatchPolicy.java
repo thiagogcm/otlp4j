@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.core.policy;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /// How a delivery queue merges the payloads waiting in it into larger requests. Sizes are in bytes of
 /// the payload's encoding, as the queue's sizer weighs them.
@@ -39,9 +40,7 @@ public record BatchPolicy(long minBytes, long maxBytes, Duration flushTimeout, L
         if (flushTimeout == null || flushTimeout.isNegative() || flushTimeout.isZero()) {
             throw new IllegalArgumentException("flushTimeout must be positive, got " + flushTimeout);
         }
-        if (metadataKeys == null) {
-            throw new IllegalArgumentException("metadataKeys must be non-null; use List.of()");
-        }
+        Objects.requireNonNull(metadataKeys, "metadataKeys");
         metadataKeys = metadataKeys.stream().map(key -> key.toLowerCase(Locale.ROOT)).distinct().toList();
     }
 

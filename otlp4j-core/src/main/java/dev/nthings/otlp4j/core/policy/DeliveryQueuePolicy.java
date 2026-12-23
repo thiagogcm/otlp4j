@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.core.policy;
 
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /// The policy of a bounded delivery queue in front of a consumer: how many bytes it may hold, how many
@@ -35,9 +36,7 @@ public record DeliveryQueuePolicy(
         if (numConsumers < 1) {
             throw new IllegalArgumentException("numConsumers must be >= 1, got " + numConsumers);
         }
-        if (overflow == null) {
-            throw new IllegalArgumentException("overflow must be non-null");
-        }
+        Objects.requireNonNull(overflow, "overflow");
         if (batch != null && batch.maxBytes() > capacityBytes) {
             throw new IllegalArgumentException("batch.maxBytes must be <= capacityBytes, got "
                     + batch.maxBytes() + " > " + capacityBytes);

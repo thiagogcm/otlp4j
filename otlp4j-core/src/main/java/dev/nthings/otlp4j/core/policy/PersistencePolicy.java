@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.policy;
 
 import java.nio.file.Path;
+import java.util.Objects;
 
 /// Keeps what a delivery queue holds on disk instead of in memory, so that it survives the process and a
 /// long outage does not fill the heap. The queue writes each payload to a file before it acknowledges it,
@@ -24,9 +25,7 @@ public record PersistencePolicy(Path directory, boolean fsync) {
 
     /// Validates the directory.
     public PersistencePolicy {
-        if (directory == null) {
-            throw new IllegalArgumentException("directory must be non-null");
-        }
+        Objects.requireNonNull(directory, "directory");
     }
 
     /// Persistence under `directory` that survives the process but not the machine, which is the upstream

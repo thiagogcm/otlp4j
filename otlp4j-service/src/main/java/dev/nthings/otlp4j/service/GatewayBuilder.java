@@ -159,9 +159,7 @@ public final class GatewayBuilder {
     /// @param options the service options
     /// @return this builder
     public GatewayBuilder service(ServiceOptions options) {
-        if (options == null) {
-            throw new IllegalArgumentException("service options must be non-null");
-        }
+        Objects.requireNonNull(options, "options");
         this.service = options;
         return this;
     }
@@ -180,9 +178,7 @@ public final class GatewayBuilder {
     /// @param base the base component context every component is created with
     /// @return the unstarted runtime
     public GatewayRuntime build(ComponentContext base) {
-        if (base == null) {
-            throw new IllegalArgumentException("base component context must be non-null");
-        }
+        Objects.requireNonNull(base, "base");
         return new GatewayCompiler(List.copyOf(components.values()), List.copyOf(pipelines.values()))
                 .compile(service, base);
     }
