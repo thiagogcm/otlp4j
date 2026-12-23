@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.zip.CRC32C;
 import org.jspecify.annotations.Nullable;
 
@@ -86,8 +85,7 @@ record SegmentRecord(int payloadLength, long bytes, long items, int payloadCrc) 
         return (int) crc.getValue();
     }
 
-    /// Encodes the client headers. The principal is not stored: it is an object of this process, and an
-    /// authentication should not outlive the request it was made for.
+    /// Encodes the client headers.
     static byte[] encodeMetadata(ClientMetadata metadata) {
         var strings = new ArrayList<byte[]>();
         var length = 0;
@@ -125,7 +123,7 @@ record SegmentRecord(int payloadLength, long bytes, long items, int payloadCrc) 
             }
             headers.put(name, values);
         }
-        return new ClientMetadata(Optional.empty(), headers);
+        return new ClientMetadata(headers);
     }
 
     private static void put(ByteBuffer out, byte[] string) {

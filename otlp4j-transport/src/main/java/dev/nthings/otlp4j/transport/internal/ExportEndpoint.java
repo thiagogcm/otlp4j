@@ -17,7 +17,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.Nullable;
@@ -118,7 +117,7 @@ final class ExportEndpoint<T, REQ extends MessageLite, RESP extends MessageLite>
             return CompletableFuture.completedStage(reply(WireFailures.rejection(failure, provenance), encoding));
         }
         var context = RequestContext.open(
-                new ClientMetadata(Optional.empty(), headers), Deadline.after(budget, clock), clock, cancelledBy);
+                new ClientMetadata(headers), Deadline.after(budget, clock), clock, cancelledBy);
         CompletionStage<DeliveryResult> dispatched;
         try {
             dispatched = dispatch.dispatch(context, PayloadWire.proto(codec, request));

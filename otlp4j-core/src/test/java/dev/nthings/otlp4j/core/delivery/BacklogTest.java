@@ -14,7 +14,6 @@ import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /// When a batch may be taken and what it holds, with an explicit clock. Batches are ready at 10 bytes,
@@ -29,7 +28,7 @@ class BacklogTest {
     }
 
     private static ClientMetadata tenant(String name) {
-        return new ClientMetadata(Optional.empty(), Map.of("x-tenant", List.of(name)));
+        return new ClientMetadata(Map.of("x-tenant", List.of(name)));
     }
 
     private static List<Long> weights(Batch<TracesData> batch) {

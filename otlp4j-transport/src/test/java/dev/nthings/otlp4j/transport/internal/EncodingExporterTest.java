@@ -17,7 +17,6 @@ import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -34,7 +33,7 @@ class EncodingExporterTest {
         var id = ComponentId.parse("out");
         var exporter = new EncodingExporter<>(
                 queue, id, TRACES, Set.of("x-tenant"), 1024 * 1024, false, (items, reason) -> { });
-        var client = new ClientMetadata(Optional.empty(),
+        var client = new ClientMetadata(
                 Map.of("x-tenant", List.of("acme"), "authorization", List.of("Bearer secret")));
 
         exporter.consume(ConsumeContext.of(client, Deadline.never()),

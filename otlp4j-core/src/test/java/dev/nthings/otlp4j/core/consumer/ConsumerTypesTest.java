@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -28,7 +27,7 @@ class ConsumerTypesTest {
         var headers = new HashMap<String, List<String>>();
         var tenantValues = new ArrayList<>(List.of("acme"));
         headers.put("x-tenant", tenantValues);
-        var metadata = new ClientMetadata(Optional.empty(), headers);
+        var metadata = new ClientMetadata(headers);
         headers.put("x-added", List.of("late"));
         assertThat(metadata.headers()).containsOnlyKeys("x-tenant");
 
@@ -39,7 +38,7 @@ class ConsumerTypesTest {
     @Test
     @DisplayName("a client header is found whatever the case it was sent or asked for in")
     void clientHeaderNamesAreCaseInsensitive() {
-        var metadata = new ClientMetadata(Optional.empty(), Map.of("X-Tenant", List.of("acme")));
+        var metadata = new ClientMetadata(Map.of("X-Tenant", List.of("acme")));
 
         assertThat(metadata.header("x-tenant")).containsExactly("acme");
         assertThat(metadata.header("X-TENANT")).containsExactly("acme");

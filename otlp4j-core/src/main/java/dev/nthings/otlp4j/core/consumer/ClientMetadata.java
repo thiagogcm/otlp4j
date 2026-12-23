@@ -1,46 +1,30 @@
 package dev.nthings.otlp4j.core.consumer;
 
-import java.security.Principal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 
-/// The request-scoped metadata a receiver captures and carries into every consume call: the
-/// authenticated principal, if any, and the selected request headers or gRPC metadata. This is what
-/// makes metadata-based routing and metadata-keyed batching expressible.
+/// The headers, or gRPC metadata, a client sent with a request. Components route, partition and forward
+/// by them.
 ///
 /// Header names are case-insensitive, so they are held in lower case, and the values of names that
 /// differ only in case are joined.
 ///
-/// @param principal the authenticated principal, or empty when unauthenticated
-/// @param headers   the selected request headers or gRPC metadata, keyed by lower-case name, values in order
-public record ClientMetadata(Optional<Principal> principal, Map<String, List<String>> headers) {
+/// @param headers the headers, keyed by lower-case name, values in order
+public record ClientMetadata(Map<String, List<String>> headers) {
 
-    private static final ClientMetadata EMPTY = new ClientMetadata(Optional.empty(), Map.of());
+    private static final ClientMetadata EMPTY = new ClientMetadata(Map.of());
 
-    /// Validates and defensively copies the components.
+    /// Copies the headers and normalizes their names.
     public ClientMetadata {
-        if (principal == null) {
-            throw new IllegalArgumentException("principal must be non-null; use Optional.empty()");
-        }
-        if (headers == null) {
-            throw new IllegalArgumentException("headers must be non-null; use Map.of()");
-        }
         var copied = new HashMap<String, List<String>>();
         for (var entry : headers.entrySet()) {
-            if (entry.getKey() == null) {
-                throw new IllegalArgumentException("header names must be non-null");
-            }
-            if (entry.getValue() == null) {
-                throw new IllegalArgumentException("header values must be non-null");
-            }
-            copied.computeIfAbsent(entry.getKey().toLowerCase(Locale.ROOT), name -> new ArrayList<>())
+            copied.computeIfAbsent(entry.getKey().toLowerCase(Locale.ROOT), _ -> new ArrayList<>())
                     .addAll(entry.getValue());
         }
-        copied.replaceAll((name, values) -> List.copyOf(values));
+        copied.replaceAll((_, values) -> List.copyOf(values));
         headers = Map.copyOf(copied);
     }
 
@@ -52,9 +36,7 @@ public record ClientMetadata(Optional<Principal> principal, Map<String, List<Str
         return headers.getOrDefault(name.toLowerCase(Locale.ROOT), List.of());
     }
 
-    /// The empty metadata: no principal, no headers.
-    ///
-    /// @return the shared empty instance
+    /// @return the metadata of a client that sent no headers
     public static ClientMetadata empty() {
         return EMPTY;
     }
