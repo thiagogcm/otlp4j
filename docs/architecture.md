@@ -12,7 +12,7 @@ Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where th
 | `otlp4j-core` | Typed signals, payloads, contexts, results, policies, the delivery queue, and component contracts | Implement processing and extensions |
 | `otlp4j-service` | Pipeline and gateway builders, validation, and lifecycle | Assemble and own processing runtimes |
 | `otlp4j-transport` | OTLP receivers and exporters | Exchange telemetry over gRPC or HTTP |
-| `otlp4j-components` | Built-in processors and span-count connector | Add configured processing stages |
+| `otlp4j-components` | Built-in processors and the span metrics connector | Add configured processing stages |
 | `otlp4j-opentelemetry` | Adapters for the official Java SDK's exporters and for gateway metrics | Feed local inputs from instrumentation; monitor a gateway |
 | `otlp4j-codec` | Domain/protobuf conversion and wire-payload reuse | Internal implementation dependency |
 | `otlp4j-proto` | Generated protobuf messages and gRPC services | Internal implementation dependency |

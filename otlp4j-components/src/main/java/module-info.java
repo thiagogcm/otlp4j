@@ -1,5 +1,5 @@
 /// The built-in gateway components and their reusable helpers, depending only on the core contracts:
-/// the memory limiter, the filter processor, and the span-count connector. No
+/// the memory limiter, the filter processor, and the span metrics connector. No
 /// transport, wire, or graph library appears on this module's surface, so a component here can be
 /// assembled into any graph without dragging a server or client runtime with it.
 ///

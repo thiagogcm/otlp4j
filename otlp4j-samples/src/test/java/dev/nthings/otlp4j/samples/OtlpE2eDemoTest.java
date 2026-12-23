@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Timeout;
 @DisplayName("OTLP end-to-end demo")
 class OtlpE2eDemoTest {
 
-    @DisplayName("demo drops a resource, filters spans, derives count, enriches the resource, and redacts")
+    @DisplayName("demo drops a resource, filters spans, derives metrics, enriches the resource, and redacts")
     @Test
     void demoTraversesTheFullPipeline() throws Exception {
         var result = OtlpE2eDemo.run();
@@ -20,8 +20,8 @@ class OtlpE2eDemoTest {
                 .as("only checkout's 3 SERVER spans should survive: the resource filter drops the "
                         + "monitor's 2 SERVER spans and the span filter drops the 2 INTERNAL spans")
                 .isEqualTo(3);
-        assertThat(result.derivedSpanCount())
-                .as("the span-count connector should count only the 3 retained spans")
+        assertThat(result.derivedCalls())
+                .as("the span metrics connector should count only the 3 retained spans")
                 .isEqualTo(3L);
         assertThat(result.enrichedEnvironment())
                 .as("the processor should have stamped deployment.environment onto the resource")

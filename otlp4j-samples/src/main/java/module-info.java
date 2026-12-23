@@ -11,7 +11,7 @@ module dev.nthings.otlp4j.samples {
     // The owned OTLP receiver and exporter runtimes, configs, and graph factories from the
     // transport module.
     requires dev.nthings.otlp4j.transport;
-    // The built-in filter and span-count connector the demo gateway pipeline wires.
+    // The built-in filter and span metrics connector the demo gateway pipeline wires.
     requires dev.nthings.otlp4j.components;
     // The adapters that report a gateway's own metrics through the OpenTelemetry SDK.
     requires dev.nthings.otlp4j.opentelemetry;

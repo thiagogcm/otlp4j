@@ -1,0 +1,148 @@
+package dev.nthings.otlp4j.components.connector;
+
+import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
+
+import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.HistogramPoint;
+import dev.nthings.otlp4j.model.InstrumentationScope;
+import dev.nthings.otlp4j.model.Metric;
+import dev.nthings.otlp4j.model.Metric.AggregationTemporality;
+import dev.nthings.otlp4j.model.MetricsData;
+import dev.nthings.otlp4j.model.NumberPoint;
+import dev.nthings.otlp4j.model.Resource;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.concurrent.TimeUnit;
+
+/// The series of a span metrics connector and the time window they are in. Not thread-safe.
+///
+/// Every emission ends the current window and starts the next one, so the windows of a delta series
+/// touch without overlapping. A series starts with the window its first span arrived in.
+final class SeriesTable {
+
+    private static final InstrumentationScope SCOPE = InstrumentationScope.of("dev.nthings.otlp4j.components");
+
+    private final AggregationTemporality temporality;
+    private final int maxSeries;
+    private final long expirationNanos;
+    private final List<Double> boundsSeconds;
+    private final String instanceId;
+
+    private Map<SeriesKey, Series> series = new HashMap<>();
+    private long windowStart;
+
+    /// @param instanceId the value of [SeriesKey#INSTANCE_ID] on every point
+    /// @param now        the start of the first window, in epoch nanoseconds
+    SeriesTable(SpanMetricsConnectorConfig config, String instanceId, long now) {
+        this.temporality = config.temporality();
+        this.maxSeries = config.maxSeries();
+        this.expirationNanos = TimeUnit.NANOSECONDS.convert(config.seriesExpiration());
+        this.boundsSeconds = config.durationBounds().stream().map(bound -> bound.toNanos() / 1e9).toList();
+        this.instanceId = instanceId;
+        this.windowStart = now;
+    }
+
+    /// Adds the durations of the spans that arrived at `now`.
+    void add(Map<SeriesKey, Durations> arrived, long now) {
+        arrived.forEach((key, durations) -> add(key, new Series(durations, windowStart, now)));
+    }
+
+    /// Ends the window at `now`. Cumulative series carry on, except those without a span for longer than
+    /// the expiration, whose last values are in this emission. Delta series start over.
+    Emission emit(long now) {
+        var end = Math.max(windowStart, now);
+        var payload = Payload.of(METRICS, metrics(end));
+        windowStart = end;
+        if (temporality == AggregationTemporality.DELTA) {
+            var ended = series;
+            series = new HashMap<>();
+            return new Emission(payload, ended);
+        }
+        series.values().removeIf(current -> end - current.lastArrival >= expirationNanos);
+        return new Emission(payload, Map.of());
+    }
+
+    /// Takes back an emission that was not delivered, so that the next one includes it.
+    void restore(Emission emission) {
+        emission.ended().forEach(this::add);
+    }
+
+    private void add(SeriesKey key, Series added) {
+        var current = series.get(key);
+        if (current == null && series.size() >= maxSeries) {
+            key = SeriesKey.Overflow.INSTANCE;
+            current = series.get(key);
+        }
+        if (current == null) {
+            series.put(key, added);
+        } else {
+            current.add(added);
+        }
+    }
+
+    private MetricsData metrics(long end) {
+        var services = new LinkedHashMap<Attributes, Points>();
+        series.forEach((key, current) -> services
+                .computeIfAbsent(key.resource(), resource -> new Points(new ArrayList<>(), new ArrayList<>()))
+                .add(current, key.attributes().with(SeriesKey.INSTANCE_ID, instanceId), boundsSeconds, end));
+        var groups = new ArrayList<MetricsData.ResourceMetrics>(services.size());
+        services.forEach((resource, points) -> groups.add(new MetricsData.ResourceMetrics(
+                Resource.of(resource), "",
+                List.of(new MetricsData.ScopeMetrics(SCOPE, "", points.metrics(temporality))))));
+        return new MetricsData(groups);
+    }
+
+    /// The metrics of one window.
+    ///
+    /// @param payload the metrics to deliver
+    /// @param ended   the series that ended with the window, needed to [#restore] it. Empty for cumulative
+    ///                series, whose next emission covers this one anyway
+    record Emission(Payload<MetricsData> payload, Map<SeriesKey, Series> ended) {}
+
+    /// One series: the durations of its spans, when it started, and when its last span arrived.
+    static final class Series {
+
+        private final Durations durations;
+        private long start;
+        private long lastArrival;
+
+        private Series(Durations durations, long start, long lastArrival) {
+            this.durations = durations;
+            this.start = start;
+            this.lastArrival = lastArrival;
+        }
+
+        private void add(Series other) {
+            durations.add(other.durations);
+            start = Math.min(start, other.start);
+            lastArrival = Math.max(lastArrival, other.lastArrival);
+        }
+    }
+
+    /// The points of one service, one of each kind per series.
+    private record Points(List<NumberPoint> calls, List<HistogramPoint> durations) {
+
+        void add(Series series, Attributes attributes, List<Double> bounds, long end) {
+            var buckets = Arrays.stream(series.durations.bucketCounts()).boxed().toList();
+            var count = Arrays.stream(series.durations.bucketCounts()).sum();
+            calls.add(NumberPoint.of(attributes, series.start, end, NumberPoint.longValue(count)));
+            durations.add(new HistogramPoint(
+                    attributes, series.start, end, count, OptionalDouble.of(series.durations.sumSeconds()),
+                    buckets, bounds, OptionalDouble.empty(), OptionalDouble.empty(), 0L, List.of()));
+        }
+
+        List<Metric> metrics(AggregationTemporality temporality) {
+            return List.of(
+                    new Metric("traces.span.metrics.calls", "Number of spans", "{span}",
+                            new Metric.Sum(calls, temporality, true), Attributes.empty()),
+                    new Metric("traces.span.metrics.duration", "Duration of spans", "s",
+                            new Metric.Histogram(durations, temporality), Attributes.empty()));
+        }
+    }
+}

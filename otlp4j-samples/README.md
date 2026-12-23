@@ -25,7 +25,7 @@ Its tests supply local destinations and verify the behavior without requiring an
 
 ## End-to-end gateway
 
-The client submits one request with spans from two services: five from `checkout` (three `SERVER` and two `INTERNAL`) and two `SERVER` spans from `synthetic-monitor`. The gateway's [built-in filter](../docs/components.md#filtering-and-routing) drops the monitor's resource group. The gateway then adds resource metadata, redacts a span attribute, retains only server spans, and fans out to trace export and span counting. The connector emits into a separate metrics pipeline.
+The client submits one request with spans from two services: five from `checkout` (three `SERVER` and two `INTERNAL`) and two `SERVER` spans from `synthetic-monitor`. The gateway's [built-in filter](../docs/components.md#filtering-and-routing) drops the monitor's resource group. The gateway then adds resource metadata, redacts a span attribute, retains only server spans, and fans out to trace export and the [span metrics connector](../docs/components.md#span-metrics). The connector emits into a separate metrics pipeline.
 
 ```mermaid
 sequenceDiagram
@@ -41,7 +41,7 @@ sequenceDiagram
         Gateway->>Backend: Export three spans
         Backend-->>Gateway: Accepted
     and Emit derived metrics
-        Gateway->>Backend: Export span count of three
+        Gateway->>Backend: Export metrics of three calls
         Backend-->>Gateway: Accepted
     end
     Gateway-->>Runner: Drained
@@ -51,12 +51,12 @@ The exporter's [batch timeout](../docs/delivery.md#batching) can also start deli
 
 Both gateway and backend receivers use ephemeral localhost ports. The test checks:
 
-| Backend value                        | Expected |
-| ------------------------------------ | -------- |
-| Retained spans                       | 3        |
-| Resource `deployment.environment`    | `demo`   |
-| Span `enduser.id`                    | `***`    |
-| Metric `otlp4j.connector.span.count` | 3        |
+| Backend value                                      | Expected |
+| -------------------------------------------------- | -------- |
+| Retained spans                                     | 3        |
+| Resource `deployment.environment`                  | `demo`   |
+| Span `enduser.id`                                  | `***`    |
+| Metric `traces.span.metrics.calls`, all operations | 3        |
 
 Run it from the repository root:
 

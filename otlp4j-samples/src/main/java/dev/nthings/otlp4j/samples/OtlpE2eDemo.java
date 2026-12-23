@@ -3,8 +3,7 @@ package dev.nthings.otlp4j.samples;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 
-import dev.nthings.otlp4j.components.connector.SpanCountConnectorConfig;
-import dev.nthings.otlp4j.components.connector.SpanCountConnectorFactory;
+import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorFactory;
 import dev.nthings.otlp4j.components.routing.FilterConfig;
 import dev.nthings.otlp4j.components.routing.FilterProcessorFactory;
 import dev.nthings.otlp4j.components.routing.MatchRule;
@@ -40,7 +39,7 @@ import org.slf4j.LoggerFactory;
 
 /// End-to-end demo: one request carrying spans from two services flows through a service-graph gateway
 /// (drop one service's resource, enrich, redact, filter, drop-empty, fan out to an OTLP exporter and a
-/// span-count connector) to a backend gateway. The resource filter and the span-count connector are
+/// span metrics connector) to a backend gateway. The resource filter and the span metrics connector are
 /// built-in components from `otlp4j-components`; the four domain transforms stay inline through the
 /// typed `ProcessorFactory.map` and `filter` helpers. The exporter batches in its own queue. Both the
 /// gateway and the backend are single [dev.nthings.otlp4j.service.GatewayBuilder] graphs booted
@@ -52,7 +51,7 @@ public final class OtlpE2eDemo {
 
     private static final String ENDUSER_ID = "enduser.id";
     private static final String REDACTED = "***";
-    private static final String DERIVED_METRIC = "otlp4j.connector.span.count";
+    private static final String CALLS_METRIC = "traces.span.metrics.calls";
     private static final String SERVICE_NAME = "service.name";
     private static final String MONITOR_SERVICE = "synthetic-monitor";
 
@@ -62,7 +61,7 @@ public final class OtlpE2eDemo {
     /// The observable outcome of one demo run - what the backend receiver ended
     /// up with.
     public record Result(
-            int spansAtBackend, long derivedSpanCount, String enrichedEnvironment, String redactedEnduserId) {
+            int spansAtBackend, long derivedCalls, String enrichedEnvironment, String redactedEnduserId) {
     }
 
     public static void main(String[] args) throws Exception {
@@ -72,10 +71,10 @@ public final class OtlpE2eDemo {
                 + "2 SERVER spans from {}.", MONITOR_SERVICE);
         log.info("Gateway pipeline: drop the {} resource -> enrich resource attribute -> "
                 + "redact enduser.id span attribute -> filter SERVER spans -> drop-empty-traces processor -> "
-                + "fan out to exporter + span count connector.", MONITOR_SERVICE);
+                + "fan out to exporter + span metrics connector.", MONITOR_SERVICE);
         log.info("Backend received:");
         log.info("  filtered spans          : {} (expected 3)", result.spansAtBackend());
-        log.info("  derived span-count metric: {} (expected 3)", result.derivedSpanCount());
+        log.info("  calls in derived metrics : {} (expected 3)", result.derivedCalls());
         log.info("  enriched resource attr   : deployment.environment={} (added by the processor)",
                 result.enrichedEnvironment());
         log.info("  redacted span attribute  : enduser.id={} (masked by the processor)",
@@ -101,7 +100,7 @@ public final class OtlpE2eDemo {
 
             // --- Gateway: receive -> drop the monitor's resource -> enrich -> redact -> filter ->
             // drop-empty -> fan out to the OTLP exporter (forwarding traces to the backend) +
-            // the span-count connector (deriving a metric into the metrics pipeline, itself exported
+            // the span metrics connector (deriving metrics into the metrics pipeline, itself exported
             // to the backend).
             gateway = buildGateway(backendPort);
             gateway.start();
@@ -139,12 +138,7 @@ public final class OtlpE2eDemo {
         var redactedEnduserId = atBackend == null
                 ? "<none>"
                 : extractEnduserId(atBackend);
-        var derivedCount = backendMetrics.stream()
-                .filter(metric -> metric.name().equals(DERIVED_METRIC))
-                .findFirst()
-                .map(OtlpE2eDemo::longValueOf)
-                .orElse(-1L);
-        return new Result(spans, derivedCount, environment, redactedEnduserId);
+        return new Result(spans, countCalls(backendMetrics), environment, redactedEnduserId);
     }
 
     // ---- graph assembly --------------------------------------------------------------------------
@@ -158,7 +152,7 @@ public final class OtlpE2eDemo {
     private static final ComponentId FILTER = ComponentId.parse("filter");
     private static final ComponentId DROP_EMPTY = ComponentId.parse("drop-empty");
     private static final ComponentId TRACES_OUT = ComponentId.parse("traces-out");
-    private static final ComponentId SPAN_COUNT = ComponentId.parse("spancount");
+    private static final ComponentId SPAN_METRICS = ComponentId.parse("span_metrics");
     private static final ComponentId METRICS_OUT = ComponentId.parse("metrics-out");
 
     /// Builds the backend graph: an OTLP/gRPC receiver on an ephemeral port feeding one capturing
@@ -188,7 +182,7 @@ public final class OtlpE2eDemo {
     /// (built through [ProcessorFactory#map] and [ProcessorFactory#filter]) whose transforms read the domain the match engine
     /// cannot express (resource mutation, span-attribute redaction, span-kind filtering, empty-batch
     /// drop), and a fan-out to the OTLP exporter forwarding traces to the backend and the built-in
-    /// [SpanCountConnectorFactory] deriving a metric that its own metrics pipeline exports to the backend
+    /// [SpanMetricsConnectorFactory] deriving metrics that their own pipeline exports to the backend
     /// too.
     private static GatewayRuntime buildGateway(int backendPort) {
         var gw = Gateway.builder();
@@ -202,12 +196,12 @@ public final class OtlpE2eDemo {
         var dropEmpty = gw.processor(
                 DROP_EMPTY, ProcessorFactory.filter("drop-empty", TRACES, traces -> traces.spanCount() > 0));
         var tracesOut = gw.exporter(TRACES_OUT, new OtlpExporterFactory(), OtlpExporterConfig.builder().port(backendPort).build());
-        var spanCount = gw.connector(SPAN_COUNT, new SpanCountConnectorFactory(), SpanCountConnectorConfig.defaults());
+        var spanMetrics = gw.connector(SPAN_METRICS, new SpanMetricsConnectorFactory());
         var metricsOut = gw.exporter(METRICS_OUT, new OtlpExporterFactory(), OtlpExporterConfig.builder().port(backendPort).build());
         gw.pipeline(PipelineId.of(TRACES),
                 p -> p.from(in).via(dropMonitor, enrich, redact, filter, dropEmpty)
-                        .to(tracesOut, spanCount));
-        gw.pipeline(PipelineId.of(METRICS), p -> p.from(spanCount).to(metricsOut));
+                        .to(tracesOut, spanMetrics));
+        gw.pipeline(PipelineId.of(METRICS), p -> p.from(spanMetrics).to(metricsOut));
         return gw.build();
     }
 
@@ -261,13 +255,13 @@ public final class OtlpE2eDemo {
         return value instanceof AttributeValue.StringValue s ? s.value() : "<none>";
     }
 
-    private static long longValueOf(Metric metric) {
-        if (metric.data() instanceof Metric.Sum sum
-                && !sum.points().isEmpty()
-                && sum.points().get(0).value() instanceof NumberPoint.LongValue longValue) {
-            return longValue.value();
-        }
-        return -1L;
+    /// The sum of the calls metric over all operations. The gateway emits it once, when it shuts down.
+    private static long countCalls(List<Metric> metrics) {
+        return metrics.stream()
+                .filter(metric -> metric.name().equals(CALLS_METRIC))
+                .flatMap(metric -> ((Metric.Sum) metric.data()).points().stream())
+                .mapToLong(point -> ((NumberPoint.LongValue) point.value()).value())
+                .sum();
     }
 
     /// One request mixing two services: the checkout spans the gateway processes and a monitor's

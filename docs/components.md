@@ -1,12 +1,12 @@
 # Built-in components
 
-Add `otlp4j-components` for reusable processors and the span-count connector. Register a factory with its default configuration or pass an explicit configuration record through a [pipeline](pipelines.md) or [gateway](gateways.md). Batching is part of the [exporter queue](delivery.md#batching), not a component.
+Add `otlp4j-components` for reusable processors and the span metrics connector. Register a factory with its default configuration or pass an explicit configuration record through a [pipeline](pipelines.md) or [gateway](gateways.md). Batching is part of the [exporter queue](delivery.md#batching), not a component.
 
 | Component | Factory | Configuration | Signals |
 | --- | --- | --- | --- |
 | Memory limiting | `MemoryLimiterProcessorFactory` | `MemoryLimiterConfig` | All four |
 | Filtering and routing | `FilterProcessorFactory` | `FilterConfig` | All four |
-| Span counting | `SpanCountConnectorFactory` | `SpanCountConnectorConfig` | Traces -> metrics |
+| Span metrics | `SpanMetricsConnectorFactory` | `SpanMetricsConnectorConfig` | Traces -> metrics |
 
 ## Memory limiting
 
@@ -65,10 +65,78 @@ To route to several destinations, [build several pipelines](gateways.md#wire-nam
 
 A payload the filter discards entirely returns `Accepted`. When some groups are kept, the result is the downstream consumer's result for the forwarded groups. A discard is a policy decision, not a queue-overflow loss, and is not added to a flush report's dropped-item count.
 
-## Span counting
+## Span metrics
 
-The connector emits one monotonic delta-sum metric per incoming trace batch. The value is the payload's span count, the unit is `{item}`, and the default name is `otlp4j.connector.span.count`. `SpanCountConnectorConfig` changes the name and description.
+The span metrics connector turns spans into the rate, errors, and duration (RED) of every operation of every service. [Wire it](gateways.md#derive-another-signal) as a sink of a trace pipeline and a source of a metrics pipeline.
 
-The metric uses an empty resource and the connector's instrumentation scope. It does not preserve per-service or per-span dimensions, compute latency histograms, or provide deduplication. Place filtering before the connector when the metric should count only retained spans.
+| Question | Metric | How to read it |
+| --- | --- | --- |
+| How often is an operation called? | `traces.span.metrics.calls`, a monotonic sum in `{span}` | Its rate |
+| How often does it fail? | The same metric | The rate of the series with `status.code` equal to `STATUS_CODE_ERROR` |
+| How long does it take? | `traces.span.metrics.duration`, a histogram in seconds | Its percentiles |
 
-Its delivery result comes from the destination metrics pipeline, so rejection there surfaces back to the trace path. See [connector wiring](gateways.md#derive-another-signal).
+The metric names, attribute names, and attribute values are those of the Collector's span metrics connector, so queries written for it work here too. One difference matters: durations are in seconds, while the Collector still defaults to milliseconds. For Jaeger's service performance monitoring, set `latency_unit` to `s`.
+
+### Series
+
+Every combination of these attributes is a series, with one point in each metric:
+
+| Attribute | Value |
+| --- | --- |
+| `service.name` | The service, when the span's resource names it |
+| `span.name` | The span name |
+| `span.kind` | `SPAN_KIND_SERVER`, `SPAN_KIND_CLIENT`, and so on |
+| `status.code` | `STATUS_CODE_UNSET`, `STATUS_CODE_OK`, or `STATUS_CODE_ERROR` |
+| Each configured dimension | The span's value for that key, or else its resource's. Left out when neither has one |
+| `otlp4j.instance.id` | A random id of the running connector. It keeps replicas of a gateway from writing to the same series; sum over it in queries |
+
+The resource of the metrics carries only `service.namespace` and `service.name`, so all instances of a service are measured together. To tell more apart, name the attributes as dimensions. A gateway that receives several environments, for example, needs `deployment.environment.name`:
+
+```java
+import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorConfig;
+import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorFactory;
+import dev.nthings.otlp4j.core.component.ComponentId;
+import java.time.Duration;
+
+var spanMetrics = graph.connector(
+        ComponentId.parse("span_metrics"),
+        new SpanMetricsConnectorFactory(),
+        SpanMetricsConnectorConfig.builder()
+                .dimensions("deployment.environment.name", "http.route")
+                .interval(Duration.ofSeconds(30))
+                .build());
+```
+
+### Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `interval` | 60 seconds | How often the metrics are emitted |
+| `temporality` | `CUMULATIVE` | Whether points count from the start of their series, as Prometheus expects, or only since the previous emission (`DELTA`) |
+| `dimensions` | None | More attributes that tell series apart |
+| `durationBounds` | 16 bounds from 0.5 ms to 60 s | The upper bounds of the histogram's buckets |
+| `maxSeries` | 10,000 | The most series kept apart |
+| `seriesExpiration` | 1 hour | How long a cumulative series is still emitted after its last span |
+
+The connector keeps its series in memory, and `maxSeries` bounds them. Once the limit is reached, spans that need a new series are counted together in one series whose only other attribute is `otel.metric.overflow`. If that series appears, look for span names or dimensions that contain identifiers, such as `GET /cart/4711`, and [rewrite them](pipelines.md) before the connector. Raise the limit only when the values are legitimate.
+
+### Delivery
+
+The connector acknowledges spans once it has aggregated them, so a failure to deliver the metrics never reaches the sender of the spans. It emits every interval, on a flush, and when the gateway shuts down.
+
+| Event | Cumulative | Delta |
+| --- | --- | --- |
+| The metrics pipeline refuses an emission retryably | The next emission covers it | It is merged into the next emission |
+| The metrics pipeline rejects an emission permanently | The next emission covers it | It is lost, and the next [flush report](delivery.md#flush-reports) or the shutdown reports it |
+| The last emission fails | The shutdown fails | The shutdown fails |
+| The process crashes | The spans since the last emission are not counted | The same |
+
+Every failed emission is logged at WARN.
+
+The connector reads every span. A request that the gateway would otherwise forward [without decoding it](architecture.md#payloads-and-wire-fidelity) is therefore decoded.
+
+### What the numbers cover
+
+- **Only the spans that arrive.** Place the connector before any stage that samples or filters spans, unless the metrics should leave those spans out. Spans that an SDK did not sample are missing from the counts.
+- **Repeated requests count again.** A sender that retries a request sends its spans twice, and the connector does not detect that.
+- **All clients together.** The metrics carry no [client headers](transport.md#forward-client-headers), so the destination cannot tell tenants from them. For metrics per tenant, [filter by header](#filtering-and-routing) into one connector for each tenant.
