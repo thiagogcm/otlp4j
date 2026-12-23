@@ -1,12 +1,12 @@
 package dev.nthings.otlp4j.core.signal;
 
+import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.LogsData;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.TracesData;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -53,19 +53,19 @@ public final class SignalDescriptor<T> {
     private final String signalName;
     private final Class<T> batchType;
     private final Function<List<T>, T> merger;
-    private final Function<T, RoutingMetadata> routing;
+    private final Function<T, List<Attributes>> resourceAttributes;
     private final ToLongFunction<T> itemCounter;
     private final BiFunction<T, Predicate<? super Resource>, T> resourceFilter;
     private final Splitter<T> splitter;
 
     private SignalDescriptor(
             String signalName, Class<T> batchType, Function<List<T>, T> merger,
-            Function<T, RoutingMetadata> routing, ToLongFunction<T> itemCounter,
+            Function<T, List<Attributes>> resourceAttributes, ToLongFunction<T> itemCounter,
             BiFunction<T, Predicate<? super Resource>, T> resourceFilter, Splitter<T> splitter) {
         this.signalName = signalName;
         this.batchType = batchType;
         this.merger = merger;
-        this.routing = routing;
+        this.resourceAttributes = resourceAttributes;
         this.itemCounter = itemCounter;
         this.resourceFilter = resourceFilter;
         this.splitter = splitter;
@@ -78,8 +78,7 @@ public final class SignalDescriptor<T> {
         return new SignalDescriptor<>(
                 signalName, batchType,
                 batches -> batch.apply(batches.stream().flatMap(each -> groups.apply(each).stream()).toList()),
-                each -> RoutingMetadata.of(
-                        groups.apply(each).stream().map(group -> resource.apply(group).attributes()).toList()),
+                each -> groups.apply(each).stream().map(group -> resource.apply(group).attributes()).toList(),
                 itemCounter, resourceFilter, splitter);
     }
 
@@ -112,9 +111,9 @@ public final class SignalDescriptor<T> {
         return itemCounter.applyAsLong(batch);
     }
 
-    /// The routing metadata of a batch, with one entry per resource group. It reads no items.
-    public RoutingMetadata routingMetadata(T batch) {
-        return routing.apply(Objects.requireNonNull(batch, "batch"));
+    /// The attributes of the resource of each resource group of a batch, in order.
+    public List<Attributes> resourceAttributes(T batch) {
+        return resourceAttributes.apply(batch);
     }
 
     /// The batch with only the resource groups `keep` accepts, or the same instance when it accepts them all.

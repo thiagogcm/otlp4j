@@ -27,10 +27,10 @@ class PayloadTest {
         var replacement = payload.withData(second);
         assertThat(replacement.data().spans()).extracting(Span::name).containsExactly("pay", "ship");
         assertThat(replacement.itemCount()).isEqualTo(2);
-        assertThat(replacement.routingMetadata().resources())
+        assertThat(replacement.resourceAttributes())
                 .extracting(resource -> resource.getString("service.name"))
                 .containsExactly("checkout");
         assertThat(payload.itemCount()).isZero();
-        assertThat(payload.routingMetadata().resources()).isEmpty();
+        assertThat(payload.resourceAttributes()).isEmpty();
     }
 }

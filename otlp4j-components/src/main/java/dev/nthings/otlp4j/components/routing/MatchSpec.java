@@ -40,9 +40,8 @@ public final class MatchSpec {
 
     /// Starts matching one payload and returns the test that decides each of its resource groups.
     ///
-    /// The returned test takes one resource group's attributes, as listed by the payload's
-    /// [routing metadata][dev.nthings.otlp4j.core.signal.RoutingMetadata#resources()], and reports
-    /// whether any alternative matches that group. Header conditions are evaluated here, once. A
+    /// The returned test takes the attributes of one resource group, as [Payload#resourceAttributes()] lists
+    /// them, and reports whether any alternative matches that group. Header conditions are evaluated here, once. A
     /// domain predicate runs at most once, and only when a resource group satisfies the rest of its
     /// rule. Use the test for this payload only, from one thread.
     ///

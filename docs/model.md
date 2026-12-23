@@ -85,7 +85,7 @@ Components exchange `Payload<T>`, which associates data with its descriptor, ite
 
 `data()` exposes the domain batch. On a received OTLP payload, the implementation can construct this view lazily. Item counts and resource routing checks do not require a full domain conversion. `withData(replacement)` returns a payload for the replacement and updates its derived metadata. `mergedWith(others)` returns one payload carrying the resource groups of several, in order.
 
-Routing metadata lists the attributes of each resource group through `resources()`, in wire order, without decoding the batch's items. A mixed-resource batch has one entry per group, and the built-in [filter](components.md#filtering-and-routing) decides each group separately.
+`Payload.resourceAttributes()` lists the attributes of each resource group, in wire order, without decoding the batch's items. A mixed-resource batch has one entry per group, and the built-in [filter](components.md#filtering-and-routing) decides each group separately.
 
 ## Profiles
 

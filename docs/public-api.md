@@ -27,7 +27,7 @@ All packages below have the prefix `dev.nthings.otlp4j.core`.
 
 | Package | Main types | Responsibility |
 | --- | --- | --- |
-| `.signal` | `SignalDescriptor<T>`, `SignalPair<I, O>`, `Payload<T>`, `RoutingMetadata`, `PayloadSizer`, `PayloadCodec<T>` | Signal identity, batch views, and payload weight and storage |
+| `.signal` | `SignalDescriptor<T>`, `SignalPair<I, O>`, `Payload<T>`, `PayloadSizer`, `PayloadCodec<T>` | Signal identity, batch views, and payload weight and storage |
 | `.consumer` | `SignalConsumer<T>`, `SignalConsumers`, `TelemetryInput<T>` | Delivery callbacks and application input |
 | `.consumer` | `ConsumeContext`, `RequestContext`, `ClientMetadata`, `Deadline` | Request metadata, time budget, cancellation |
 | `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector<I>` | Lifecycle and processing components |

@@ -5,7 +5,6 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.RoutingMetadata;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.Attributes;
@@ -156,22 +155,9 @@ public final class SignalCodec<T, REQ extends MessageLite, RESP extends MessageL
         return protoItemCount.applyAsLong(request);
     }
 
-    /// Builds the proto-free routing surface for a domain batch by reading only its resource wrappers.
-    /// No proto request is materialised. Backs [DomainRequestPayload]'s `ROUTING_METADATA` view.
-    ///
-    /// @param batch the domain batch
-    RoutingMetadata routingMetadata(T batch) {
-        return descriptor.routingMetadata(batch);
-    }
-
-    /// Builds the proto-free routing surface for a proto export request by converting only its
-    /// top-level resource attribute lists. Spans, data points, log records, and profiles are never
-    /// decoded, so no domain batch is materialised. Backs [ProtoRequestPayload]'s `ROUTING_METADATA`
-    /// view.
-    ///
-    /// @param request the proto export request
-    RoutingMetadata protoRoutingMetadata(REQ request) {
-        return RoutingMetadata.of(protoResourceAttributes.apply(request));
+    /// The attributes of the resource of each resource group, without decoding the telemetry below it.
+    List<Attributes> resourceAttributes(REQ request) {
+        return protoResourceAttributes.apply(request);
     }
 
     /// Interprets a proto export response as a [DeliveryResult] attributed to `provenance`.

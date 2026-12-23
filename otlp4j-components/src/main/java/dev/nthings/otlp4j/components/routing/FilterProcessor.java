@@ -49,7 +49,7 @@ public final class FilterProcessor<T> implements Processor<T> {
         var excluded = exclude.resourceMatcher(data, context);
         Predicate<Attributes> keep = resource -> included.test(resource) && !excluded.test(resource);
 
-        var resources = data.routingMetadata().resources();
+        var resources = data.resourceAttributes();
         if (resources.isEmpty()) {
             // Without a resource group no resource condition can hold; header and domain conditions
             // still decide whether the payload passes.

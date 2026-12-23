@@ -63,7 +63,7 @@ For wiring examples, use [Pipelines](pipelines.md) and [Gateways](gateways.md). 
 
 ## Payloads and wire fidelity
 
-`Payload<T>` is the consumer boundary. It exposes a descriptor, domain data, item count, and routing metadata. Applications work with that contract and the [immutable model](model.md), without generated messages.
+`Payload<T>` is the consumer boundary. It exposes a descriptor, domain data, item count, and the attributes of its resources. Applications work with that contract and the [immutable model](model.md), without generated messages.
 
 Received payloads can retain a parsed protobuf request. Metadata routing and forwarding reuse that request without constructing the domain batch, unless a [filter](components.md#filtering-and-routing) must drop some of a payload's resource groups. This is protobuf-object reuse, not a promise of zero-copy networking or identical complete request bytes.
 

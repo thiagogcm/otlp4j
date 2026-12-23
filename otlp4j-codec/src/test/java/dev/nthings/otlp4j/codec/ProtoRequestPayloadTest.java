@@ -81,8 +81,8 @@ class ProtoRequestPayloadTest {
         assertThat(encoded.getResourceSpansCount()).isEqualTo(1);
         assertThat(encoded.getResourceSpans(0).toByteArray()).isEqualTo(request.getResourceSpans(1).toByteArray());
         assertThat(kept.itemCount()).isEqualTo(1L);
-        assertThat(kept.routingMetadata().resources())
-                .containsExactly(payload.routingMetadata().resources().get(1));
+        assertThat(kept.resourceAttributes())
+                .containsExactly(payload.resourceAttributes().get(1));
 
         var all = payload.withData(SignalDescriptor.TRACES.filterResources(payload.data(), resource -> true));
         assertThat(all).isSameAs(payload);

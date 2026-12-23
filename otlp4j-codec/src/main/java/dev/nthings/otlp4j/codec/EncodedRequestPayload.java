@@ -4,9 +4,9 @@ import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.RoutingMetadata;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
+import dev.nthings.otlp4j.model.Attributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -50,8 +50,8 @@ final class EncodedRequestPayload<T, REQ extends MessageLite, RESP extends Messa
     }
 
     @Override
-    public RoutingMetadata routingMetadata() {
-        return decoded().routingMetadata();
+    public List<Attributes> resourceAttributes() {
+        return decoded().resourceAttributes();
     }
 
     @Override

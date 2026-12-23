@@ -1,27 +1,14 @@
 package dev.nthings.otlp4j.core.signal;
 
+import dev.nthings.otlp4j.model.Attributes;
+import java.util.List;
 import java.util.Objects;
 
-final class DomainPayload<T> implements Payload<T> {
+record DomainPayload<T>(SignalDescriptor<T> signal, T data) implements Payload<T> {
 
-    private final SignalDescriptor<T> signal;
-    private final T data;
-    private final RoutingMetadata routingMetadata;
-
-    DomainPayload(SignalDescriptor<T> signal, T data) {
-        this.signal = Objects.requireNonNull(signal, "signal");
-        this.data = Objects.requireNonNull(data, "data");
-        this.routingMetadata = signal.routingMetadata(data);
-    }
-
-    @Override
-    public SignalDescriptor<T> signal() {
-        return signal;
-    }
-
-    @Override
-    public T data() {
-        return data;
+    DomainPayload {
+        Objects.requireNonNull(signal, "signal");
+        Objects.requireNonNull(data, "data");
     }
 
     @Override
@@ -30,18 +17,18 @@ final class DomainPayload<T> implements Payload<T> {
     }
 
     @Override
-    public RoutingMetadata routingMetadata() {
-        return routingMetadata;
+    public List<Attributes> resourceAttributes() {
+        return signal.resourceAttributes(data);
     }
 
     @Override
     public Payload<T> withData(T replacement) {
-        Objects.requireNonNull(replacement, "replacement");
         return replacement == data ? this : new DomainPayload<>(signal, replacement);
     }
 
+    /// Leaves the telemetry out, which may be large and may be sensitive.
     @Override
     public String toString() {
-        return "Payload(" + signal.signalName() + ", items=" + itemCount() + ")";
+        return "Payload(" + signal + ", items=" + itemCount() + ")";
     }
 }

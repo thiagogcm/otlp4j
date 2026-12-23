@@ -3,7 +3,6 @@ package dev.nthings.otlp4j.codec;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.MessageLite;
-import dev.nthings.otlp4j.core.signal.RoutingMetadata;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.LogRecord;
 import dev.nthings.otlp4j.model.LogsData;
@@ -17,9 +16,9 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Resource routing values remain available without decoding the telemetry body.
-@DisplayName("Routing metadata parity")
-class RoutingMetadataParityTest {
+/// The attributes of the resources are available without decoding the telemetry below them.
+@DisplayName("Resource attributes of a payload")
+class ResourceAttributesTest {
 
     private static final Resource RESOURCE_A =
             Resource.of(Attributes.builder().put("service.name", "checkout").put("tenant", "acme").build());
@@ -70,12 +69,9 @@ class RoutingMetadataParityTest {
             SignalCodec<T, REQ, RESP> codec, T batch) {
         var proto = new ProtoRequestPayload<>(codec, codec.toProto(batch));
         var domain = new DomainRequestPayload<>(codec, batch);
-        RoutingMetadata protoMetadata = proto.routingMetadata();
-        RoutingMetadata domainMetadata = domain.routingMetadata();
 
-        for (var metadata : List.of(protoMetadata, domainMetadata)) {
-            assertThat(metadata.resources()).containsExactly(RESOURCE_A.attributes(), RESOURCE_B.attributes());
-        }
+        assertThat(proto.resourceAttributes()).containsExactly(RESOURCE_A.attributes(), RESOURCE_B.attributes());
+        assertThat(domain.resourceAttributes()).containsExactly(RESOURCE_A.attributes(), RESOURCE_B.attributes());
         assertThat(proto.dataMaterialized()).isFalse();
     }
 }
