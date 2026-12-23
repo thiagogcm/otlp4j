@@ -217,7 +217,7 @@ class FilterProcessorTest {
                 profiles("billing", "1112131415161718191a1b1c1d1e1f20")));
         var profilesNext = new RecordingConsumer<ProfilesData>();
         var processor = new FilterProcessor<>(
-                ComponentId.parse("filter"), SignalDescriptor.PROFILES, service("billing"), MatchSpec.none(),
+                ComponentId.parse("filter"), SignalDescriptor.PROFILES, FilterConfig.keep(service("billing")),
                 profilesNext);
 
         processor.consume(CTX, Payload.of(SignalDescriptor.PROFILES, batch)).toCompletableFuture().join();
@@ -258,6 +258,7 @@ class FilterProcessorTest {
     }
 
     private FilterProcessor<TracesData> filterProcessor(MatchSpec include, MatchSpec exclude) {
-        return new FilterProcessor<>(ComponentId.parse("filter"), SignalDescriptor.TRACES, include, exclude, next);
+        return new FilterProcessor<>(
+                ComponentId.parse("filter"), SignalDescriptor.TRACES, new FilterConfig(include, exclude), next);
     }
 }

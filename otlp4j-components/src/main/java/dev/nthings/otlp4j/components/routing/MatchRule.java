@@ -1,156 +1,142 @@
 package dev.nthings.otlp4j.components.routing;
 
-import dev.nthings.otlp4j.core.consumer.ConsumeContext;
+import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.Attributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
-/// One conjunction of resource-attribute, client-header, and optional domain conditions. A rule
-/// without conditions matches everything; that explicit rule is the building block for a catch-all
-/// [MatchSpec].
+/// Conditions that must all hold. A rule without conditions matches everything.
 ///
-/// The conditions apply at two levels. Resource-attribute conditions are tested against each resource
-/// group of a payload separately, so a rule can match some groups of a mixed-resource payload and not
-/// others. Header conditions and the domain predicate describe the whole request, so they hold for
-/// every resource group or for none. Resource and header checks never decode the domain; a domain
-/// predicate is the deliberate opt-in to [Payload#data()].
+/// Conditions on resource attributes are tested against each resource group of a payload on its own, so
+/// they can hold for some groups and not for others. Those on client headers and on the batch hold for the
+/// whole payload or not at all. Only a condition on the batch decodes the payload.
 public final class MatchRule {
 
-    private static final MatchRule MATCH_ALL = new MatchRule(List.of(), List.of(), Optional.empty());
+    private static final MatchRule MATCH_ALL = builder().build();
+
+    /// A condition on the string that goes by `key`.
+    private record Condition(String key, Predicate<String> value) {
+
+        private Condition {
+            if (key.isBlank()) {
+                throw new IllegalArgumentException("a condition needs a key");
+            }
+        }
+    }
 
     private final List<Condition> resourceAttributes;
     private final List<Condition> headers;
-    private final Optional<Predicate<Object>> domainPredicate;
+    private final @Nullable Predicate<Object> domainPredicate;
 
-    private MatchRule(
-            List<Condition> resourceAttributes,
-            List<Condition> headers,
-            Optional<Predicate<Object>> domainPredicate) {
-        this.resourceAttributes = List.copyOf(resourceAttributes);
-        this.headers = List.copyOf(headers);
-        this.domainPredicate = domainPredicate;
+    private MatchRule(Builder builder) {
+        this.resourceAttributes = List.copyOf(builder.resourceAttributes);
+        this.headers = List.copyOf(builder.headers);
+        this.domainPredicate = builder.domainPredicate;
     }
 
-    /// Returns an explicit catch-all rule.
+    /// Matches everything.
     public static MatchRule matchAll() {
         return MATCH_ALL;
     }
 
-    /// Starts building a conjunction.
+    /// Starts a rule without conditions.
     public static Builder builder() {
         return new Builder();
     }
 
-    /// Returns whether every header condition holds for the request.
-    boolean matchesHeaders(ConsumeContext context) {
-        for (var condition : headers) {
-            if (context.metadata().header(condition.key()).stream().noneMatch(condition::matches)) {
-                return false;
-            }
-        }
-        return true;
+    boolean matchesHeaders(ClientMetadata client) {
+        return headers.stream().allMatch(
+                condition -> client.header(condition.key()).stream().anyMatch(condition.value()));
     }
 
-    /// Returns whether every resource-attribute condition holds for one resource's attributes. A
-    /// condition holds only for a string-valued attribute.
-    boolean matchesResource(Attributes resource) {
+    private boolean matchesResource(Attributes resource) {
         for (var condition : resourceAttributes) {
             var value = resource.getString(condition.key());
-            if (value == null || !condition.matches(value)) {
+            if (value == null || !condition.value().test(value)) {
                 return false;
             }
         }
         return true;
     }
 
-    /// Returns whether the domain predicate, if any, accepts the payload's domain batch.
-    boolean matchesDomain(Payload<?> payload) {
-        return domainPredicate.isEmpty() || domainPredicate.get().test(payload.data());
-    }
+    /// The test for the resource groups of `payload`, headers aside. It tests the batch at most once, and
+    /// only when a resource group meets the other conditions.
+    Predicate<Attributes> matcher(Payload<?> payload) {
+        if (domainPredicate == null) {
+            return this::matchesResource;
+        }
+        return new Predicate<>() {
 
-    private static final class Condition {
-        private final String key;
-        private final String pattern;
-        private final @Nullable Pattern compiled;
+            private @Nullable Boolean batchMatches;
 
-        private Condition(String key, String pattern, boolean regex) {
-            if (key == null || key.isBlank()) {
-                throw new IllegalArgumentException("condition key must be non-blank");
+            @Override
+            public boolean test(Attributes resource) {
+                if (!matchesResource(resource)) {
+                    return false;
+                }
+                if (batchMatches == null) {
+                    batchMatches = domainPredicate.test(payload.data());
+                }
+                return batchMatches;
             }
-            Objects.requireNonNull(pattern, "pattern");
-            this.key = key;
-            this.pattern = pattern;
-            this.compiled = regex ? Pattern.compile(pattern) : null;
-        }
-
-        static Condition exact(String key, String value) {
-            return new Condition(key, value, false);
-        }
-
-        static Condition regex(String key, String pattern) {
-            return new Condition(key, pattern, true);
-        }
-
-        String key() {
-            return key;
-        }
-
-        boolean matches(String candidate) {
-            return compiled == null ? pattern.equals(candidate) : compiled.matcher(candidate).matches();
-        }
+        };
     }
 
-    /// A builder for one all-of rule.
+    /// Collects the conditions of a rule.
     public static final class Builder {
+
         private final List<Condition> resourceAttributes = new ArrayList<>();
         private final List<Condition> headers = new ArrayList<>();
-        private Optional<Predicate<Object>> domainPredicate = Optional.empty();
+        private @Nullable Predicate<Object> domainPredicate;
 
         private Builder() {}
 
-        /// Requires an exact string value for a resource attribute, tested per resource group.
+        /// Requires the resource attribute `key` to be the string `value`.
         public Builder resourceAttribute(String key, String value) {
-            resourceAttributes.add(Condition.exact(key, value));
+            resourceAttributes.add(new Condition(key, exactly(value)));
             return this;
         }
 
-        /// Requires a resource attribute's string value to fully match a regular expression, tested per
-        /// resource group.
+        /// Requires the resource attribute `key` to be a string that `pattern` matches as a whole.
         public Builder resourceAttributeRegex(String key, String pattern) {
-            resourceAttributes.add(Condition.regex(key, pattern));
+            resourceAttributes.add(new Condition(key, matching(pattern)));
             return this;
         }
 
-        /// Requires at least one exact client-header value. The header name is case-insensitive.
+        /// Requires a client header `key`, in any case, with the value `value` among its values.
         public Builder header(String key, String value) {
-            headers.add(Condition.exact(key, value));
+            headers.add(new Condition(key, exactly(value)));
             return this;
         }
 
-        /// Requires at least one client-header value matching a full regular expression. The header name is
-        /// case-insensitive.
+        /// Requires a client header `key`, in any case, with a value that `pattern` matches as a whole.
         public Builder headerRegex(String key, String pattern) {
-            headers.add(Condition.regex(key, pattern));
+            headers.add(new Condition(key, matching(pattern)));
             return this;
         }
 
-        /// Adds the deliberate domain-materialising escape hatch. The predicate receives the whole
-        /// batch, so it holds for every resource group of a payload or for none.
+        /// Requires `predicate` to accept the batch, which decodes the payload.
         public Builder domainPredicate(Predicate<Object> predicate) {
-            Objects.requireNonNull(predicate, "predicate");
-            domainPredicate = Optional.of(predicate);
+            domainPredicate = Objects.requireNonNull(predicate, "predicate");
             return this;
         }
 
-        /// Builds an immutable rule.
+        /// Builds the rule.
         public MatchRule build() {
-            return new MatchRule(resourceAttributes, headers, domainPredicate);
+            return new MatchRule(this);
+        }
+
+        private static Predicate<String> exactly(String value) {
+            return Objects.requireNonNull(value, "value")::equals;
+        }
+
+        private static Predicate<String> matching(String pattern) {
+            return Pattern.compile(pattern).asMatchPredicate();
         }
     }
 }

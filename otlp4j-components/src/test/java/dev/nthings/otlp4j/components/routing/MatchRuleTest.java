@@ -156,6 +156,6 @@ class MatchRuleTest {
     /// Whether `rule` matches the single resource group of `payload`.
     private static boolean matches(MatchRule rule, Payload<?> payload, ConsumeContext context) {
         var resource = payload.resourceAttributes().getFirst();
-        return MatchSpec.of(rule).resourceMatcher(payload, context).test(resource);
+        return MatchSpec.of(rule).matcher(payload, context).test(resource);
     }
 }
