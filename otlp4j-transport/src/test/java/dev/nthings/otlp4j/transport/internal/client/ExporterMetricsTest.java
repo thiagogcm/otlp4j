@@ -4,7 +4,7 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.codec.PayloadWire;
+import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -40,7 +40,7 @@ class ExporterMetricsTest {
 
     private final RecordingGatewayMetrics registry = new RecordingGatewayMetrics();
 
-    private static final Payload<TracesData> FOUR_SPANS = PayloadWire.encoded(Payload.of(TRACES, Fixtures.traceData(
+    private static final Payload<TracesData> FOUR_SPANS = ExportRequests.encoded(Payload.of(TRACES, Fixtures.traceData(
             Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.SERVER),
             Fixtures.span("c", Span.Kind.SERVER), Fixtures.span("d", Span.Kind.SERVER))));
 
@@ -68,7 +68,7 @@ class ExporterMetricsTest {
         assertThat(registry.counterValue(ITEMS)).isEqualTo(4);
         assertThat(registry.durations(DURATION, series(EXPORTER, outcome))).containsExactly(4_242L);
         assertThat(registry.counterValue(BYTES, GatewayMetrics.attributes(EXPORTER, TRACES)))
-                .isEqualTo(PayloadWire.size(FOUR_SPANS));
+                .isEqualTo(ExportRequests.size(FOUR_SPANS));
     }
 
     @DisplayName("a partial success splits the items and is one accepted export")

@@ -1,5 +1,9 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.LOGS;
+import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
+import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
+import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.MessageLite;
@@ -32,7 +36,7 @@ class ResourceAttributesTest {
         var batch = new TracesData(List.of(
                 new TracesData.ResourceSpans(RESOURCE_A, "", List.of(new TracesData.ScopeSpans(scope, "", List.of(span)))),
                 new TracesData.ResourceSpans(RESOURCE_B, "", List.of(new TracesData.ScopeSpans(scope, "", List.of(span))))));
-        assertParity(SignalCodec.TRACES, batch);
+        assertParity(TRACES, batch);
     }
 
     @Test
@@ -42,7 +46,7 @@ class ResourceAttributesTest {
         var batch = new MetricsData(List.of(
                 new MetricsData.ResourceMetrics(RESOURCE_A, "", List.of(new MetricsData.ScopeMetrics(scope, "", List.of(metric)))),
                 new MetricsData.ResourceMetrics(RESOURCE_B, "", List.of(new MetricsData.ScopeMetrics(scope, "", List.of(metric))))));
-        assertParity(SignalCodec.METRICS, batch);
+        assertParity(METRICS, batch);
     }
 
     @Test
@@ -52,7 +56,7 @@ class ResourceAttributesTest {
         var batch = new LogsData(List.of(
                 new LogsData.ResourceLogs(RESOURCE_A, "", List.of(new LogsData.ScopeLogs(scope, "", List.of(record)))),
                 new LogsData.ResourceLogs(RESOURCE_B, "", List.of(new LogsData.ScopeLogs(scope, "", List.of(record))))));
-        assertParity(SignalCodec.LOGS, batch);
+        assertParity(LOGS, batch);
     }
 
     @Test
@@ -62,16 +66,16 @@ class ResourceAttributesTest {
         var batch = new ProfilesData(List.of(
                 new ProfilesData.ResourceProfiles(RESOURCE_A, "", List.of(new ProfilesData.ScopeProfiles(scope, "", List.of(profile)))),
                 new ProfilesData.ResourceProfiles(RESOURCE_B, "", List.of(new ProfilesData.ScopeProfiles(scope, "", List.of(profile))))));
-        assertParity(SignalCodec.PROFILES, batch);
+        assertParity(PROFILES, batch);
     }
 
-    private static <T, REQ extends MessageLite, RESP extends MessageLite> void assertParity(
-            SignalCodec<T, REQ, RESP> codec, T batch) {
-        var proto = new ProtoRequestPayload<>(codec, codec.toProto(batch));
-        var domain = new DomainRequestPayload<>(codec, batch);
+    private static <T, REQ extends MessageLite> void assertParity(
+            RequestMapper<T, REQ> mapper, T batch) {
+        var proto = new ProtoRequestPayload<>(mapper, mapper.toProto(batch));
+        var domain = new DomainRequestPayload<>(mapper, batch);
 
         assertThat(proto.resourceAttributes()).containsExactly(RESOURCE_A.attributes(), RESOURCE_B.attributes());
         assertThat(domain.resourceAttributes()).containsExactly(RESOURCE_A.attributes(), RESOURCE_B.attributes());
-        assertThat(proto.dataMaterialized()).isFalse();
+        assertThat(proto.isMapped()).isFalse();
     }
 }

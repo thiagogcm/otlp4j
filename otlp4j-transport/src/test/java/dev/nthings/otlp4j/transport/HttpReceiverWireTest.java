@@ -8,9 +8,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.google.rpc.Status;
-import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Span;
@@ -46,8 +47,8 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 @DisplayName("OTLP/HTTP receiver")
 class HttpReceiverWireTest {
 
-    private static final byte[] TRACE = SignalCodec.TRACES.toProto(
-            Fixtures.traceData(Fixtures.span("op", Span.Kind.SERVER))).toByteArray();
+    private static final byte[] TRACE = ExportRequests.bytes(Payload.of(
+            SignalDescriptor.TRACES, Fixtures.traceData(Fixtures.span("op", Span.Kind.SERVER)))).toByteArray();
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();

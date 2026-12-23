@@ -1,10 +1,9 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
-import com.google.protobuf.MessageLite;
-import dev.nthings.otlp4j.codec.SignalCodec;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import java.io.IOException;
@@ -62,8 +61,8 @@ public final class OtlpServer {
         }
         var control = new AdmissionControl(config, telemetry, id);
         try {
-            var endpoints = SignalCodec.values().stream()
-                    .<ExportEndpoint<?, ?, ?>>map(codec -> endpoint(codec, control))
+            var endpoints = SignalDescriptor.values().stream()
+                    .<ExportEndpoint<?>>map(signal -> endpoint(signal, control))
                     .toList();
             var starting = wireServer(endpoints);
             starting.start();
@@ -77,18 +76,16 @@ public final class OtlpServer {
         log.info("OTLP server ({}) listening on port {}", config.protocol(), server.port());
     }
 
-    private WireServer wireServer(List<ExportEndpoint<?, ?, ?>> endpoints) {
+    private WireServer wireServer(List<ExportEndpoint<?>> endpoints) {
         return switch (config.protocol()) {
             case GRPC -> new GrpcServer(config, endpoints);
             case HTTP -> new HttpServer(config, endpoints);
         };
     }
 
-    private <T, REQ extends MessageLite, RESP extends MessageLite> ExportEndpoint<T, REQ, RESP> endpoint(
-            SignalCodec<T, REQ, RESP> codec, AdmissionControl admission) {
-        var signal = codec.descriptor();
+    private <T> ExportEndpoint<T> endpoint(SignalDescriptor<T> signal, AdmissionControl admission) {
         var consumer = consumers.signals().contains(signal) ? consumers.consumer(signal) : null;
-        return new ExportEndpoint<>(codec, new SignalSource<>(signal, id, consumer, telemetry), admission, clock);
+        return new ExportEndpoint<>(signal, new SignalSource<>(signal, id, consumer, telemetry), admission, clock);
     }
 
     /// Lets the main method of an application start a receiver and return. The network threads do not

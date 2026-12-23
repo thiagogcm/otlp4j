@@ -1,12 +1,12 @@
 package dev.nthings.otlp4j.transport;
 
-import dev.nthings.otlp4j.codec.PayloadWire;
+import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
 
 /// Weighs payloads by the size of their OTLP request, for a queue in front of a custom exporter.
 public final class OtlpPayloadSizer {
 
-    private static final PayloadSizer EXACT = PayloadWire::size;
+    private static final PayloadSizer EXACT = ExportRequests::size;
 
     private OtlpPayloadSizer() {}
 

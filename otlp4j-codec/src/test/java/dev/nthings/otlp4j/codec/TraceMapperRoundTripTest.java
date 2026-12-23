@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.codec;
 
 import dev.nthings.otlp4j.testing.TransportFixtures;
+import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.Attributes;
@@ -75,7 +76,7 @@ class TraceMapperRoundTripTest {
     @MethodSource("spanVariants")
     void roundTripsSpanVariants(Span span) {
         var sent = Fixtures.traceData(span);
-        assertThat(TraceMapper.toDomain(TraceMapper.toProto(sent)))
+        assertThat(TRACES.toDomain(TRACES.toProto(sent)))
                 .as("toDomain(toProto(x)) must equal x for spans with/without events, links, status")
                 .isEqualTo(sent);
     }
@@ -84,7 +85,7 @@ class TraceMapperRoundTripTest {
     @Test
     void roundTripsMultipleResourcesAndScopes() {
         var sent = TransportFixtures.traceWithScopes(3);
-        assertThat(TraceMapper.toDomain(TraceMapper.toProto(sent)))
+        assertThat(TRACES.toDomain(TRACES.toProto(sent)))
                 .as("multi-resource / multi-scope trace payloads must round-trip intact")
                 .isEqualTo(sent);
     }

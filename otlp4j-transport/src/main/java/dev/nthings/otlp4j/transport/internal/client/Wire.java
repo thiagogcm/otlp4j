@@ -1,8 +1,7 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
 import com.google.protobuf.InvalidProtocolBufferException;
-import com.google.protobuf.MessageLite;
-import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.codec.ExportResponses;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -25,25 +24,18 @@ interface Wire {
 
     /// An export request that every attempt sends unchanged.
     ///
-    /// @param codec      reads the response too
     /// @param body       the encoded, and when configured compressed, message
     /// @param headers    the request headers by lower-case name
     /// @param provenance the exporter and signal the result is attributed to
-    record Request(SignalCodec<?, ?, ?> codec, byte[] body, Map<String, List<String>> headers,
-            Provenance provenance) {
+    record Request(byte[] body, Map<String, List<String>> headers, Provenance provenance) {
 
         SignalDescriptor<?> signal() {
-            return codec.descriptor();
+            return provenance.signal();
         }
 
         /// Reads the encoded response of an endpoint that took the request.
         DeliveryResult resultOf(byte[] response) throws InvalidProtocolBufferException {
-            return resultOf(codec, response);
-        }
-
-        private <RESP extends MessageLite> DeliveryResult resultOf(SignalCodec<?, ?, RESP> codec, byte[] response)
-                throws InvalidProtocolBufferException {
-            return codec.deliveryResult(codec.parseResponse(response), provenance);
+            return ExportResponses.decode(response, provenance);
         }
     }
 

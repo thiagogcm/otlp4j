@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.LOGS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.AttributeValue;
@@ -58,7 +59,7 @@ class LogsMapperRoundTripTest {
     @MethodSource("logRecordVariants")
     void roundTripsLogRecordVariants(LogRecord record) {
         var sent = Fixtures.logsData(record);
-        assertThat(LogsMapper.toDomain(LogsMapper.toProto(sent)))
+        assertThat(LOGS.toDomain(LOGS.toProto(sent)))
                 .as("toDomain(toProto(x)) must equal x for every log-record body / id variant")
                 .isEqualTo(sent);
     }

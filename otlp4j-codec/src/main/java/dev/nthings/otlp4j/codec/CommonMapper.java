@@ -5,7 +5,6 @@ import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
-import dev.nthings.otlp4j.core.result.DeliveryResult;
 import io.opentelemetry.proto.common.v1.AnyValue;
 import io.opentelemetry.proto.common.v1.ArrayValue;
 import io.opentelemetry.proto.common.v1.KeyValue;
@@ -17,52 +16,26 @@ import java.util.List;
 import java.util.function.IntFunction;
 import org.jspecify.annotations.Nullable;
 
-/// Maps OTLP common/resource types between proto and domain, in both directions.
-///
-/// Internal. Part of the transport layer; not public API. Generated proto
-/// classes are confined to this package and never escape into domain or high-level layers.
+/// Maps what all signals share: ids, attributes, resources and scopes.
 final class CommonMapper {
 
     private static final HexFormat HEX = HexFormat.of();
 
-    /// The string lookup of a signal without a `ProfilesDictionary`, whose references mean nothing:
-    /// OTLP requires such a signal to process them as absent or empty.
+    /// Looks strings up for the signals that have no `ProfilesDictionary`. OTLP has them read a reference to one
+    /// as absent.
     private static final IntFunction<@Nullable String> NO_STRINGS = index -> null;
 
     private CommonMapper() {}
 
-    // --- proto -> domain ---
-
-    /// Renders a trace/span/profile ID as lowercase-hex.
-    public static String hex(ByteString bytes) {
+    static String hex(ByteString bytes) {
         return bytes.isEmpty() ? "" : HEX.formatHex(bytes.toByteArray());
     }
 
-    /// Interprets the partial-success fields of an OTLP export response as a [DeliveryResult],
-    /// attributing the outcome to `provenance`. Shared by all four signal mappers.
-    ///
-    /// A rejected count or a message makes the result partial, so a server's warning about a request it
-    /// fully accepted is kept. Without either, the request was fully accepted: OTLP gives an empty
-    /// partial-success block the same meaning as an absent one, and some servers always send it. Partial
-    /// success is terminal and is never retried.
-    ///
-    /// @param rejectedItems the rejected item count
-    /// @param errorMessage  the partial-success error message
-    /// @param provenance    the provenance to attribute the result to
-    public static DeliveryResult deliveryResult(
-            long rejectedItems, String errorMessage, dev.nthings.otlp4j.core.result.Provenance provenance) {
-        if (rejectedItems == 0 && errorMessage.isEmpty()) {
-            return DeliveryResult.accepted(provenance);
-        }
-        return DeliveryResult.partial(rejectedItems, errorMessage, provenance);
-    }
-
-    public static Attributes attributes(List<KeyValue> keyValues) {
+    static Attributes attributes(List<KeyValue> keyValues) {
         return attributes(keyValues, NO_STRINGS);
     }
 
-    /// Maps attributes that may refer to a `ProfilesDictionary` string table through `strings`, which
-    /// answers `null` for a reference it cannot resolve.
+    /// @param strings resolves a reference to a string table, to null when it cannot
     static Attributes attributes(List<KeyValue> keyValues, IntFunction<@Nullable String> strings) {
         if (keyValues.isEmpty()) {
             return Attributes.empty();
@@ -82,11 +55,10 @@ final class CommonMapper {
         return key == null ? kv.getKey() : key;
     }
 
-    public static AttributeValue attributeValue(AnyValue value) {
+    static AttributeValue attributeValue(AnyValue value) {
         return attributeValue(value, NO_STRINGS);
     }
 
-    /// Maps a value that may refer to a `ProfilesDictionary` string table through `strings`.
     static AttributeValue attributeValue(AnyValue value, IntFunction<@Nullable String> strings) {
         return switch (value.getValueCase()) {
             case STRING_VALUE -> AttributeValue.of(value.getStringValue());
@@ -117,7 +89,7 @@ final class CommonMapper {
         };
     }
 
-    public static Resource resource(io.opentelemetry.proto.resource.v1.Resource resource) {
+    static Resource resource(io.opentelemetry.proto.resource.v1.Resource resource) {
         return resource(resource, NO_STRINGS);
     }
 
@@ -127,8 +99,7 @@ final class CommonMapper {
                 attributes(resource.getAttributesList(), strings), resource.getDroppedAttributesCount());
     }
 
-    public static InstrumentationScope scope(
-            io.opentelemetry.proto.common.v1.InstrumentationScope scope) {
+    static InstrumentationScope scope(io.opentelemetry.proto.common.v1.InstrumentationScope scope) {
         return scope(scope, NO_STRINGS);
     }
 
@@ -141,25 +112,18 @@ final class CommonMapper {
                 scope.getDroppedAttributesCount());
     }
 
-    // --- domain -> proto ---
-
-    /// Parses a lowercase-hex ID back into wire bytes. Empty string yields empty bytes.
-    public static ByteString bytes(String hex) {
+    static ByteString bytes(String hex) {
         return hex.isEmpty() ? ByteString.EMPTY : ByteString.copyFrom(HEX.parseHex(hex));
     }
 
-    public static List<KeyValue> toKeyValues(Attributes attributes) {
+    static List<KeyValue> toKeyValues(Attributes attributes) {
         var result = new ArrayList<KeyValue>(attributes.size());
-        attributes
-                .asMap()
-                .forEach((key, value) -> result.add(KeyValue.newBuilder()
-                        .setKey(key)
-                        .setValue(toAnyValue(value))
-                        .build()));
+        attributes.asMap().forEach((key, value) ->
+                result.add(KeyValue.newBuilder().setKey(key).setValue(toAnyValue(value)).build()));
         return result;
     }
 
-    public static AnyValue toAnyValue(AttributeValue value) {
+    static AnyValue toAnyValue(AttributeValue value) {
         return switch (value) {
             case AttributeValue.StringValue(var s) -> AnyValue.newBuilder().setStringValue(s).build();
             case AttributeValue.BoolValue(var b) -> AnyValue.newBuilder().setBoolValue(b).build();
@@ -185,11 +149,10 @@ final class CommonMapper {
         };
     }
 
-    public static io.opentelemetry.proto.resource.v1.Resource toProtoResource(Resource resource) {
+    static io.opentelemetry.proto.resource.v1.Resource toProtoResource(Resource resource) {
         return toProtoResource(resource, toKeyValues(resource.attributes()));
     }
 
-    /// Maps `resource` with its attributes already encoded as `attributes`.
     static io.opentelemetry.proto.resource.v1.Resource toProtoResource(Resource resource, List<KeyValue> attributes) {
         return io.opentelemetry.proto.resource.v1.Resource.newBuilder()
                 .addAllAttributes(attributes)
@@ -197,12 +160,10 @@ final class CommonMapper {
                 .build();
     }
 
-    public static io.opentelemetry.proto.common.v1.InstrumentationScope toProtoScope(
-            InstrumentationScope scope) {
+    static io.opentelemetry.proto.common.v1.InstrumentationScope toProtoScope(InstrumentationScope scope) {
         return toProtoScope(scope, toKeyValues(scope.attributes()));
     }
 
-    /// Maps `scope` with its attributes already encoded as `attributes`.
     static io.opentelemetry.proto.common.v1.InstrumentationScope toProtoScope(
             InstrumentationScope scope, List<KeyValue> attributes) {
         return io.opentelemetry.proto.common.v1.InstrumentationScope.newBuilder()

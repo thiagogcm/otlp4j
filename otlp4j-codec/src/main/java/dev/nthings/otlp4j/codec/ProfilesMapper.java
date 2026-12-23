@@ -1,11 +1,13 @@
 package dev.nthings.otlp4j.codec;
 
+import com.google.protobuf.Descriptors.Descriptor;
+import com.google.protobuf.Parser;
 import com.google.protobuf.UnsafeByteOperations;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfilesData;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
-import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceResponse;
 import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
 import io.opentelemetry.proto.profiles.v1development.Sample;
 import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
@@ -14,25 +16,32 @@ import java.util.List;
 import java.util.function.IntFunction;
 import org.jspecify.annotations.Nullable;
 
-/// Maps profiles between proto and [ProfilesData].
-///
-/// Profiles use the `v1development` spec. Decoding resolves every reference into the request's
-/// `ProfilesDictionary`, and encoding builds a new dictionary holding only what the batch refers to,
-/// so the wire form of a decoded batch keeps its meaning without keeping its indices. A `Payload` that
-/// is forwarded without a change never comes here and keeps its original request.
-final class ProfilesMapper {
+/// Decoding resolves every reference into the dictionary of the request, and encoding builds a new dictionary with
+/// only what the batch refers to. So a batch keeps its meaning but not its indices.
+final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfilesServiceRequest> {
 
-    private ProfilesMapper() {}
+    @Override
+    public SignalDescriptor<ProfilesData> signal() {
+        return SignalDescriptor.PROFILES;
+    }
 
-    // --- proto item count ---
+    @Override
+    public Parser<ExportProfilesServiceRequest> parser() {
+        return ExportProfilesServiceRequest.parser();
+    }
 
-    /// Counts profiles in a proto profiles export request without decoding it to the domain, walking
-    /// the full resource then scope then profile hierarchy so the count agrees with
-    /// `ProfilesData.profileCount`.
-    ///
-    /// @param request the proto profiles export request
-    /// @return the total profile count
-    static long itemCount(ExportProfilesServiceRequest request) {
+    @Override
+    public Descriptor type() {
+        return ExportProfilesServiceRequest.getDescriptor();
+    }
+
+    @Override
+    public boolean concatenates() {
+        return false;
+    }
+
+    @Override
+    public long itemCount(ExportProfilesServiceRequest request) {
         long count = 0;
         for (var rp : request.getResourceProfilesList()) {
             for (var sp : rp.getScopeProfilesList()) {
@@ -42,24 +51,18 @@ final class ProfilesMapper {
         return count;
     }
 
-    /// The resource-level attributes of a proto profiles export request, one entry per resource in wire
-    /// order. Converts only the top-level resource attribute lists through [CommonMapper#attributes],
-    /// so the profiles are never decoded and no domain batch is materialised. Attributes may refer to
-    /// the dictionary's string table; a reference outside it reads as absent, because a payload that
-    /// only passes through must not fail on what forwarding never interprets.
-    static List<Attributes> protoResourceAttributes(ExportProfilesServiceRequest request) {
+    @Override
+    public List<Attributes> resourceAttributes(ExportProfilesServiceRequest request) {
+        // A reference outside the dictionary reads as absent: a request that is only passed on must not fail here.
         var dictionary = request.getDictionary();
         IntFunction<@Nullable String> strings = index -> ProfilesDictionaryReader.stringOrNull(dictionary, index);
-        var result = new ArrayList<Attributes>(request.getResourceProfilesCount());
-        for (var rp : request.getResourceProfilesList()) {
-            result.add(CommonMapper.attributes(rp.getResource().getAttributesList(), strings));
-        }
-        return result;
+        return request.getResourceProfilesList().stream()
+                .map(rp -> CommonMapper.attributes(rp.getResource().getAttributesList(), strings))
+                .toList();
     }
 
-    // --- proto -> domain ---
-
-    static ProfilesData toDomain(ExportProfilesServiceRequest request) {
+    @Override
+    public ProfilesData toDomain(ExportProfilesServiceRequest request) {
         var dictionary = new ProfilesDictionaryReader(request.getDictionary());
         var resourceProfiles =
                 new ArrayList<ProfilesData.ResourceProfiles>(request.getResourceProfilesCount());
@@ -69,8 +72,7 @@ final class ProfilesMapper {
         return new ProfilesData(resourceProfiles);
     }
 
-    private static ProfilesData.ResourceProfiles toDomain(
-            ResourceProfiles rp, ProfilesDictionaryReader dictionary) {
+    private static ProfilesData.ResourceProfiles toDomain(ResourceProfiles rp, ProfilesDictionaryReader dictionary) {
         var scopeProfiles =
                 new ArrayList<ProfilesData.ScopeProfiles>(rp.getScopeProfilesCount());
         for (var sp : rp.getScopeProfilesList()) {
@@ -80,8 +82,7 @@ final class ProfilesMapper {
                 CommonMapper.resource(rp.getResource(), dictionary::string), rp.getSchemaUrl(), scopeProfiles);
     }
 
-    private static ProfilesData.ScopeProfiles toDomain(
-            ScopeProfiles sp, ProfilesDictionaryReader dictionary) {
+    private static ProfilesData.ScopeProfiles toDomain(ScopeProfiles sp, ProfilesDictionaryReader dictionary) {
         var profiles = new ArrayList<Profile>(sp.getProfilesCount());
         for (var profile : sp.getProfilesList()) {
             profiles.add(toDomain(profile, dictionary));
@@ -123,19 +124,8 @@ final class ProfilesMapper {
                 sample.getTimestampsUnixNanoList());
     }
 
-    /// Interprets an OTLP profiles export response as a
-    /// [dev.nthings.otlp4j.core.result.DeliveryResult].
-    ///
-    /// @param provenance the provenance to attribute the result to
-    static dev.nthings.otlp4j.core.result.DeliveryResult deliveryResult(
-            ExportProfilesServiceResponse response, dev.nthings.otlp4j.core.result.Provenance provenance) {
-        var partial = response.getPartialSuccess();
-        return CommonMapper.deliveryResult(partial.getRejectedProfiles(), partial.getErrorMessage(), provenance);
-    }
-
-    // --- domain -> proto ---
-
-    static ExportProfilesServiceRequest toProto(ProfilesData profiles) {
+    @Override
+    public ExportProfilesServiceRequest toProto(ProfilesData profiles) {
         var dictionary = new ProfilesDictionaryWriter();
         var request = ExportProfilesServiceRequest.newBuilder();
         for (var rp : profiles.resourceProfiles()) {
@@ -147,26 +137,22 @@ final class ProfilesMapper {
         return request.build();
     }
 
-    private static ResourceProfiles toProto(
-            ProfilesData.ResourceProfiles rp, ProfilesDictionaryWriter dictionary) {
-        var builder =
-                ResourceProfiles.newBuilder()
-                        .setResource(CommonMapper.toProtoResource(
-                                rp.resource(), dictionary.references(rp.resource().attributes())))
-                        .setSchemaUrl(rp.schemaUrl());
+    private static ResourceProfiles toProto(ProfilesData.ResourceProfiles rp, ProfilesDictionaryWriter dictionary) {
+        var builder = ResourceProfiles.newBuilder()
+                .setResource(CommonMapper.toProtoResource(
+                        rp.resource(), dictionary.references(rp.resource().attributes())))
+                .setSchemaUrl(rp.schemaUrl());
         for (var sp : rp.scopeProfiles()) {
             builder.addScopeProfiles(toProto(sp, dictionary));
         }
         return builder.build();
     }
 
-    private static ScopeProfiles toProto(
-            ProfilesData.ScopeProfiles sp, ProfilesDictionaryWriter dictionary) {
-        var builder =
-                ScopeProfiles.newBuilder()
-                        .setScope(CommonMapper.toProtoScope(
-                                sp.scope(), dictionary.references(sp.scope().attributes())))
-                        .setSchemaUrl(sp.schemaUrl());
+    private static ScopeProfiles toProto(ProfilesData.ScopeProfiles sp, ProfilesDictionaryWriter dictionary) {
+        var builder = ScopeProfiles.newBuilder()
+                .setScope(CommonMapper.toProtoScope(
+                        sp.scope(), dictionary.references(sp.scope().attributes())))
+                .setSchemaUrl(sp.schemaUrl());
         for (var profile : sp.profiles()) {
             builder.addProfiles(toProto(profile, dictionary));
         }

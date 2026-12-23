@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.queue;
 
-import dev.nthings.otlp4j.codec.PayloadWire;
+import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
@@ -53,12 +53,12 @@ final class EncodingExporter<T> implements Exporter<T> {
         try {
             var forwarded = ExportHeaders.forwarded(forwardedHeaders, context.metadata());
             queued = batches ? context : new ForwardedOnly(context, new ClientMetadata(forwarded));
-            encoded = PayloadWire.encoded(data);
+            encoded = ExportRequests.encoded(data);
         } catch (RuntimeException e) {
             // Re-sending the same payload or header cannot change that.
             return refused(data, DeliveryResult.permanentFrom("failed to prepare the OTLP request", e, provenance));
         }
-        var bytes = PayloadWire.size(encoded);
+        var bytes = ExportRequests.size(encoded);
         if (bytes > maxRequestBytes && (!batches || encoded.itemCount() <= 1)) {
             return refused(data, DeliveryResult.permanent(
                     "OTLP request of " + bytes + " bytes exceeds maxRequestBytes=" + maxRequestBytes, provenance));

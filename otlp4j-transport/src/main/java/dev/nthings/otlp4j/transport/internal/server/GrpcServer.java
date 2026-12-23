@@ -1,8 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
-import dev.nthings.otlp4j.codec.DeliveryResultStatuses;
 import dev.nthings.otlp4j.codec.WireEncoding;
-import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcMethods;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcPushback;
@@ -84,7 +82,7 @@ final class GrpcServer implements WireServer {
 
     private final Server server;
 
-    GrpcServer(OtlpReceiverConfig config, List<ExportEndpoint<?, ?, ?>> endpoints) {
+    GrpcServer(OtlpReceiverConfig config, List<ExportEndpoint<?>> endpoints) {
         var builder = NettyServerBuilder.forAddress(WireServer.bindAddress(config))
                 .maxInboundMessageSize(config.maxInboundMessageSizeBytes())
                 .executor(Executors.newThreadPerTaskExecutor(
@@ -133,17 +131,17 @@ final class GrpcServer implements WireServer {
                         Status.UNAVAILABLE.withDescription("receiver at capacity"),
                         GrpcPushback.trailers(retryAfter));
                 case Reply.Malformed(var message) -> error(Status.INVALID_ARGUMENT.withDescription(message));
-                case Reply.Refused(var rejection) -> new Answer(null,
-                        status(rejection).withDescription(rejection.message()),
-                        GrpcPushback.trailers(rejection.retryAfter()));
+                case Reply.Refused refused -> new Answer(null,
+                        status(refused).withDescription(refused.rejection().message()),
+                        GrpcPushback.trailers(refused.rejection().retryAfter()));
             };
         }
 
-        private static Status status(DeliveryResult.Rejected rejection) {
-            if (rejection.isRetryable()) {
+        private static Status status(Reply.Refused refused) {
+            if (refused.rejection().isRetryable()) {
                 return Status.UNAVAILABLE;
             }
-            return DeliveryResultStatuses.isInvalidRequest(rejection) ? Status.INVALID_ARGUMENT : Status.INTERNAL;
+            return refused.blamesRequest() ? Status.INVALID_ARGUMENT : Status.INTERNAL;
         }
 
         void send(ServerCall<Body, byte[]> call) {
@@ -156,7 +154,7 @@ final class GrpcServer implements WireServer {
     }
 
     /// Runs the export calls of one signal.
-    private record Exports(ExportEndpoint<?, ?, ?> endpoint, Duration maxTimeout)
+    private record Exports(ExportEndpoint<?> endpoint, Duration maxTimeout)
             implements ServerCallHandler<Body, byte[]> {
 
         @Override

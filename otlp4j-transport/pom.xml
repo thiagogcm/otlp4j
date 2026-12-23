@@ -29,8 +29,7 @@
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-core</artifactId>
         </dependency>
-        <!-- The codec payload facade (Payloads), the signal codecs, and the delivery-result status
-             mapping the wire client and server build on. -->
+        <!-- Encodes and decodes the export requests and responses. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-codec</artifactId>

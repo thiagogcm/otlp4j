@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import com.google.rpc.Status;
-import dev.nthings.otlp4j.codec.DeliveryResultStatuses;
 import dev.nthings.otlp4j.codec.JsonResponses;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.transport.internal.protocol.OtlpHttpPaths;
@@ -35,10 +34,16 @@ record HttpAnswer(HttpResponseStatus status, Function<WireEncoding, byte[]> body
             case Reply.AtCapacity(var retryAfter) ->
                 error(HttpResponseStatus.TOO_MANY_REQUESTS, "receiver at capacity", retryAfter);
             case Reply.Malformed(var message) -> error(HttpResponseStatus.BAD_REQUEST, message);
-            case Reply.Refused(var rejection) ->
-                error(HttpResponseStatus.valueOf(DeliveryResultStatuses.httpStatus(rejection)),
-                        rejection.message(), rejection.retryAfter());
+            case Reply.Refused refused ->
+                error(status(refused), refused.rejection().message(), refused.rejection().retryAfter());
         };
+    }
+
+    private static HttpResponseStatus status(Reply.Refused refused) {
+        if (refused.rejection().isRetryable()) {
+            return HttpResponseStatus.SERVICE_UNAVAILABLE;
+        }
+        return refused.blamesRequest() ? HttpResponseStatus.BAD_REQUEST : HttpResponseStatus.INTERNAL_SERVER_ERROR;
     }
 
     private static HttpAnswer error(HttpResponseStatus status, String message, @Nullable Duration retryAfter) {
@@ -62,7 +67,9 @@ record HttpAnswer(HttpResponseStatus status, Function<WireEncoding, byte[]> body
                 .set(HttpHeaderNames.CONTENT_TYPE, OtlpHttpPaths.contentType(encoding))
                 .setInt(HttpHeaderNames.CONTENT_LENGTH, content.length);
         if (retryAfter != null) {
-            headers.set(HttpHeaderNames.RETRY_AFTER, DeliveryResultStatuses.retryAfterSeconds(retryAfter));
+            // Rounded up, since 0 asks the client to retry at once.
+            headers.set(HttpHeaderNames.RETRY_AFTER,
+                    Math.max(1, Math.ceilDiv(retryAfter.toNanos(), Duration.ofSeconds(1).toNanos())));
         }
         if (HttpResponseStatus.METHOD_NOT_ALLOWED.equals(status)) {
             headers.set(HttpHeaderNames.ALLOW, HttpMethod.POST);

@@ -1,5 +1,9 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.LOGS;
+import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
+import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
+import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.MessageLite;
@@ -29,14 +33,14 @@ class PayloadItemCountParityTest {
                 Fixtures.span("a", Span.Kind.SERVER),
                 Fixtures.span("b", Span.Kind.CLIENT),
                 Fixtures.span("c", Span.Kind.INTERNAL));
-        assertParity(SignalCodec.TRACES, batch, 3L);
+        assertParity(TRACES, batch, 3L);
     }
 
     @DisplayName("metrics data point count agrees across proto-backed and domain-backed payloads")
     @Test
     void metrics() {
         var batch = Fixtures.metricsData(Fixtures.metric("m1"), Fixtures.metric("m2"));
-        assertParity(SignalCodec.METRICS, batch, 2L);
+        assertParity(METRICS, batch, 2L);
     }
 
     @DisplayName("logs record count agrees, with more than one scope per resource")
@@ -48,7 +52,7 @@ class PayloadItemCountParityTest {
         var scopeA = new LogsData.ScopeLogs(scope, "", List.of(record, record));
         var scopeB = new LogsData.ScopeLogs(scope, "", List.of(record));
         var batch = new LogsData(List.of(new LogsData.ResourceLogs(resource, "", List.of(scopeA, scopeB))));
-        assertParity(SignalCodec.LOGS, batch, 3L);
+        assertParity(LOGS, batch, 3L);
     }
 
     @DisplayName("profiles count agrees, with more than one scope per resource")
@@ -61,14 +65,14 @@ class PayloadItemCountParityTest {
         var scopeB = new ProfilesData.ScopeProfiles(scope, "", List.of(profile));
         var batch = new ProfilesData(
                 List.of(new ProfilesData.ResourceProfiles(resource, "", List.of(scopeA, scopeB))));
-        assertParity(SignalCodec.PROFILES, batch, 3L);
+        assertParity(PROFILES, batch, 3L);
     }
 
-    private static <T, REQ extends MessageLite, RESP extends MessageLite> void assertParity(
-            SignalCodec<T, REQ, RESP> codec, T batch, long expected) {
-        var request = codec.toProto(batch);
-        var proto = new ProtoRequestPayload<>(codec, request);
-        var domain = new DomainRequestPayload<>(codec, batch);
+    private static <T, REQ extends MessageLite> void assertParity(
+            RequestMapper<T, REQ> mapper, T batch, long expected) {
+        var request = mapper.toProto(batch);
+        var proto = new ProtoRequestPayload<>(mapper, request);
+        var domain = new DomainRequestPayload<>(mapper, batch);
 
         assertThat(proto.itemCount()).as("proto-backed item count").isEqualTo(expected);
         assertThat(domain.itemCount()).as("domain-backed item count").isEqualTo(expected);

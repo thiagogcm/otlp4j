@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.Profile;
@@ -40,7 +41,7 @@ class ProfilesCodecPropertyTest {
     void profileSurvivesRoundTrip(ModelGen.Case<Profile> testCase) {
         var sent = TransportFixtures.profiles(testCase.value());
 
-        assertThat(ProfilesMapper.toDomain(ProfilesMapper.toProto(sent)))
+        assertThat(PROFILES.toDomain(PROFILES.toProto(sent)))
                 .as("seed=%d: the profile must survive the round trip", testCase.seed())
                 .isEqualTo(sent);
     }
@@ -50,11 +51,11 @@ class ProfilesCodecPropertyTest {
     @ParameterizedTest
     @MethodSource("protoRequestCases")
     void requestKeepsItsMeaning(ModelGen.Case<ExportProfilesServiceRequest> testCase) {
-        var decoded = ProfilesMapper.toDomain(testCase.value());
+        var decoded = PROFILES.toDomain(testCase.value());
 
-        var encoded = ProfilesMapper.toProto(decoded);
+        var encoded = PROFILES.toProto(decoded);
 
-        assertThat(ProfilesMapper.toDomain(encoded))
+        assertThat(PROFILES.toDomain(encoded))
                 .as("seed=%d: re-encoding must not change the meaning", testCase.seed())
                 .isEqualTo(decoded);
         var dictionary = encoded.getDictionary();
@@ -69,8 +70,8 @@ class ProfilesCodecPropertyTest {
     void encodingIsDeterministic(ModelGen.Case<Profile> testCase) {
         var batch = TransportFixtures.profiles(testCase.value());
 
-        assertThat(ProfilesMapper.toProto(ProfilesMapper.toDomain(ProfilesMapper.toProto(batch))).toByteArray())
+        assertThat(PROFILES.toProto(PROFILES.toDomain(PROFILES.toProto(batch))).toByteArray())
                 .as("seed=%d: a decoded batch must re-encode to the same bytes", testCase.seed())
-                .isEqualTo(ProfilesMapper.toProto(batch).toByteArray());
+                .isEqualTo(PROFILES.toProto(batch).toByteArray());
     }
 }

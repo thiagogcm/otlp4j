@@ -1,5 +1,7 @@
 package dev.nthings.otlp4j.codec;
 
+import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
+import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -19,6 +21,7 @@ import io.opentelemetry.proto.profiles.v1development.Sample;
 import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
 import java.util.List;
 import java.util.stream.Stream;
+import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,30 +51,30 @@ class EncodedRequestPayloadTest {
     @MethodSource("batchesOfEverySignal")
     @DisplayName("merging encoded payloads carries the telemetry of every one, in order")
     <T> void mergesEverySignal(SignalDescriptor<T> signal, List<T> batches) {
-        var payloads = batches.stream().map(batch -> PayloadWire.encoded(Payload.of(signal, batch))).toList();
+        var payloads = batches.stream().map(batch -> ExportRequests.encoded(Payload.of(signal, batch))).toList();
 
         var merged = payloads.getFirst().mergedWith(payloads.subList(1, payloads.size()));
 
         assertThat(merged.data()).isEqualTo(signal.merge(batches));
         assertThat(merged.itemCount()).isEqualTo(payloads.stream().mapToLong(Payload::itemCount).sum());
         // What the queue charges for the merged request is what is sent.
-        assertThat(PayloadWire.size(merged)).isEqualTo(PayloadWire.bytes(merged).size());
+        assertThat(ExportRequests.size(merged)).isEqualTo(ExportRequests.bytes(merged).size());
     }
 
     @Test
     @DisplayName("merging received requests keeps the fields this version does not model")
     void mergingKeepsUnknownFields() throws InvalidProtocolBufferException {
         var span = Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER));
-        var request = SignalCodec.TRACES.toProto(span);
+        var request = TRACES.toProto(span);
         var extended = request.toBuilder().setResourceSpans(0, request.getResourceSpans(0).toBuilder()
                 .setUnknownFields(UnknownFieldSet.newBuilder()
                         .mergeField(999, UnknownFieldSet.Field.newBuilder().addVarint(42).build())
                         .build())).build();
-        var received = PayloadWire.encoded(PayloadWire.proto(SignalCodec.TRACES, extended));
+        var received = ExportRequests.encoded(new ProtoRequestPayload<>(TRACES, extended));
 
-        var merged = PayloadWire.encoded(Payload.of(SignalDescriptor.TRACES, span)).mergedWith(List.of(received));
+        var merged = ExportRequests.encoded(Payload.of(SignalDescriptor.TRACES, span)).mergedWith(List.of(received));
 
-        assertThat(SignalCodec.TRACES.parseRequest(PayloadWire.bytes(merged).toByteArray()).getResourceSpansList())
+        assertThat(ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(merged)).getResourceSpansList())
                 .containsExactly(request.getResourceSpans(0), extended.getResourceSpans(0));
     }
 
@@ -83,11 +86,11 @@ class EncodedRequestPayloadTest {
                         .addProfiles(Profile.newBuilder()
                                 .addSamples(Sample.newBuilder().setStackIndex(9).addValues(1L)))))
                 .build();
-        Payload<ProfilesData> invalid = PayloadWire.encoded(PayloadWire.proto(SignalCodec.PROFILES, request));
-        var valid = PayloadWire.encoded(Payload.of(SignalDescriptor.PROFILES, Fixtures.profilesData(
+        Payload<ProfilesData> invalid = ExportRequests.encoded(new ProtoRequestPayload<>(PROFILES, request));
+        var valid = ExportRequests.encoded(Payload.of(SignalDescriptor.PROFILES, Fixtures.profilesData(
                 Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock"))));
 
-        assertThat(PayloadWire.bytes(invalid)).isEqualTo(request.toByteString());
+        assertThat(ExportRequests.bytes(invalid)).isEqualTo(request.toByteString());
         assertThatThrownBy(() -> valid.mergedWith(List.of(invalid)))
                 .isInstanceOf(UndecodablePayloadException.class);
     }
