@@ -1,15 +1,15 @@
-package dev.nthings.otlp4j.core.delivery;
+package dev.nthings.otlp4j.core.delivery.storage;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import java.io.IOException;
 import java.util.List;
 
-/// Where a [DeliveryQueue] keeps the payloads it has admitted and not finished with. The queue decides
+/// Where a delivery queue keeps the payloads it has admitted and not finished with. The queue decides
 /// what is admitted, in which order it is delivered and when it is finished; the storage only holds it.
 ///
 /// Storing takes two steps because the queue admits payloads under its lock: [#prepare] does the work
 /// that needs no lock, and [Prepared#store] what is left.
-interface QueueStorage<T> {
+public interface QueueStorage<T> {
 
     /// A payload an earlier run admitted and did not finish, and the metadata it was stored with.
     record Recovered<T>(StoredPayload<T> payload, ClientMetadata metadata) {}
@@ -47,7 +47,11 @@ interface QueueStorage<T> {
     /// discarded is recovered, and delivered again, by the next run.
     void remove(List<? extends StoredPayload<T>> finished);
 
-    /// Closes the storage. Later calls to [#remove] have no effect.
+    /// Whether [#close] has begun. From then on [#remove] has no effect, so a payload finished later is
+    /// recovered by the next run all the same.
+    boolean isClosed();
+
+    /// Closes the storage.
     ///
     /// @return the items it still holds for the next run
     long close();

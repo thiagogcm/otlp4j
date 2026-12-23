@@ -9,6 +9,7 @@ import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
 import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;

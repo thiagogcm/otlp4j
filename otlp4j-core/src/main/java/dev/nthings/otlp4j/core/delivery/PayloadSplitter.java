@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.core.delivery;
 
+import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
 import java.util.ArrayList;
 import java.util.List;

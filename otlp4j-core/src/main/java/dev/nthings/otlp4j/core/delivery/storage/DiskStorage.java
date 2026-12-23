@@ -1,4 +1,4 @@
-package dev.nthings.otlp4j.core.delivery;
+package dev.nthings.otlp4j.core.delivery.storage;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.policy.PersistencePolicy;
@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 
 /// Keeps payloads in files, so that they survive the process and do not occupy the heap: a payload costs
-/// the heap only its place in the [Backlog] until a worker reads it back.
+/// the heap only its place in the queue until a worker reads it back.
 ///
 /// The files are [Segment]s in a directory of the queue's own. New payloads go to the newest segment,
 /// and a segment that has reached `segmentBytes` is followed by another. A segment is deleted when the
@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A lock file keeps a second queue, of this process or another, out of the directory: both would deliver
 /// everything in it.
-final class DiskStorage<T> implements QueueStorage<T> {
+public final class DiskStorage<T> implements QueueStorage<T> {
 
     private static final System.Logger LOG = System.getLogger(DiskStorage.class.getName());
     private static final String LOCK = "lock";
@@ -58,13 +58,15 @@ final class DiskStorage<T> implements QueueStorage<T> {
     private long nextSegment;
     private boolean failing;
 
+    private volatile boolean closed;
+
     /// Builds a storage that touches no file until it is opened.
     ///
     /// @param directory    the queue's own directory, created when missing
     /// @param fsync        whether [#commit] waits for the storage device
     /// @param segmentBytes the size at which a segment is followed by another
     /// @param codec        encodes the payloads
-    DiskStorage(Path directory, boolean fsync, long segmentBytes, PayloadCodec<T> codec) {
+    public DiskStorage(Path directory, boolean fsync, long segmentBytes, PayloadCodec<T> codec) {
         this.directory = directory;
         this.fsync = fsync;
         this.segmentBytes = segmentBytes;
@@ -74,7 +76,7 @@ final class DiskStorage<T> implements QueueStorage<T> {
     /// The storage of the queue that `owner` identifies by its component id and signal. Sixteen segments
     /// make up the capacity, so that finished payloads do not hold much space for long, within bounds that
     /// keep both the number of open files and the rate of new ones low.
-    static <T> DiskStorage<T> of(
+    public static <T> DiskStorage<T> of(
             PersistencePolicy policy, long capacityBytes, Provenance owner, PayloadCodec<T> codec) {
         // The suffix also keeps an id such as ".." from naming another directory.
         var name = URLEncoder.encode(owner.componentId().toString(), StandardCharsets.UTF_8)
@@ -288,7 +290,13 @@ final class DiskStorage<T> implements QueueStorage<T> {
     }
 
     @Override
+    public boolean isClosed() {
+        return closed;
+    }
+
+    @Override
     public synchronized long close() {
+        closed = true;
         if (lock == null) {
             return 0;
         }

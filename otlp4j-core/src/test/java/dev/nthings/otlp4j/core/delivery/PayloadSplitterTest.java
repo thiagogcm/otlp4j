@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.core.delivery;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;

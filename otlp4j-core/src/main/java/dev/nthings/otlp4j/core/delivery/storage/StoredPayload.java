@@ -1,11 +1,11 @@
-package dev.nthings.otlp4j.core.delivery;
+package dev.nthings.otlp4j.core.delivery.storage;
 
 import dev.nthings.otlp4j.core.signal.Payload;
 import java.io.IOException;
 
-/// A payload a [DeliveryQueue] has admitted, wherever its [QueueStorage] keeps it. Its weight and item
+/// A payload a delivery queue has admitted, wherever its [QueueStorage] keeps it. Its weight and item
 /// count are at hand; the payload itself may have to be read.
-interface StoredPayload<T> {
+public interface StoredPayload<T> {
 
     /// What the payload counts against the queue's capacity.
     long bytes();

@@ -1,4 +1,4 @@
-package dev.nthings.otlp4j.core.delivery;
+package dev.nthings.otlp4j.core.delivery.storage;
 
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;

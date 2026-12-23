@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import java.util.ArrayDeque;
 import java.util.List;
 
