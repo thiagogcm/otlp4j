@@ -5,19 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.result.DeliveryResult.Accepted;
-import dev.nthings.otlp4j.core.result.DeliveryResult.Partial;
 import dev.nthings.otlp4j.core.result.DeliveryResult.Rejected;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Failures become rejections that say whether a retry can help.
 class DeliveryResultTest {
 
     private static final Provenance TRACES_EXPORTER =

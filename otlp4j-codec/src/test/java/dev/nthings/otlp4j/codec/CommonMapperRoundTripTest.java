@@ -16,9 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/// Exhaustive mapper-unit round-trip coverage for [CommonMapper] - every AttributeValue
-/// variant (including nested and empty), Attributes, the id hex helpers and
-/// the resource/scope mappers, all with no gRPC layer in the loop.
 @DisplayName("CommonMapper round-trips")
 class CommonMapperRoundTripTest {
 

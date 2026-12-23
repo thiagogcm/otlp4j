@@ -10,8 +10,6 @@ import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// A control bound to a real registry reports its in-flight load and rejections, even uncapped, and
-/// unregisters its gauges once on close.
 @DisplayName("AdmissionControl self-observability")
 class AdmissionControlMetricsTest {
 

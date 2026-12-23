@@ -8,8 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/// How [OtlpExporterConfig.Builder#endpoint(String)] resolves the port: the URL decides, falling
-/// back to the scheme's well-known port rather than the builder's gRPC/HTTP seed.
 @DisplayName("OTLP exporter endpoint URL port resolution")
 class OtlpExporterConfigEndpointTest {
 

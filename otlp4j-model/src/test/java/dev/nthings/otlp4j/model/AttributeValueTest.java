@@ -9,7 +9,6 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Attribute values isolate their source arrays and maps, and [BytesValue] compares by content.
 @DisplayName("AttributeValue")
 class AttributeValueTest {
 

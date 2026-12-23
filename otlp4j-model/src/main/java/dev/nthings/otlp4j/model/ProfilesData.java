@@ -6,11 +6,9 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
-/// A batch of profiling telemetry: the domain equivalent of an OTLP export request.
+/// A batch of profiles, grouped by [Resource] and then by [InstrumentationScope].
 ///
-/// Experimental. Profiles are still `v1development`; this type's shape may change or be removed in a
-/// future minor release without notice. Every [Profile] holds resolved values, so a batch has no shared
-/// dictionary to keep consistent: the codec builds one when the batch is encoded.
+/// Experimental: profiles are still `v1development` in OTLP, so this type may change in any release.
 public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
 
     public ProfilesData {
@@ -23,10 +21,7 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
                 List.of(new ResourceProfiles(resource, "", List.of(new ScopeProfiles(scope, "", profiles)))));
     }
 
-    /// All profiles across every resource and scope, flattened for convenient consumption.
-    ///
-    /// Allocates a fresh list on every call; on a hot path prefer [#forEachProfile] or
-    /// [#profileCount].
+    /// All profiles in the batch, as a new list. [#forEachProfile] visits them without allocating one.
     public List<Profile> profiles() {
         return resourceProfiles.stream()
                 .flatMap(rp -> rp.scopeProfiles().stream())
@@ -34,8 +29,6 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
                 .toList();
     }
 
-    /// Applies `action` to every profile across every resource and scope, in [#profiles] order
-    /// without allocating the flattened list.
     public void forEachProfile(Consumer<? super Profile> action) {
         Objects.requireNonNull(action, "action");
         for (var resource : resourceProfiles) {
@@ -47,8 +40,6 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
         }
     }
 
-    /// The total number of profiles across every resource and scope, counted without allocating the
-    /// list [#profiles] builds.
     public int profileCount() {
         var count = 0;
         for (var resource : resourceProfiles) {
@@ -59,25 +50,20 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
         return count;
     }
 
-    /// Returns this batch with every resource replaced by `mapper`'s result. Schema URLs, scopes, and
-    /// profiles are retained. Returns this instance when `mapper` returns each resource unchanged.
+    /// Replaces every resource with `mapper`'s result, which must be non-null.
     public ProfilesData mapResources(UnaryOperator<Resource> mapper) {
         Objects.requireNonNull(mapper, "mapper");
         return withResourceProfiles(Rewrites.map(resourceProfiles, group -> group.withResource(
                 Objects.requireNonNull(mapper.apply(group.resource()), "mapper returned null"))));
     }
 
-    /// Returns this batch with only the resource groups whose resource `keep` accepts. A rejected
-    /// group is removed together with its profiles. Returns this instance when `keep` accepts every
-    /// resource.
+    /// Keeps only the groups whose resource `keep` accepts. The profiles of a rejected resource go with it.
     public ProfilesData filterResources(Predicate<? super Resource> keep) {
         Objects.requireNonNull(keep, "keep");
         return withResourceProfiles(Rewrites.filter(resourceProfiles, group -> keep.test(group.resource())));
     }
 
-    /// Returns this batch with every profile replaced by `mapper`'s result, which must be non-null.
-    /// Resource and scope grouping are retained. Returns this instance when `mapper` returns each
-    /// profile unchanged.
+    /// Replaces every profile with `mapper`'s result, which must be non-null.
     public ProfilesData mapProfiles(UnaryOperator<Profile> mapper) {
         Objects.requireNonNull(mapper, "mapper");
         return withResourceProfiles(Rewrites.map(resourceProfiles, resource -> resource.withScopeProfiles(
@@ -85,10 +71,7 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
                         Rewrites.map(scope.profiles(), mapper))))));
     }
 
-    /// Returns this batch with only the profiles `keep` accepts, in their original order and grouping.
-    /// A scope or resource that loses all its profiles is removed, together with any empty scopes it
-    /// held; groups that lose nothing are kept as they are. Returns this instance when `keep` accepts
-    /// every profile.
+    /// Keeps only the profiles that `keep` accepts, and removes the groups that this leaves empty.
     public ProfilesData filterProfiles(Predicate<? super Profile> keep) {
         Objects.requireNonNull(keep, "keep");
         return withResourceProfiles(Rewrites.prune(
@@ -104,7 +87,7 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
         return replacement == resourceProfiles ? this : new ProfilesData(replacement);
     }
 
-    /// Profiles from one [Resource], grouped by instrumentation scope.
+    /// The profiles of one resource.
     public record ResourceProfiles(
             Resource resource, String schemaUrl, List<ScopeProfiles> scopeProfiles) {
         public ResourceProfiles {
@@ -120,7 +103,7 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
         }
     }
 
-    /// Profiles produced by a single [InstrumentationScope].
+    /// The profiles of one instrumentation scope.
     public record ScopeProfiles(
             InstrumentationScope scope, String schemaUrl, List<Profile> profiles) {
         public ScopeProfiles {

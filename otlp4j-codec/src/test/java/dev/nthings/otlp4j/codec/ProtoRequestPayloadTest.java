@@ -25,8 +25,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Protobuf-backed forwarding and routing stay pass-through until a
-/// typed domain operation is requested.
 @DisplayName("Proto-backed payload")
 class ProtoRequestPayloadTest {
 

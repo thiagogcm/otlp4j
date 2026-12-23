@@ -3,17 +3,10 @@ package dev.nthings.otlp4j.model;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-/// An exemplar attached to a metric data point. Mirrors
-/// the [Exemplar] proto message.
+/// A single measurement behind a metric data point, with the span in which it was recorded.
 ///
-/// An exemplar links a single metric measurement to the trace/span it was recorded under,
-/// letting a backend pivot from an aggregate series to a concrete sampled request.
-/// `filteredAttributes` are the key/values the aggregator dropped when collapsing the
-/// measurement into its series but kept on the exemplar. `spanId`/`traceId` are
-/// lowercase-hex strings - empty when the measurement was not recorded inside a sampled
-/// trace, and rejected at construction time if not valid hex. `value` reuses
-/// [NumberPoint.Value]; it may be null for an invalid exemplar whose wire `value` oneof
-/// recognized neither an integer nor a double.
+/// `filteredAttributes` holds the attributes that the aggregation dropped from the series. The ids are empty when the
+/// measurement was not made in a sampled trace. `value` is null when the sender set neither an integer nor a double.
 public record Exemplar(
         Attributes filteredAttributes,
         long epochNanos,
@@ -27,7 +20,7 @@ public record Exemplar(
         traceId = Ids.traceId(traceId);
     }
 
-    /// An exemplar not linked to a sampled trace (empty `spanId`/`traceId`).
+    /// An exemplar without a span.
     public static Exemplar of(Attributes filteredAttributes, long epochNanos, NumberPoint.@Nullable Value value) {
         return new Exemplar(filteredAttributes, epochNanos, value, "", "");
     }
@@ -36,7 +29,6 @@ public record Exemplar(
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         return new Builder()
                 .filteredAttributes(filteredAttributes)
@@ -46,8 +38,6 @@ public record Exemplar(
                 .traceId(traceId);
     }
 
-    /// Fluent builder for [Exemplar]. Fields default to empty/zero; `value` defaults to
-    /// `null` (wire value oneof was unset).
     public static final class Builder {
 
         private Attributes filteredAttributes = Attributes.empty();

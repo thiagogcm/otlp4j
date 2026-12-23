@@ -43,8 +43,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/// Proves the codec replaces dictionary references with values and back without changing what a
-/// profile says, which is the guarantee that lets batches merge and split as plain lists.
+/// The codec replaces dictionary references with values and back without changing what a profile says.
 @DisplayName("Profiles dictionary resolution")
 class ProfilesRoundTripTest {
 

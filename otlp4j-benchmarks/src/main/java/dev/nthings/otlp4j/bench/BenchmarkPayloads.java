@@ -13,16 +13,9 @@ import dev.nthings.otlp4j.model.TracesData;
 import java.util.ArrayList;
 import java.util.List;
 
-/// Builds the domain batches the benchmarks export, sized small and large, once and immutably.
-///
-/// A small batch carries a single item and a large batch carries [#LARGE_ITEM_COUNT] items, so the
-/// baseline captures both the fixed per-request overhead and the per-item marshalling and forwarding
-/// cost. All builders are pure and the returned records are immutable, so a benchmark can hold one
-/// instance for the whole trial and hand the same batch to every measured operation.
+/// Batches of one item, for the cost of a request, and of many, for the cost of an item.
 public final class BenchmarkPayloads {
 
-    /// Number of items in a large batch. Chosen large enough to dominate fixed per-request overhead
-    /// while keeping a single end-to-end operation well under a millisecond of serialization work.
     public static final int LARGE_ITEM_COUNT = 500;
 
     private static final Resource RESOURCE =
@@ -37,9 +30,6 @@ public final class BenchmarkPayloads {
     private BenchmarkPayloads() {
     }
 
-    /// A traces batch with `spanCount` spans.
-    ///
-    /// @param spanCount the number of spans
     public static TracesData traces(int spanCount) {
         var spans = new ArrayList<Span>(spanCount);
         for (int i = 0; i < spanCount; i++) {
@@ -60,9 +50,6 @@ public final class BenchmarkPayloads {
         return TracesData.of(RESOURCE, SCOPE, spans);
     }
 
-    /// A metrics batch with `metricCount` single-point gauges.
-    ///
-    /// @param metricCount the number of metrics
     public static MetricsData metrics(int metricCount) {
         var metrics = new ArrayList<Metric>(metricCount);
         for (int i = 0; i < metricCount; i++) {
@@ -83,9 +70,6 @@ public final class BenchmarkPayloads {
         return MetricsData.of(RESOURCE, SCOPE, metrics);
     }
 
-    /// A logs batch with `recordCount` records.
-    ///
-    /// @param recordCount the number of log records
     public static LogsData logs(int recordCount) {
         var records = new ArrayList<LogRecord>(recordCount);
         for (int i = 0; i < recordCount; i++) {
@@ -102,9 +86,6 @@ public final class BenchmarkPayloads {
         return LogsData.of(RESOURCE, SCOPE, records);
     }
 
-    /// The item count for a named size (`small` yields 1, `large` yields [#LARGE_ITEM_COUNT]).
-    ///
-    /// @param size the size label
     public static int itemCount(String size) {
         return switch (size) {
             case "small" -> 1;

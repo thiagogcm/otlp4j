@@ -12,9 +12,6 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/// Proves the lifecycle order: downstream-first instantiation and start, upstream-first shutdown, and
-/// rollback of every created component when a start fails. The topology is the linear chain
-/// `otlp -> batch/1 -> batch/2 -> otlpexp`, so every order is unique.
 class LifecycleOrderTest {
 
     private static final ComponentId R = ComponentId.parse("otlp");
@@ -73,7 +70,6 @@ class LifecycleOrderTest {
         assertThat(failure.component()).isEqualTo(P1);
         // otlpexp, batch/2 started; batch/1 failed; otlp never started.
         assertThat(filtered("start:")).containsExactly("otlpexp", "batch/2", "batch/1");
-        // All created components own resources, including failed and unstarted components.
         assertThat(filtered("shutdown:")).containsExactly("otlp", "batch/1", "batch/2", "otlpexp");
     }
 

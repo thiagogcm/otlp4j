@@ -17,10 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-/// Enforced mutual TLS through the transport-specific [ClientAuth] builder knob. Under
-/// [ClientAuth#REQUIRE] a certless client is rejected at
-/// the TLS handshake and a client presenting the test certificate succeeds; under [ClientAuth#OPTIONAL]
-/// a certless client still succeeds.
 @Timeout(60)
 @DisplayName("enforced mutual TLS")
 class MutualTlsTest {

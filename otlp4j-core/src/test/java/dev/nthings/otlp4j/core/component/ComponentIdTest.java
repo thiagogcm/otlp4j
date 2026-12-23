@@ -6,8 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Unit tests for [ComponentId]: the `type[/name]` parse and render round-trip and the type
-/// validation.
 class ComponentIdTest {
 
     @Test

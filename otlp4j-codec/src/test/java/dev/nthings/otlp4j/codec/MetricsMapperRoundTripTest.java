@@ -18,9 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/// Mapper-unit round-trip coverage for [MetricsMapper]: one case per `Metric.Data` kind,
-/// both `NumberPoint` value variants, and the present/absent forms of the histogram optional
-/// fields (`hasSum`/`hasMin`/`hasMax`).
 @DisplayName("MetricsMapper round-trips")
 class MetricsMapperRoundTripTest {
 

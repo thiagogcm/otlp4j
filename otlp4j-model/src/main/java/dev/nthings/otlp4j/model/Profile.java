@@ -8,19 +8,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/// A set of samples of one type collected over a period. Mirrors the `Profile` proto message with
-/// every dictionary reference resolved to its value: a [Sample] holds its [Stack], a [Location] its
-/// [Mapping] and [Line]s, and a [Line] its [Function]. A profile is therefore self-contained, and
-/// transforming, moving, or merging one cannot leave a dangling reference.
+/// Samples of one type, collected over a period.
 ///
-/// Experimental. Profiles are still `v1development`; this type's shape may change or be removed in a
-/// future minor release without notice.
+/// OTLP sends profiles with references into a dictionary. Here every reference is resolved to its value, so that a
+/// profile can be changed, moved or merged on its own.
 ///
-/// The profile id is a lowercase-hex string and is empty for an id-less profile. [#durationNanos],
-/// [Location#address], and the [Mapping] addresses are unsigned 64-bit values on the wire, carried
-/// bit-for-bit in a `long`. `attributeUnits` maps an attribute key to its UCUM unit and holds only the
-/// attributes that have one, so a unit whose attribute is gone is dropped at construction. Prefer
-/// [#builder()] over the positional constructor.
+/// The duration and the addresses are unsigned 64-bit numbers, held in a `long`. `attributeUnits` maps an attribute key
+/// to its UCUM unit, and drops the units of attributes that the profile does not have.
+///
+/// Experimental: profiles are still `v1development` in OTLP, so this type may change in any release.
 public record Profile(
         String profileId,
         long epochNanos,
@@ -38,7 +34,6 @@ public record Profile(
     private static final int MAX_SHARED_UNITS = 64;
 
     public Profile {
-        // Validate at construction, not on the export thread.
         profileId = Ids.profileId(profileId);
         Objects.requireNonNull(sampleType, "sampleType");
         Objects.requireNonNull(periodType, "periodType");
@@ -52,7 +47,6 @@ public record Profile(
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         return new Builder()
                 .profileId(profileId)
@@ -69,8 +63,7 @@ public record Profile(
                 .originalPayload(originalPayload);
     }
 
-    /// The source-format bytes this profile was converted from, or an empty array when none are
-    /// carried. The returned array is a defensive clone.
+    /// The profile in the format it was converted from, or an empty array. Each call returns a copy.
     @Override
     public byte[] originalPayload() {
         return originalPayload.clone();
@@ -126,19 +119,18 @@ public record Profile(
                 + ", originalPayload=" + originalPayload.length + " bytes]";
     }
 
-    /// Returns `units` as an immutable map that records keep without copying it, so that the samples of
-    /// a large profile can share one. `Map.copyOf` makes such a map, but it has no defense against keys
-    /// that collide and a sender chooses these, so it is used only where collisions cannot cost much.
+    /// Returns `units` as an immutable map that the records keep without copying, so that the samples of a large
+    /// profile can share it.
     ///
-    /// @param units attribute keys mapped to their units
+    /// `Map.copyOf` makes such a map but has no defense against keys that collide, and the sender chooses the keys.
+    /// It is used only for maps too small for collisions to cost much.
     public static Map<String, String> immutableUnits(Map<String, String> units) {
         return units.size() <= MAX_SHARED_UNITS
                 ? Map.copyOf(units)
                 : Collections.unmodifiableMap(new HashMap<>(units));
     }
 
-    /// Leaves out any unit that names no attribute or says nothing: a transform that removes an
-    /// attribute should not have to know whether it had a unit.
+    /// Drops the units of missing attributes, so that code that removes an attribute need not look for its unit.
     private static Map<String, String> units(Attributes attributes, Map<String, String> units) {
         Objects.requireNonNull(attributes, "attributes");
         for (var unit : units.entrySet()) {
@@ -155,7 +147,6 @@ public record Profile(
     /// The type and unit of a measured value, such as `cpu` in `nanoseconds`.
     public record ValueType(String type, String unit) {
 
-        /// A value type with neither part known.
         public static final ValueType EMPTY = new ValueType("", "");
 
         public ValueType {
@@ -164,15 +155,12 @@ public record Profile(
         }
     }
 
-    /// A program context and the observations recorded in it. Mirrors the `Sample` proto message.
+    /// What was observed in one program context. `values` are measurements of the type [Profile#sampleType], and
+    /// `timestamps` are Unix epoch nanoseconds.
     ///
-    /// `values` holds the measurements, typed by [Profile#sampleType], and `timestamps` the Unix epoch
-    /// nanoseconds of the observations. OTLP requires at least one to be populated and, when both are,
-    /// the same size with elements at the same index describing the same event; a consumer counts each
-    /// timestamp of a sample without values as one. A builder from [#builder()] enforces that shape on
-    /// what this process produces. The record does not, and neither does a builder from [#toBuilder()],
-    /// so that a sample received from a less careful sender is carried as it arrived, through a
-    /// transform too, rather than failing its batch.
+    /// OTLP requires one of the two lists, and the same size when both are present: elements at the same index describe
+    /// the same event. Without values, each timestamp counts as one. A builder from [#builder()] enforces this. The
+    /// record and [#toBuilder()] do not, so that a malformed sample from another sender does not fail its whole batch.
     public record Sample(
             Stack stack,
             Attributes attributes,
@@ -193,7 +181,6 @@ public record Profile(
             return new Builder(true);
         }
 
-        /// Returns a pre-populated [Builder] for copy-modify transforms.
         public Builder toBuilder() {
             return new Builder(false)
                     .stack(stack)
@@ -204,7 +191,6 @@ public record Profile(
                     .timestamps(timestamps);
         }
 
-        /// Fluent builder for [Sample]. Fields default to empty.
         public static final class Builder {
 
             private final boolean enforceShape;
@@ -277,10 +263,9 @@ public record Profile(
         }
     }
 
-    /// A stack trace, listed from the leaf frame outward.
+    /// A stack trace, from the innermost frame outward.
     public record Stack(List<Location> locations) {
 
-        /// A stack without frames, for a sample with no program context.
         public static final Stack EMPTY = new Stack(List.of());
 
         public Stack {
@@ -288,9 +273,7 @@ public record Profile(
         }
     }
 
-    /// One frame of a [Stack]. Mirrors the `Location` proto message.
-    ///
-    /// `lines` lists inlined functions first, so the last entry is the caller they were inlined into.
+    /// A frame of a [Stack]. `lines` lists inlined functions first, so the last entry is the caller.
     public record Location(
             Mapping mapping,
             long address,
@@ -298,7 +281,6 @@ public record Profile(
             Attributes attributes,
             Map<String, String> attributeUnits) {
 
-        /// A location with nothing known about it.
         public static final Location EMPTY = builder().build();
 
         public Location {
@@ -311,7 +293,6 @@ public record Profile(
             return new Builder();
         }
 
-        /// Returns a pre-populated [Builder] for copy-modify transforms.
         public Builder toBuilder() {
             return new Builder()
                     .mapping(mapping)
@@ -321,7 +302,6 @@ public record Profile(
                     .attributeUnits(attributeUnits);
         }
 
-        /// Fluent builder for [Location]. Every field defaults to its empty/zero value.
         public static final class Builder {
 
             private Mapping mapping = Mapping.EMPTY;
@@ -370,7 +350,7 @@ public record Profile(
         }
     }
 
-    /// A position in source code. `line` and `column` are 1-based, and 0 means unset.
+    /// A position in source code. `line` and `column` start at 1, and 0 means unknown.
     public record Line(Function function, long line, long column) {
 
         public Line {
@@ -378,11 +358,9 @@ public record Profile(
         }
     }
 
-    /// A function: its readable name, the name the system knows it by (such as a mangled name), its
-    /// source file, and its 1-based starting line, where 0 means unset.
+    /// A function. `systemName` is the name the system uses, such as a mangled one. `startLine` is 0 when unknown.
     public record Function(String name, String systemName, String filename, long startLine) {
 
-        /// A function with nothing known about it.
         public static final Function EMPTY = new Function("", "", "", 0L);
 
         public Function {
@@ -392,7 +370,7 @@ public record Profile(
         }
     }
 
-    /// The binary mapped into an address range. Mirrors the `Mapping` proto message.
+    /// A binary mapped into a range of addresses.
     public record Mapping(
             long memoryStart,
             long memoryLimit,
@@ -401,7 +379,6 @@ public record Profile(
             Attributes attributes,
             Map<String, String> attributeUnits) {
 
-        /// A mapping with nothing known about it, for a location without one.
         public static final Mapping EMPTY = builder().build();
 
         public Mapping {
@@ -413,7 +390,6 @@ public record Profile(
             return new Builder();
         }
 
-        /// Returns a pre-populated [Builder] for copy-modify transforms.
         public Builder toBuilder() {
             return new Builder()
                     .memoryStart(memoryStart)
@@ -424,7 +400,6 @@ public record Profile(
                     .attributeUnits(attributeUnits);
         }
 
-        /// Fluent builder for [Mapping]. Every field defaults to its empty/zero value.
         public static final class Builder {
 
             private long memoryStart;
@@ -472,10 +447,9 @@ public record Profile(
         }
     }
 
-    /// A pointer from a [Sample] to the span it was recorded in. Identifiers are lowercase-hex strings.
+    /// The span in which a [Sample] was recorded.
     public record Link(String traceId, String spanId) {
 
-        /// The absence of a link.
         public static final Link NONE = new Link("", "");
 
         public Link {
@@ -484,7 +458,6 @@ public record Profile(
         }
     }
 
-    /// Fluent builder for [Profile]. Every field defaults to its empty/zero value.
     public static final class Builder {
 
         private String profileId = "";

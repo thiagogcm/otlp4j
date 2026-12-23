@@ -19,10 +19,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Unit tests for the [SignalDescriptor#split] primitive, the inverse of merge: each signal partitions
-/// a batch into item-capped sub-batches, item totals and wire order are preserved, a batch at or under
-/// the cap returns a singleton of the same batch, and profiles split under a shared dictionary is
-/// lossless.
 class SignalDescriptorSplitTest {
 
     @Test

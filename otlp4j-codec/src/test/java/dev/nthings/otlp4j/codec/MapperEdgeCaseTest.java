@@ -18,7 +18,6 @@ import java.util.OptionalDouble;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// White-box unit tests for mapper behaviour that the round-trip properties cannot express.
 @DisplayName("Mapper edge cases")
 class MapperEdgeCaseTest {
 

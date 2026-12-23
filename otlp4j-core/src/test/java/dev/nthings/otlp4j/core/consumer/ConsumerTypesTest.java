@@ -17,8 +17,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Unit tests for the consumer-package value types: [ClientMetadata], [ConsumeContext], and
-/// [Deadline].
 class ConsumerTypesTest {
 
     @Test

@@ -34,15 +34,11 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 
-/// Shared fake components and factories for the graph, ordering, and diagnostic tests. They record
-/// their instantiation, start, and shutdown into a shared log so a test can assert the graph-derived
-/// order, and they can be told to fail on start to exercise rollback. Restricting a factory's
-/// supported signals exercises the signal-support diagnostics.
+/// Components that log their lifecycle, so that a test can check its order, and that fail or hang when told to.
 final class Fakes {
 
     private Fakes() {}
 
-    /// A shared, thread-safe record of lifecycle events across a set of fakes.
     static final class Log {
         private final List<String> events = new CopyOnWriteArrayList<>();
 
@@ -55,12 +51,6 @@ final class Fakes {
         }
     }
 
-    /// The one config shared by every fake, carrying the lifecycle-behaviour switches a test toggles.
-    ///
-    /// @param failStart    whether start fails
-    /// @param failShutdown whether shutdown fails
-    /// @param failFlush    whether force-flush fails
-    /// @param hangStart    whether start never returns (to force a timeout)
     record Config(boolean failStart, boolean failShutdown, boolean failFlush, boolean hangStart)
             implements ComponentConfig {
         static Config ok() {
@@ -84,7 +74,6 @@ final class Fakes {
         }
     }
 
-    /// The lifecycle the fakes share: it records each call, and fails or hangs where the config says so.
     private interface Scripted extends Component {
 
         ComponentId id();
@@ -121,8 +110,6 @@ final class Fakes {
             }
         }
     }
-
-    // ---- receiver --------------------------------------------------------------------------------
 
     record ReceiverImpl(ComponentId id, Log log, Config config, SignalConsumers consumers)
             implements Receiver, NetworkBound, Scripted {
@@ -165,8 +152,6 @@ final class Fakes {
             return new ReceiverImpl(ctx.id(), log, config, consumers);
         }
     }
-
-    // ---- processor -------------------------------------------------------------------------------
 
     record ProcessorImpl<T>(ComponentId id, Log log, Config config, SignalConsumer<T> next)
             implements Processor<T>, Scripted {
@@ -211,8 +196,6 @@ final class Fakes {
             return new ProcessorImpl<>(ctx.id(), log, config, next);
         }
     }
-
-    // ---- exporter --------------------------------------------------------------------------------
 
     record ExporterImpl<T>(
             ComponentId id, Log log, Config config, SignalDescriptor<T> signal, DeliveryResult outcome)
@@ -265,8 +248,6 @@ final class Fakes {
             return new ExporterImpl<>(ctx.id(), log, config, signal, outcome);
         }
     }
-
-    // ---- connector -------------------------------------------------------------------------------
 
     record ConnectorImpl<I>(ComponentId id, Log log, Config config, SignalPair<?, ?> pair)
             implements Connector<I>, Scripted {

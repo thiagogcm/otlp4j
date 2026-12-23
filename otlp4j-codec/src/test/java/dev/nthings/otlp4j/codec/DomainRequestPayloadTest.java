@@ -13,7 +13,6 @@ import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Domain payloads preserve telemetry when exported or replaced.
 @DisplayName("Domain-backed payload")
 class DomainRequestPayloadTest {
 

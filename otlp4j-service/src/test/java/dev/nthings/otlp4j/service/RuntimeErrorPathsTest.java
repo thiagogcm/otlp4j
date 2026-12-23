@@ -10,8 +10,6 @@ import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
-/// The runtime's error and edge paths: a failing shutdown rethrown after best-effort completion, a
-/// failing flush, a start timeout that triggers rollback, and observable close failures.
 class RuntimeErrorPathsTest {
 
     private static final ComponentId R = ComponentId.parse("otlp");
@@ -39,7 +37,6 @@ class RuntimeErrorPathsTest {
         runtime.start();
 
         assertThatThrownBy(() -> runtime.shutdown(Duration.ofSeconds(5))).isInstanceOf(RuntimeException.class);
-        // Both components were still asked to shut down despite the exporter failing.
         assertThat(log.events()).contains("shutdown:otlp", "shutdown:otlpexp");
     }
 
@@ -65,7 +62,6 @@ class RuntimeErrorPathsTest {
         var failure = catchThrowableOfType(GatewayLifecycleException.class, runtime::start);
         assertThat(failure).isNotNull();
         assertThat(failure.component()).isEqualTo(R);
-        // The exporter that had started is rolled back.
         assertThat(log.events()).contains("shutdown:otlpexp");
     }
 

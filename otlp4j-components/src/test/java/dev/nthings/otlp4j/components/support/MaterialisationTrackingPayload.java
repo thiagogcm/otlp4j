@@ -6,7 +6,7 @@ import dev.nthings.otlp4j.model.Attributes;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/// A payload decorator that records whether a routing rule requested the materialised domain.
+/// A payload that records whether its domain batch was asked for.
 public final class MaterialisationTrackingPayload<T> implements Payload<T> {
 
     private final Payload<T> delegate;

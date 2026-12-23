@@ -11,8 +11,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/// Drives the package-private [OtlpExporterConfig.Builder#fromEnvironment] seam with a
-/// map-backed lookup, so the suite exercises env parsing without touching process environment.
 @DisplayName("OTLP environment configuration")
 class OtlpEnvTest {
 
@@ -224,13 +222,10 @@ class OtlpEnvTest {
     void endpointPathPrefix() {
         assertThat(fromEnv(Map.of(OtlpEnv.ENDPOINT, "https://collector:4318/otlp")).path())
                 .isEqualTo("/otlp");
-        // a trailing slash is trimmed
         assertThat(fromEnv(Map.of(OtlpEnv.ENDPOINT, "https://collector:4318/otlp/")).path())
                 .isEqualTo("/otlp");
-        // a bare root path is no prefix
         assertThat(fromEnv(Map.of(OtlpEnv.ENDPOINT, "https://collector:4318/")).path())
                 .isEmpty();
-        // no path is no prefix
         assertThat(fromEnv(Map.of(OtlpEnv.ENDPOINT, "https://collector:4318")).path())
                 .isEmpty();
     }

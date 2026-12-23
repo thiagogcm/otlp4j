@@ -20,7 +20,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// The attributes of the resources are available without decoding the telemetry below them.
 @DisplayName("Resource attributes of a payload")
 class ResourceAttributesTest {
 

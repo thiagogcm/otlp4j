@@ -42,11 +42,10 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/// The per-destination queue and redelivery of a graph OTLP exporter, over real local servers on both
-/// protocols. Every destination is an [OtlpReceiver] with a programmable consumer, so the failure a
-/// queue sees is a genuine 503 or UNAVAILABLE off the wire. Backoffs are milliseconds to keep the tests
-/// fast; the wire-level retry is cut to two attempts so that an outage outlasts it many times over.
-/// Batching is off, so that one submission is one request; [BatchedExporterWireTest] covers it.
+/// The queue and redelivery of an exporter against real receivers, over both protocols.
+///
+/// Each queue attempt makes two quick attempts on the wire, so an outage outlasts them. Batching is off, so that a payload
+/// is a request.
 @Timeout(60)
 class QueuedExporterWireTest {
 

@@ -7,12 +7,10 @@ import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 
-/// Releases what the wire tests of one class start. Register it as a static extension field.
+/// Closes what the wire tests of one class start. Register it as a static extension field.
 ///
-/// A client or exporter is closed after the test that created it. Receivers and graph runtimes are
-/// stopped together when the class finishes, because a gRPC receiver may take a second to drain an open
-/// connection: stopping together costs that once per class instead of once per test. Each test still gets
-/// its own receiver on its own ephemeral port, and a test that asserts on a shutdown performs it itself.
+/// Clients close after each test. Receivers and gateways stop together when the class finishes, because a gRPC receiver
+/// may take a second to drain an open connection. A test of a shutdown performs it itself.
 final class WireCleanup implements AfterEachCallback, AfterAllCallback {
 
     private final List<AutoCloseable> clients = new CopyOnWriteArrayList<>();

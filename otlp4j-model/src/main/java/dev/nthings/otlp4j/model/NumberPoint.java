@@ -5,12 +5,8 @@ import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-/// A scalar data point for a [Metric.Gauge] or [Metric.Sum]. Mirrors
-/// the [NumberPoint] proto message.
-///
-/// The point's value is a sealed [Value] type - either an integer or a double - or `null` when
-/// the wire `value` oneof was unset. `exemplars` carry the trace/span links sampled for this point
-/// (empty when none were recorded).
+/// A data point of a [Metric.Gauge] or [Metric.Sum]. `value` is null when the sender set neither an integer nor a
+/// double.
 public record NumberPoint(
         Attributes attributes,
         long startEpochNanos,
@@ -24,7 +20,6 @@ public record NumberPoint(
         exemplars = List.copyOf(exemplars);
     }
 
-    /// A number data point value: either a [LongValue] or a [DoubleValue].
     public sealed interface Value permits LongValue, DoubleValue {}
 
     public record LongValue(long value) implements Value {}
@@ -39,12 +34,11 @@ public record NumberPoint(
         return new DoubleValue(value);
     }
 
-    /// A point with a single timestamp, no start time, and no exemplars.
+    /// A point without a start time.
     public static NumberPoint of(Attributes attributes, long epochNanos, Value value) {
         return of(attributes, 0L, epochNanos, value);
     }
 
-    /// A point with start and observation timestamps and no exemplars.
     public static NumberPoint of(Attributes attributes, long startEpochNanos, long epochNanos, Value value) {
         return new NumberPoint(attributes, startEpochNanos, epochNanos, value, 0L, List.of());
     }
@@ -53,7 +47,6 @@ public record NumberPoint(
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         Builder builder = new Builder()
                 .attributes(attributes)
@@ -61,15 +54,12 @@ public record NumberPoint(
                 .epochNanos(epochNanos)
                 .flags(flags)
                 .exemplars(exemplars);
-        // value is null when the wire oneof was unset; the builder already defaults to null.
         if (value != null) {
             builder.value(value);
         }
         return builder;
     }
 
-    /// Fluent builder for [NumberPoint]. Fields default to empty/zero; `value` defaults to
-    /// `null` (wire value oneof was unset).
     public static final class Builder {
 
         private Attributes attributes = Attributes.empty();

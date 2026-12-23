@@ -31,9 +31,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
-/// One test per diagnostic a build can report. A pipeline is wired from typed handles, so a missing or
-/// wrong-kind reference cannot be expressed; these cover what the handle types leave to validation.
-/// Every case also proves that validation runs before any component is created.
+/// What a build refuses, before it creates any component.
 class DiagnosticsTest {
 
     private static final ComponentId R = ComponentId.parse("otlp");

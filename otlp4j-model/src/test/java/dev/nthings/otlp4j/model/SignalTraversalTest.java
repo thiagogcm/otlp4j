@@ -8,11 +8,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-/// Tests for the allocation-free traversal and item-count helpers on each
-/// signal batch: `forEachSpan`/`spanCount` and their metric, log, and profile
-/// counterparts. Each helper must visit (or count) the same items in the same
-/// order as the flattened accessor, across a multi-resource/multi-scope batch
-/// including empty scopes.
 @DisplayName("Signal traversal and count helpers")
 class SignalTraversalTest {
 

@@ -6,9 +6,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
-/// A batch of log telemetry: the domain equivalent of an OTLP `ExportLogsServiceRequest`.
-///
-/// Hierarchy: `LogsData → ResourceLogs → ScopeLogs → LogRecord`.
+/// A batch of log records, grouped by [Resource] and then by [InstrumentationScope].
 public record LogsData(List<ResourceLogs> resourceLogs) {
 
     public LogsData {
@@ -20,10 +18,7 @@ public record LogsData(List<ResourceLogs> resourceLogs) {
         return new LogsData(List.of(new ResourceLogs(resource, "", List.of(new ScopeLogs(scope, "", logRecords)))));
     }
 
-    /// All log records across every resource and scope, flattened for convenient consumption.
-    ///
-    /// Allocates a fresh list on every call; on a hot path prefer [#forEachLogRecord] or
-    /// [#logRecordCount].
+    /// All log records in the batch, as a new list. [#forEachLogRecord] visits them without allocating one.
     public List<LogRecord> logRecords() {
         return resourceLogs.stream()
                 .flatMap(rl -> rl.scopeLogs().stream())
@@ -31,8 +26,6 @@ public record LogsData(List<ResourceLogs> resourceLogs) {
                 .toList();
     }
 
-    /// Applies `action` to every log record across every resource and scope, in [#logRecords] order
-    /// without allocating the flattened list.
     public void forEachLogRecord(Consumer<? super LogRecord> action) {
         Objects.requireNonNull(action, "action");
         for (var resource : resourceLogs) {
@@ -44,8 +37,6 @@ public record LogsData(List<ResourceLogs> resourceLogs) {
         }
     }
 
-    /// The total number of log records across every resource and scope, counted without allocating
-    /// the list [#logRecords] builds.
     public int logRecordCount() {
         var count = 0;
         for (var resource : resourceLogs) {
@@ -56,25 +47,20 @@ public record LogsData(List<ResourceLogs> resourceLogs) {
         return count;
     }
 
-    /// Returns this batch with every resource replaced by `mapper`'s result. Schema URLs, scopes, and
-    /// log records are retained. Returns this instance when `mapper` returns each resource unchanged.
+    /// Replaces every resource with `mapper`'s result, which must be non-null.
     public LogsData mapResources(UnaryOperator<Resource> mapper) {
         Objects.requireNonNull(mapper, "mapper");
         return withResourceLogs(Rewrites.map(resourceLogs, group -> group.withResource(
                 Objects.requireNonNull(mapper.apply(group.resource()), "mapper returned null"))));
     }
 
-    /// Returns this batch with only the resource groups whose resource `keep` accepts. A rejected
-    /// group is removed together with its log records. Returns this instance when `keep` accepts every
-    /// resource.
+    /// Keeps only the groups whose resource `keep` accepts. The log records of a rejected resource go with it.
     public LogsData filterResources(Predicate<? super Resource> keep) {
         Objects.requireNonNull(keep, "keep");
         return withResourceLogs(Rewrites.filter(resourceLogs, group -> keep.test(group.resource())));
     }
 
-    /// Returns this batch with every log record replaced by `mapper`'s result, which must be non-null.
-    /// Resource and scope grouping is retained. Returns this instance when `mapper` returns each
-    /// log record unchanged.
+    /// Replaces every log record with `mapper`'s result, which must be non-null.
     public LogsData mapLogRecords(UnaryOperator<LogRecord> mapper) {
         Objects.requireNonNull(mapper, "mapper");
         return withResourceLogs(Rewrites.map(resourceLogs, resource -> resource.withScopeLogs(
@@ -82,10 +68,7 @@ public record LogsData(List<ResourceLogs> resourceLogs) {
                         Rewrites.map(scope.logRecords(), mapper))))));
     }
 
-    /// Returns this batch with only the log records `keep` accepts, in their original order and
-    /// grouping. A scope or resource that loses all its log records is removed, together with any empty
-    /// scopes it held; groups that lose nothing are kept as they are. Returns this instance when `keep`
-    /// accepts every log record.
+    /// Keeps only the log records that `keep` accepts, and removes the groups that this leaves empty.
     public LogsData filterLogRecords(Predicate<? super LogRecord> keep) {
         Objects.requireNonNull(keep, "keep");
         return withResourceLogs(Rewrites.prune(
@@ -101,7 +84,7 @@ public record LogsData(List<ResourceLogs> resourceLogs) {
         return replacement == resourceLogs ? this : new LogsData(replacement);
     }
 
-    /// Log records from one [Resource], grouped by instrumentation scope.
+    /// The log records of one resource.
     public record ResourceLogs(Resource resource, String schemaUrl, List<ScopeLogs> scopeLogs) {
         public ResourceLogs {
             scopeLogs = List.copyOf(scopeLogs);
@@ -116,7 +99,7 @@ public record LogsData(List<ResourceLogs> resourceLogs) {
         }
     }
 
-    /// Log records produced by a single [InstrumentationScope].
+    /// The log records of one instrumentation scope.
     public record ScopeLogs(
             InstrumentationScope scope, String schemaUrl, List<LogRecord> logRecords) {
         public ScopeLogs {

@@ -21,9 +21,6 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-/// Server and client TLS, exercised with the checked-in test PEM material: in-memory
-/// (Inline) material over gRPC, file-based (Custom) material over HTTP, and an untrusted-client
-/// handshake failure.
 @Timeout(60)
 @DisplayName("transport TLS")
 class TlsTransportTest {
@@ -139,7 +136,6 @@ class TlsTransportTest {
                 .start();
         cleanup.receiver(receiver);
 
-        // System-trust client does not trust the self-signed test CA, so the handshake fails.
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
                         .endpoint("localhost", receiver.port())

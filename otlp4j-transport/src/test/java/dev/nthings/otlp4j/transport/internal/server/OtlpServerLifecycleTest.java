@@ -16,7 +16,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/// Lifecycle contract for [OtlpServer] in isolation, on each protocol.
 @Timeout(60)
 @DisplayName("OtlpServer lifecycle")
 class OtlpServerLifecycleTest {

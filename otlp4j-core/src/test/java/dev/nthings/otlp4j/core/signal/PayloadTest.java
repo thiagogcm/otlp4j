@@ -11,7 +11,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// A replacement payload recomputes what it derives from its data.
 class PayloadTest {
 
     @Test

@@ -62,17 +62,12 @@ import java.util.function.Function;
 import java.util.random.RandomGenerator;
 import java.util.random.RandomGeneratorFactory;
 
-/// Seeded randomized generators for the codec property tests.
-///
-/// Requests are built independently of the production mappers. Seeds reproduce failures.
-/// Timelines are ordered, histogram counts match their buckets, and profile indices resolve.
+/// Random requests for the property tests, built without the mappers under test. The same seed gives the same requests.
 final class ModelGen {
 
     private ModelGen() {}
 
-    /// One generated sample paired with the seed that produced it. The seed is carried into the
-    /// assertion description of every property test so a failing case is reproducible by calling
-    /// [#seeded(long)] with the same value again.
+    /// A value and the seed that gives it again, which a failing test reports.
     record Case<T>(long seed, T value) {
         @Override
         public String toString() {
@@ -108,14 +103,9 @@ final class ModelGen {
         return numbers;
     }
 
-    /// A new deterministic generator seeded with `seed`. The same seed always produces the same
-    /// sequence of generated values, which is what lets a failing property test's seed be handed
-    /// back here to reproduce the counterexample.
     static RandomGenerator seeded(long seed) {
         return RandomGeneratorFactory.of("L64X128MixRandom").create(seed);
     }
-
-    // ---- shared primitives ----
 
     private static String hexId(RandomGenerator rng, int hexLength) {
         var chars = new char[hexLength];
@@ -155,8 +145,6 @@ final class ModelGen {
     private static long positiveLong(RandomGenerator rng) {
         return 1_700_000_000_000_000_000L + rng.nextLong(1_000_000_000L);
     }
-
-    // ---- attributes, shared by every signal ----
 
     static Attributes attributes(RandomGenerator rng) {
         return attributes(rng, 0);
@@ -251,8 +239,6 @@ final class ModelGen {
         };
     }
 
-    // ---- resource / instrumentation scope, shared by every signal ----
-
     private static Resource resource(RandomGenerator rng) {
         return new Resource(attributes(rng), rng.nextInt(50));
     }
@@ -278,8 +264,6 @@ final class ModelGen {
                 .setDroppedAttributesCount(rng.nextInt(50))
                 .build();
     }
-
-    // ---- traces ----
 
     private static Span span(RandomGenerator rng) {
         var start = positiveLong(rng);
@@ -403,8 +387,6 @@ final class ModelGen {
         }
         return request.build();
     }
-
-    // ---- metrics ----
 
     private static NumberPoint.Value numberValue(RandomGenerator rng) {
         return rng.nextBoolean() ? NumberPoint.longValue(rng.nextLong()) : NumberPoint.doubleValue(boundedDouble(rng));
@@ -794,8 +776,6 @@ final class ModelGen {
         return request.build();
     }
 
-    // ---- logs ----
-
     private static LogRecord logRecord(RandomGenerator rng) {
         return LogRecord.builder()
                 .epochNanos(positiveLong(rng))
@@ -871,8 +851,6 @@ final class ModelGen {
         }
         return request.build();
     }
-
-    // ---- profiles ----
 
     private static Profile.ValueType valueType(RandomGenerator rng) {
         return new Profile.ValueType(asciiString(rng, 8), asciiString(rng, 8));

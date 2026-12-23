@@ -11,7 +11,6 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import org.jspecify.annotations.Nullable;
 
-/// In-process receiver fake used by graph component tests.
 public final class GraphReceiverFactory implements ReceiverFactory<ComponentConfig.None> {
 
     private volatile @Nullable SignalConsumers consumers;

@@ -5,12 +5,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.OptionalDouble;
 
-/// A data point for a [Metric.Histogram]: an explicit-bounds bucket distribution. Mirrors
-/// the `Histogram` proto message.
-///
-/// `bucketCounts` has exactly one more element than `explicitBounds` (or both are
-/// empty when only `count`/`sum` are known); this invariant is enforced at construction.
-/// Prefer [#builder()] over the positional constructor.
+/// A data point of a [Metric.Histogram]. `bucketCounts` must have one more element than `explicitBounds`, or both must
+/// be empty when only the count and the sum are known.
 public record HistogramPoint(
         Attributes attributes,
         long startEpochNanos,
@@ -29,7 +25,6 @@ public record HistogramPoint(
         bucketCounts = List.copyOf(bucketCounts);
         explicitBounds = List.copyOf(explicitBounds);
         exemplars = List.copyOf(exemplars);
-        // One more bucket than bound, or both empty for a count/sum-only point.
         if (!(bucketCounts.isEmpty() && explicitBounds.isEmpty())
                 && bucketCounts.size() != explicitBounds.size() + 1) {
             throw new IllegalArgumentException(
@@ -42,7 +37,6 @@ public record HistogramPoint(
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         Builder builder = new Builder()
                 .attributes(attributes)
@@ -53,15 +47,12 @@ public record HistogramPoint(
                 .explicitBounds(explicitBounds)
                 .flags(flags)
                 .exemplars(exemplars);
-        // Empty OptionalDoubles map to "unset"; the builder defaults to empty for each.
         sum.ifPresent(builder::sum);
         min.ifPresent(builder::min);
         max.ifPresent(builder::max);
         return builder;
     }
 
-    /// Fluent builder for [HistogramPoint]. Fields default to empty/zero; [#build()]
-    /// enforces the bucket invariant at construction.
     public static final class Builder {
 
         private Attributes attributes = Attributes.empty();

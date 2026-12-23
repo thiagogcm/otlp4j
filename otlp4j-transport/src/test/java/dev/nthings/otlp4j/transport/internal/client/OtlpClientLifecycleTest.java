@@ -14,7 +14,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/// Client shutdown and incomplete mutual-TLS material.
 @Timeout(60)
 @DisplayName("OtlpClient lifecycle")
 class OtlpClientLifecycleTest {

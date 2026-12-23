@@ -10,7 +10,6 @@ import java.util.OptionalDouble;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Protect telemetry snapshots from mutation of their source collections.
 @DisplayName("Model snapshot immutability")
 class ModelImmutabilityTest {
 

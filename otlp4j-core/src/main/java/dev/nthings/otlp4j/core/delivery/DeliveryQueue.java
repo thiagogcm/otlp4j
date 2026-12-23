@@ -155,8 +155,6 @@ final class DeliveryQueue<T> {
                 provenance.componentId(), provenance.signal(), items);
     }
 
-    // --- admission ---
-
     /// Offers a payload. A payload above the batch size cap is admitted as parts within it, all or none.
     /// One that cannot be weighed, or is larger than the whole capacity, is refused permanently whatever
     /// the overflow policy.
@@ -281,8 +279,6 @@ final class DeliveryQueue<T> {
         return new ClientMetadata(shared);
     }
 
-    // --- workers ---
-
     private void deliverBatches() {
         try {
             for (var batch = take(); batch != null; batch = take()) {
@@ -374,8 +370,6 @@ final class DeliveryQueue<T> {
             lock.unlock();
         }
     }
-
-    // --- flush and shutdown ---
 
     /// Delivers what waits without further batching, waits for every payload admitted before this call,
     /// then reports every loss not yet reported.
