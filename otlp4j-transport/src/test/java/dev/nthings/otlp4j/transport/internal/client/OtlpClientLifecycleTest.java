@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.testing.conformance.TlsTestMaterial;
+import dev.nthings.otlp4j.testing.TlsTestMaterial;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.Tls;
 import java.time.Duration;

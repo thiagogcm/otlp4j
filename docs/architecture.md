@@ -17,8 +17,8 @@ Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where th
 | `otlp4j-codec` | Domain/protobuf conversion, OTLP/JSON decoding, and wire-payload reuse | Internal implementation dependency |
 | `otlp4j-proto` | Generated protobuf messages and gRPC services | Internal implementation dependency |
 | `otlp4j-samples` | Runnable examples and their tests | Learn and exercise complete flows |
-| `otlp4j-testing` | Fixtures and reusable wire/policy suites | Repository test support |
-| `otlp4j-conformance` | Bundled transport's black-box suite runners | Verify wire behavior |
+| `otlp4j-testing` | Telemetry fixtures, TLS certificates, and recording metrics | Repository test support |
+| `otlp4j-conformance` | Tests of whole gateways and exporters against other OTLP clients and servers | Verify wire behavior, on the JVM and as a native image |
 | `otlp4j-coverage` | Aggregate JaCoCo reporting | Inspect test coverage |
 | `otlp4j-benchmarks` | JMH marshalling and network-flow measurements | Optional `bench` profile |
 

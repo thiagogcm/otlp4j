@@ -37,9 +37,9 @@ Read related tests before adding cases. Reuse setup and focus assertions on fail
 | SDK adapters | Snapshot isolation, field mappings, result translation, and borrowed-input lifecycle |
 | Application workflows | Sample scenarios with observable transformations and delivery |
 
-The `otlp4j-testing` module supplies fixtures and reusable conformance suites. `otlp4j-conformance` runs them against the bundled transport through real wire clients. Test TLS fixture maintenance is documented [beside the PEM resources](../otlp4j-testing/src/main/resources/dev/nthings/otlp4j/testing/conformance/tls/README.md).
+The `otlp4j-conformance` tests share no protocol code with otlp4j: their senders are the JDK HTTP client and grpc-java, and `FakeBackend` is a destination that answers as each test says. The `otlp4j-testing` module supplies the fixtures that several modules use, and the [TLS certificates](../otlp4j-testing/src/main/resources/dev/nthings/otlp4j/testing/tls/README.md).
 
-A gRPC receiver's graceful stop takes up to a second, to drain an open HTTP/2 connection. Wire tests therefore stop the receivers they start together when the test class finishes, through `WireCleanup` in the transport tests and `Otlp4jGatewayUnderTest.stopClosed()` in the conformance suites. Stop a receiver inside a test only when the test asserts on that shutdown.
+A gRPC receiver's graceful stop takes up to a second, to drain an open HTTP/2 connection. Wire tests therefore stop the receivers they start together when the test class finishes, through `WireCleanup` in the transport tests and `Gateways` in the conformance tests. Stop a receiver inside a test only when the test asserts on that shutdown.
 
 Coverage reports support inspection without imposing a percentage gate. The aggregate report is written to `otlp4j-coverage/target/site/jacoco-aggregate/index.html`.
 

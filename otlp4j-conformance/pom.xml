@@ -12,26 +12,12 @@
 
     <artifactId>otlp4j-conformance</artifactId>
     <name>otlp4j-conformance</name>
-    <description>The black-box OTLP wire conformance runner. Holds the single bootstrap seam
-        implementation that boots a real OTLP/gRPC or OTLP/HTTP receiver on an ephemeral port, plus
-        the two concrete JUnit subclasses that execute the reusable conformance suites shipped in
-        otlp4j-testing. This module sits below the transports in the reactor, so its dependency on
-        both the transport and otlp4j-testing is acyclic; it is the only place transport or model
-        types appear in the conformance bootstrap. Produces
-        no artifact of its own beyond its test coverage, which feeds the coverage aggregate. Kept
-        non-modular (no module-info.java) so the harness reads otlp4j-proto's qualified-exported
-        packages on the classpath.</description>
+    <description>Tests of whole gateways and exporters over real connections, against OTLP clients and
+        servers that share no code with otlp4j. They also run as a GraalVM native image.</description>
 
-    <!-- This module is a pure test bed: every dependency is test-scoped because the module ships
-         no production code, only src/test. It boots the real transports, so it depends on both;
-         it drives them over the raw wire through the otlp4j-testing harness, so it depends on that;
-         and it names proto and gRPC types transitively through those, but declares the ones the
-         seam implementation and the harness need directly so the classpath is self-contained. The
-         JUnit, AssertJ and Awaitility test dependencies are inherited from the parent POM. -->
+    <!-- No module-info.java: the tests read the generated OTLP classes, which otlp4j-proto exports only to
+         the codec and the transport. -->
     <dependencies>
-        <!-- The core contracts and the service graph runtime the bootstrap seam now boots the
-             gateway through: it builds a GatewayConfig, starts a GatewayRuntime, and reads the
-             receiver's bound port through the core NetworkBound capability. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-core</artifactId>
@@ -42,30 +28,21 @@
             <artifactId>otlp4j-service</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The bundled transport, which the conformance and policy suites run against. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-transport</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The adapter that reports a gateway's own metrics through the OpenTelemetry SDK, which
-             GatewayMetricsTest exercises end to end, on the JVM and as a native image. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-opentelemetry</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The reusable conformance suites, wire clients, seam interface and TLS material. Its
-             harness dependencies are declared optional there, so they do not flow transitively and
-             are re-declared below where the runner needs them at compile and run time. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-testing</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The wire clients and the parameterised suites name the generated proto request and
-             response types and drive the generated gRPC stubs; the seam does not, but the harness
-             classes they inherit from do, so proto and gRPC must be on the test classpath. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-proto</artifactId>
@@ -76,8 +53,6 @@
             <artifactId>protobuf-java</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Supplies the NameResolver/LoadBalancer providers the gRPC channel needs at run time for
-             a host:port target. -->
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-netty</artifactId>
@@ -85,20 +60,10 @@
         </dependency>
     </dependencies>
 
-    <!-- Cross-module execution data contributes to the aggregate coverage report. -->
-
     <build>
         <plugins>
-            <!-- Split the test run so the flakiness budget the policy semantics suite documents is
-                 actually granted, and only to the tests that carry it. The default execution runs every
-                 test except the policy-timing group with no reruns, so a real regression in any other
-                 test fails the build outright. The second execution runs only the policy-timing group
-                 (the GrpcPolicySemanticsTest and HttpPolicySemanticsTest wall-clock cases) and grants a single automatic retry, so a rare virtual-thread scheduling,
-                 GC-pause, or loopback
-                 latency spike that clips an upper-bound tolerance is retried once rather than turning an
-                 intended soft-flake into a hard CI failure. The deterministic counts, orderings, and
-                 outcomes those tests also assert are not made less strict by the retry: a deterministic
-                 failure reproduces on the retry and still fails the build. -->
+            <!-- The policy-timing tests compare times with a limit, which a pause of the machine can break. They
+                 run apart from the others, with a second try that the others do not get. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
@@ -128,15 +93,12 @@
     </build>
 
     <profiles>
-        <!-- Runs the conformance and exporter tests again as a GraalVM native image, which fails where
-             the JVM does not: on reflection, resources or run-time class generation that the image
-             build could not see. Requires a GraalVM JDK on JAVA_HOME. -->
+        <!-- Runs the tests a second time, as a GraalVM native image. Requires a GraalVM JDK on JAVA_HOME. -->
         <profile>
             <id>native</id>
             <build>
                 <plugins>
-                    <!-- The native run repeats what Surefire ran and has no retry, so it leaves out the
-                         tests that need one. -->
+                    <!-- The native run repeats the tests that Surefire ran, and has no second try. -->
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-surefire-plugin</artifactId>
@@ -161,7 +123,6 @@
                             </execution>
                         </executions>
                         <configuration>
-                            <!-- The tests check behaviour, not speed, so build the image fast. -->
                             <quickBuild>true</quickBuild>
                         </configuration>
                     </plugin>
