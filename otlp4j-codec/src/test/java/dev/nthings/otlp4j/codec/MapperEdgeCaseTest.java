@@ -79,6 +79,5 @@ class MapperEdgeCaseTest {
 
         assertThat(roundTripped.name()).isEqualTo("placeholder.metric");
         assertThat(roundTripped.data()).isEqualTo(Metric.noData());
-        assertThat(roundTripped.hasData()).isFalse();
     }
 }

@@ -110,7 +110,7 @@ final class BatchSplitter {
         for (var rm : batch.resourceMetrics()) {
             for (var sm : rm.scopeMetrics()) {
                 for (var metric : sm.metrics()) {
-                    runs.add(new Run<>(metricPointCount(metric),
+                    runs.add(new Run<>(metric.data().points().size(),
                             (from, to) -> wrapMetric(rm, sm, sliceMetric(metric, from, to))));
                 }
             }
@@ -122,17 +122,6 @@ final class BatchSplitter {
             MetricsData.ResourceMetrics rm, MetricsData.ScopeMetrics sm, Metric metric) {
         return new MetricsData.ResourceMetrics(rm.resource(), rm.schemaUrl(),
                 List.of(new MetricsData.ScopeMetrics(sm.scope(), sm.schemaUrl(), List.of(metric))));
-    }
-
-    private static int metricPointCount(Metric metric) {
-        return switch (metric.data()) {
-            case Metric.NoData ignored -> 0;
-            case Metric.Gauge g -> g.points().size();
-            case Metric.Sum s -> s.points().size();
-            case Metric.Histogram h -> h.points().size();
-            case Metric.ExponentialHistogram e -> e.points().size();
-            case Metric.Summary s -> s.points().size();
-        };
     }
 
     private static Metric sliceMetric(Metric metric, int from, int to) {

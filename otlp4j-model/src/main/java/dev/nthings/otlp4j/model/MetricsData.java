@@ -53,14 +53,7 @@ public record MetricsData(List<ResourceMetrics> resourceMetrics) {
         for (var resource : resourceMetrics) {
             for (var scope : resource.scopeMetrics()) {
                 for (var metric : scope.metrics()) {
-                    count += switch (metric.data()) {
-                        case Metric.NoData _ -> 0L;
-                        case Metric.Gauge g -> g.points().size();
-                        case Metric.Sum s -> s.points().size();
-                        case Metric.Histogram h -> h.points().size();
-                        case Metric.ExponentialHistogram e -> e.points().size();
-                        case Metric.Summary s -> s.points().size();
-                    };
+                    count += metric.data().points().size();
                 }
             }
         }

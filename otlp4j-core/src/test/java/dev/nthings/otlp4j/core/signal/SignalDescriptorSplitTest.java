@@ -104,13 +104,13 @@ class SignalDescriptorSplitTest {
         assertThat(parts).allSatisfy(p -> assertThat(SignalDescriptor.METRICS.itemCount(p)).isLessThanOrEqualTo(3));
         var values = new ArrayList<NumberPoint.Value>();
         parts.forEach(part -> part.forEachMetric(metric -> {
-            var points = switch (metric.dataOrThrow()) {
+            var points = switch (metric.data()) {
                 case Metric.Gauge data -> data.points();
                 case Metric.Sum data -> data.points();
                 default -> throw new AssertionError("unexpected metric data");
             };
             points.forEach(point -> values.add(point.value()));
-            assertThat(metric.name()).isEqualTo(metric.dataOrThrow() instanceof Metric.Gauge ? "g" : "s");
+            assertThat(metric.name()).isEqualTo(metric.data() instanceof Metric.Gauge ? "g" : "s");
         }));
         assertThat(values).containsExactly(
                 NumberPoint.longValue(0), NumberPoint.longValue(1), NumberPoint.longValue(2), NumberPoint.longValue(3),
@@ -131,7 +131,7 @@ class SignalDescriptorSplitTest {
         var parts = SignalDescriptor.METRICS.split(batch, 3);
         assertThat(parts.stream().mapToLong(SignalDescriptor.METRICS::itemCount).sum()).isEqualTo(8);
         var allMetrics = parts.stream().flatMap(p -> p.metrics().stream()).toList();
-        assertThat(allMetrics.stream().filter(m -> !m.hasData()).toList()).containsExactly(empty);
+        assertThat(allMetrics.stream().filter(m -> m.data() instanceof Metric.NoData).toList()).containsExactly(empty);
         assertThat(allMetrics.stream().filter(m -> m.name().equals("h")).toList()).containsExactly(tail);
     }
 

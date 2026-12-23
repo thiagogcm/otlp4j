@@ -62,7 +62,7 @@ class ToBuilderRoundTripTest {
 
         var noData = Metric.builder().name("empty").build();
         assertThat(noData.toBuilder().build()).isEqualTo(noData);
-        assertThat(noData.toBuilder().build().hasData()).isFalse();
+        assertThat(noData.toBuilder().build().data()).isEqualTo(Metric.noData());
     }
 
     @DisplayName("LogRecord.toBuilder() round-trips a fully-populated record")

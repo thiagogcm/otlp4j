@@ -3,17 +3,14 @@ package dev.nthings.otlp4j.model;
 import java.util.List;
 import java.util.Objects;
 
-/// A named metric and its time series. Mirrors the [Metric] proto message.
-///
-/// The `data` field is a non-null sealed [Data] type; the empty [NoData] variant models the
-/// wire `DATA_NOT_SET` form (round-tripped faithfully), so [#data()] is never null.
+/// A named metric and its time series. One that arrived without any data has [NoData].
 public record Metric(String name, String description, String unit, Data data, Attributes metadata) {
 
     public Metric {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(description, "description");
         Objects.requireNonNull(unit, "unit");
-        Objects.requireNonNull(data, "data (use Metric.noData() for the empty DATA_NOT_SET form)");
+        Objects.requireNonNull(data, "data (use Metric.noData() for none)");
         Objects.requireNonNull(metadata, "metadata");
     }
 
@@ -29,19 +26,6 @@ public record Metric(String name, String description, String unit, Data data, At
                 .unit(unit)
                 .data(data)
                 .metadata(metadata);
-    }
-
-    /// Whether this metric carries a data payload. `false` mirrors the wire `DATA_NOT_SET` form.
-    public boolean hasData() {
-        return !(data instanceof NoData);
-    }
-
-    /// Returns the data payload, or throws if this metric is the empty `DATA_NOT_SET` form.
-    public Data dataOrThrow() {
-        if (data instanceof NoData) {
-            throw new IllegalStateException("metric '" + name + "' has no data (DATA_NOT_SET)");
-        }
-        return data;
     }
 
     /// A [Gauge] payload over the given points. For a `List`, use `new Gauge(points)`.
@@ -70,14 +54,18 @@ public record Metric(String name, String description, String unit, Data data, At
         return new Summary(List.of(points));
     }
 
-    /// The empty `DATA_NOT_SET` payload (the shared [NoData] form).
+    /// The data of a metric that has none.
     public static NoData noData() {
         return NoData.INSTANCE;
     }
 
     /// The aggregation kind of a metric and its data points.
     public sealed interface Data
-            permits Gauge, Sum, Histogram, ExponentialHistogram, Summary, NoData {}
+            permits Gauge, Sum, Histogram, ExponentialHistogram, Summary, NoData {
+
+        /// The data points, whose type depends on the kind.
+        List<?> points();
+    }
 
     public record Gauge(List<NumberPoint> points) implements Data {
         public Gauge {
@@ -116,9 +104,14 @@ public record Metric(String name, String description, String unit, Data data, At
         }
     }
 
-    /// The empty payload, mirroring the wire `DATA_NOT_SET` form.
+    /// The data of a metric that has none, which OTLP allows.
     public record NoData() implements Data {
         private static final NoData INSTANCE = new NoData();
+
+        @Override
+        public List<?> points() {
+            return List.of();
+        }
     }
 
     /// How a metric aggregator reports values relative to time.
@@ -152,8 +145,7 @@ public record Metric(String name, String description, String unit, Data data, At
         }
     }
 
-    /// Fluent builder for [Metric]. Fields default to empty/zero; `data` defaults to
-    /// the empty [NoData] form.
+    /// Fluent builder for [Metric]. Fields default to empty, and `data` to [NoData].
     public static final class Builder {
 
         private String name = "";
@@ -180,7 +172,7 @@ public record Metric(String name, String description, String unit, Data data, At
         }
 
         public Builder data(Data data) {
-            this.data = Objects.requireNonNull(data, "data (use Metric.noData() for the empty form)");
+            this.data = Objects.requireNonNull(data, "data (use Metric.noData() for none)");
             return this;
         }
 
