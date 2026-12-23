@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.nthings.otlp4j.components.support.MaterialisationTrackingPayload;
 import dev.nthings.otlp4j.components.support.RecordingConsumer;
 import dev.nthings.otlp4j.components.support.TestConsumeContext;
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
@@ -17,6 +19,8 @@ import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
+import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
+import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -26,6 +30,9 @@ class FilterProcessorTest {
     private static final TestConsumeContext CTX = new TestConsumeContext();
 
     private final RecordingConsumer<TracesData> next = new RecordingConsumer<>();
+    private final RecordingGatewayMetrics metrics = new RecordingGatewayMetrics();
+    private final CreateContext context =
+            new CreateContext(ComponentId.parse("filter"), new ComponentContext(metrics, Clock.systemUTC()));
 
     @Test
     void keepsAPayloadThatMatchesIncludeAndDoesNotMatchExclude() {
@@ -128,6 +135,7 @@ class FilterProcessorTest {
             assertThat(forwarded.itemCount()).isEqualTo(1);
             assertThat(forwarded.resourceAttributes()).hasSize(1);
         });
+        assertThat(metrics.counterValue("otlp4j.processor.dropped.items")).isEqualTo(2);
     }
 
     @Test
@@ -163,6 +171,7 @@ class FilterProcessorTest {
         assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(next.received()).isEmpty();
         assertThat(tracked.domainRequested()).isFalse();
+        assertThat(metrics.counterValue("otlp4j.processor.dropped.items")).isEqualTo(3);
     }
 
     @Test
@@ -217,7 +226,7 @@ class FilterProcessorTest {
                 profiles("billing", "1112131415161718191a1b1c1d1e1f20")));
         var profilesNext = new RecordingConsumer<ProfilesData>();
         var processor = new FilterProcessor<>(
-                ComponentId.parse("filter"), SignalDescriptor.PROFILES, FilterConfig.keep(service("billing")),
+                context, SignalDescriptor.PROFILES, FilterConfig.keep(service("billing")),
                 profilesNext);
 
         processor.consume(CTX, Payload.of(SignalDescriptor.PROFILES, batch)).toCompletableFuture().join();
@@ -259,6 +268,6 @@ class FilterProcessorTest {
 
     private FilterProcessor<TracesData> filterProcessor(MatchSpec include, MatchSpec exclude) {
         return new FilterProcessor<>(
-                ComponentId.parse("filter"), SignalDescriptor.TRACES, new FilterConfig(include, exclude), next);
+                context, SignalDescriptor.TRACES, new FilterConfig(include, exclude), next);
     }
 }

@@ -30,6 +30,6 @@ public final class MemoryLimiterProcessorFactory implements ProcessorFactory<Mem
     @Override
     public <T> Processor<T> create(
             CreateContext ctx, MemoryLimiterConfig config, SignalDescriptor<T> signal, SignalConsumer<T> next) {
-        return new MemoryLimiterProcessor<>(ctx.id(), signal, config, HeapGauge.retainedBytes(), next);
+        return new MemoryLimiterProcessor<>(ctx, signal, config, HeapGauge.retainedBytes(), next);
     }
 }
