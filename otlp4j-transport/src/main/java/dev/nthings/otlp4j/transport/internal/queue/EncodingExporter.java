@@ -5,8 +5,6 @@ import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.consumer.Deadline;
-import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.QueuedExporter;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
@@ -14,9 +12,7 @@ import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.internal.client.ExportHeaders;
-import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CompletionStage;
 
 /// Encodes each payload before it enters an exporter's queue, on the thread that submits it. The queue then
 /// holds the encoded request alone, so its byte limit is the memory it retains, merging requests costs no
@@ -44,12 +40,13 @@ final class EncodingExporter<T> implements Exporter<T> {
     }
 
     @Override
-    public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
+    public DeliveryResult consume(ConsumeContext context, Payload<T> data) {
         ConsumeContext queued;
         Payload<T> encoded;
         try {
             var forwarded = ExportHeaders.forwarded(forwardedHeaders, context.metadata());
-            queued = batches ? context : new ForwardedOnly(context, new ClientMetadata(forwarded));
+            queued = batches ? context : new ConsumeContext(
+                    new ClientMetadata(forwarded), context.deadline(), context.origins());
             encoded = ExportRequests.encoded(data);
         } catch (RuntimeException e) {
             // Re-sending the same payload or header cannot change that.
@@ -62,30 +59,6 @@ final class EncodingExporter<T> implements Exporter<T> {
                     "OTLP request of " + bytes + " bytes exceeds maxRequestBytes=" + maxRequestBytes, provenance));
         }
         return queue.consume(queued, encoded);
-    }
-
-    /// The context of `request` with only the client headers the exporter forwards.
-    private record ForwardedOnly(ConsumeContext request, ClientMetadata metadata) implements ConsumeContext {
-
-        @Override
-        public Deadline deadline() {
-            return request.deadline();
-        }
-
-        @Override
-        public List<TraceContext> origins() {
-            return request.origins();
-        }
-
-        @Override
-        public boolean isCancelled() {
-            return request.isCancelled();
-        }
-
-        @Override
-        public void onCancel(Runnable callback) {
-            request.onCancel(callback);
-        }
     }
 
     @Override

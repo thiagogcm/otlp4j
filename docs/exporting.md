@@ -122,7 +122,7 @@ The server can say how long to wait before the next attempt:
 | HTTP `2xx` whose body is empty or whose content type is not `application/x-protobuf` | Accepted |
 | HTTP `2xx` declared protobuf that does not parse, or a response over `maxResponseBytes` | Permanent, downstream |
 
-A `2xx` that cannot be read is never retryable: the server accepted the data, so sending it again would duplicate it. An export that the caller cancels, or that an exporter gets before it has started, completes exceptionally.
+A `2xx` that cannot be read is never retryable: the server accepted the data, so sending it again would duplicate it. `export` blocks until there is a result. It throws `InterruptedException` when the calling thread is interrupted, which abandons the export, and `IllegalStateException` when the exporter has not been started.
 
 A queue acts on these results. With `noQueue()` they reach the [sender](receiving.md#responses).
 

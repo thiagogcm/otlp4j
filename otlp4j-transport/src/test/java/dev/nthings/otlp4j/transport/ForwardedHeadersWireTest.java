@@ -48,7 +48,7 @@ class ForwardedHeadersWireTest {
                 .route(TRACES, (context, payload) -> {
                     requests.add(new Received(
                             context.metadata(), payload.data().spans().stream().map(Span::name).toList()));
-                    return DeliveryResult.acceptedStage(Consumers.PROV);
+                    return DeliveryResult.accepted(Consumers.PROV);
                 })
                 .build()
                 .start());
@@ -85,7 +85,7 @@ class ForwardedHeadersWireTest {
     @ParameterizedTest
     @EnumSource(OtlpProtocol.class)
     @DisplayName("a gateway that batches keeps tenants apart, names each to the destination, and leaks nothing else")
-    void aBatchingGatewayForwardsEachTenant(OtlpProtocol protocol) {
+    void aBatchingGatewayForwardsEachTenant(OtlpProtocol protocol) throws InterruptedException {
         var gateway = gateway(protocol, toDestination(protocol).forwardHeaders("X-Tenant").build());
         var port = gateway.boundPort(ComponentId.parse("in")).orElseThrow();
         var acme = tenant("acme", protocol, port);
@@ -93,7 +93,7 @@ class ForwardedHeadersWireTest {
 
         for (var i = 0; i < 3; i++) {
             for (var sent : List.of(acme.export(TRACES, span("acme")), globex.export(TRACES, span("globex")))) {
-                assertThat(sent.toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
+                assertThat(sent).isInstanceOf(DeliveryResult.Accepted.class);
             }
         }
         assertThat(gateway.flush(BUDGET).isSuccess()).isTrue();
@@ -109,7 +109,7 @@ class ForwardedHeadersWireTest {
     @ParameterizedTest
     @EnumSource(OtlpProtocol.class)
     @DisplayName("without a queue, a repeated header arrives with every value in order")
-    void aSynchronousExportForwardsEveryValue(OtlpProtocol protocol) {
+    void aSynchronousExportForwardsEveryValue(OtlpProtocol protocol) throws InterruptedException {
         var pipeline = pipeline(toDestination(protocol).noQueue().forwardHeaders("x-tenant").build());
 
         assertThat(submit(pipeline, "acme", "globex")).isInstanceOf(DeliveryResult.Accepted.class);
@@ -120,7 +120,7 @@ class ForwardedHeadersWireTest {
 
     @Test
     @DisplayName("a value that would not arrive unchanged is refused while its sender can be told")
-    void aValueThatCannotBeForwardedIsRefusedBeforeTheQueue() {
+    void aValueThatCannotBeForwardedIsRefusedBeforeTheQueue() throws InterruptedException {
         var pipeline = pipeline(toDestination(OtlpProtocol.GRPC).forwardHeaders("x-tenant").build());
 
         assertThat(submit(pipeline, "são-paulo")).isInstanceOfSatisfying(DeliveryResult.Rejected.class, refusal ->
@@ -136,8 +136,8 @@ class ForwardedHeadersWireTest {
         return pipeline;
     }
 
-    private static DeliveryResult submit(Pipeline<TracesData> pipeline, String... tenant) {
+    private static DeliveryResult submit(Pipeline<TracesData> pipeline, String... tenant) throws InterruptedException {
         var client = new ClientMetadata(Map.of("x-tenant", List.of(tenant)));
-        return pipeline.submit(span("work"), ConsumeContext.of(client, Deadline.never())).toCompletableFuture().join();
+        return pipeline.submit(span("work"), ConsumeContext.of(client, Deadline.never()));
     }
 }

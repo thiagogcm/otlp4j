@@ -102,14 +102,6 @@ class OtlpHttpConformanceTest {
     }
 
     @Test
-    void failedStageReturns503() {
-        try (var client = client(receiver(), ClientTls.PLAINTEXT,
-                (_, _, _) -> CompletableFuture.failedStage(new IOException("disk full")))) {
-            assertThat(client.export(TRACES).statusCode()).isEqualTo(503);
-        }
-    }
-
-    @Test
     void admissionRefusalReturns429WithRetryAfter() throws InterruptedException {
         var admitted = new CountDownLatch(1);
         var release = new CompletableFuture<Void>();
@@ -118,7 +110,8 @@ class OtlpHttpConformanceTest {
                 ClientTls.PLAINTEXT,
                 (_, _, provenance) -> {
                     admitted.countDown();
-                    return release.thenApply(_ -> DeliveryResult.accepted(provenance));
+                    release.join();
+                    return DeliveryResult.accepted(provenance);
                 })) {
             var held = client.sendAsync(client.post(TRACES, PROTOBUF, TRACES.request()));
             admitted.await();

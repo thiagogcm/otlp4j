@@ -188,6 +188,8 @@ final class GrpcServer implements WireServer {
                             .send(call);
                 }
             });
+            // `onCancel` would come only after `onHalfClose` returns, which waits for the consumer.
+            Context.current().addListener(_ -> answer.cancel(false), Runnable::run);
             // One more than an export call carries, so that a second message shows up as an error.
             call.request(2);
             return new ServerCall.Listener<>() {
@@ -211,14 +213,9 @@ final class GrpcServer implements WireServer {
                     } else if (body.failure() != null) {
                         answer.complete(Answer.error(body.failure()));
                     } else if (!answer.isDone()) {
-                        endpoint.serve(headers, body.bytes(), WireEncoding.PROTOBUF, budget, abandoned)
-                                .thenAccept(reply -> answer.complete(Answer.of(reply)));
+                        answer.complete(Answer.of(
+                                endpoint.serve(headers, body.bytes(), WireEncoding.PROTOBUF, budget, abandoned)));
                     }
-                }
-
-                @Override
-                public void onCancel() {
-                    answer.cancel(false);
                 }
             };
         }

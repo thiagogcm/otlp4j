@@ -215,9 +215,10 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
             finish(ctx, exchange, HttpAnswer.error(
                     HttpResponseStatus.SERVICE_UNAVAILABLE, "the request took longer than " + limit));
         }, limit.toNanos(), TimeUnit.NANOSECONDS);
-        Thread.ofVirtual().name("otlp-http-request").start(() ->
-                exports.run(export, exchange.encoding, exchange.abandoned)
-                        .thenAcceptAsync(answer -> finish(ctx, exchange, answer), ctx.executor()));
+        Thread.ofVirtual().name("otlp-http-request").start(() -> {
+            var answer = exports.run(export, exchange.encoding, exchange.abandoned);
+            ctx.executor().execute(() -> finish(ctx, exchange, answer));
+        });
     }
 
     private void finish(ChannelHandlerContext ctx, Exchange exchange, HttpAnswer answer) {

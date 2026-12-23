@@ -69,7 +69,7 @@ public final class RecordingConsumer<T> implements SignalConsumer<T> {
     }
 
     @Override
-    public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
+    public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
         contexts.add(context);
         received.add(data);
         var latch = gate;
@@ -82,6 +82,6 @@ public final class RecordingConsumer<T> implements SignalConsumer<T> {
         }
         var result = resultFn.apply(data);
         completions.incrementAndGet();
-        return CompletableFuture.completedFuture(result);
+        return result;
     }
 }

@@ -40,13 +40,13 @@ final class Gateways implements AfterAllCallback {
     static ExporterFactory.Terminal accept() {
         return (_, payload, provenance) -> {
             payload.data();
-            return DeliveryResult.acceptedStage(provenance);
+            return DeliveryResult.accepted(provenance);
         };
     }
 
     /// Gives every payload the same result.
     static ExporterFactory.Terminal answer(Function<Provenance, DeliveryResult> result) {
-        return (_, _, provenance) -> CompletableFuture.completedStage(result.apply(provenance));
+        return (_, _, provenance) -> result.apply(provenance);
     }
 
     /// Starts a gateway that delivers to `terminal`.

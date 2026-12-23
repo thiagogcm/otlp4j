@@ -1,12 +1,15 @@
 package dev.nthings.otlp4j.opentelemetry;
 
+import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.TelemetryInput;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.locks.ReadWriteLock;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
@@ -17,11 +20,11 @@ abstract class InputExporter<T> {
 
     private final TelemetryInput<T> input;
 
-    /// Held for reading while a batch is taken and submitted, so that a shutdown can wait for the
-    /// submissions it did not refuse.
-    private final ReadWriteLock submissions = new ReentrantReadWriteLock();
+    /// The submissions under way, for a flush and the shutdown to wait for. The SDK's threads must not wait for a
+    /// delivery, so each runs on a thread of its own.
+    private final Set<CompletableResultCode> submissions = ConcurrentHashMap.newKeySet();
 
-    private volatile @Nullable CompletableResultCode shutdown;
+    private @Nullable CompletableResultCode shutdown;
 
     InputExporter(TelemetryInput<T> input) {
         this.input = Objects.requireNonNull(input, "input");
@@ -30,62 +33,59 @@ abstract class InputExporter<T> {
     /// Submits the batch `snapshot` takes of the SDK's data, unless it holds no items. A partial success is
     /// a success to the SDK, which must not send the batch again.
     final CompletableResultCode submit(Supplier<T> snapshot) {
-        if (shutdown != null) {
-            return CompletableResultCode.ofFailure();
-        }
-        submissions.readLock().lock();
-        try {
-            // The shutdown may have begun while this thread waited for the lock.
-            return shutdown == null ? submitNow(snapshot) : CompletableResultCode.ofFailure();
-        } finally {
-            submissions.readLock().unlock();
-        }
-    }
-
-    private CompletableResultCode submitNow(Supplier<T> snapshot) {
         var result = new CompletableResultCode();
+        synchronized (this) {
+            if (shutdown != null) {
+                return CompletableResultCode.ofFailure();
+            }
+            submissions.add(result);
+        }
+        result.whenComplete(() -> submissions.remove(result));
         try {
             var batch = snapshot.get();
             if (input.signal().itemCount(batch) == 0) {
-                return CompletableResultCode.ofSuccess();
+                return result.succeed();
             }
-            input.submit(batch).whenComplete((delivery, failure) -> {
-                if (failure != null) {
-                    result.failExceptionally(failure);
-                } else if (delivery instanceof DeliveryResult.Rejected rejected) {
-                    result.failExceptionally(new IllegalStateException(rejected.message(), rejected.cause()));
-                } else {
-                    result.succeed();
-                }
-            });
+            Thread.ofVirtual().name("otlp4j-sdk-export").start(() -> deliver(batch, result));
         } catch (RuntimeException failure) {
             return result.failExceptionally(failure);
         }
         return result;
     }
 
-    public final CompletableResultCode flush() {
+    private void deliver(T batch, CompletableResultCode result) {
+        try {
+            if (input.submit(batch) instanceof DeliveryResult.Rejected rejected) {
+                result.failExceptionally(new IllegalStateException(rejected.message(), rejected.cause()));
+            } else {
+                result.succeed();
+            }
+        } catch (Throwable failure) {
+            result.failExceptionally(failure);
+        }
+    }
+
+    public final synchronized CompletableResultCode flush() {
         return shutdown == null ? flushInput(new CompletableResultCode()) : CompletableResultCode.ofFailure();
     }
 
     /// Refuses further exports and waits for the ones before.
     public final synchronized CompletableResultCode shutdown() {
-        var stopping = shutdown;
-        if (stopping == null) {
-            stopping = new CompletableResultCode();
-            shutdown = stopping;
-            flushInput(stopping);
+        if (shutdown == null) {
+            shutdown = new CompletableResultCode();
+            flushInput(shutdown);
         }
-        return stopping;
+        return shutdown;
     }
 
     /// Flushes what was submitted before this call.
     private CompletableResultCode flushInput(CompletableResultCode result) {
+        var before = CompletableResultCode.ofAll(List.copyOf(submissions));
         Thread.ofVirtual().name("otlp4j-sdk-flush").start(() -> {
-            submissions.writeLock().lock();
-            submissions.writeLock().unlock();
+            var budget = TimeBudget.of(FLUSH_TIMEOUT);
+            before.join(budget.remainingNanos(), TimeUnit.NANOSECONDS);
             try {
-                var report = input.flush(FLUSH_TIMEOUT);
+                var report = input.flush(budget.remaining());
                 if (report.isSuccess()) {
                     result.succeed();
                 } else {

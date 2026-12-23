@@ -55,7 +55,7 @@ class GatewayTracingTest {
     @DisplayName("without a queue the trace of the sender goes on through the gateway to the destination")
     @ParameterizedTest(name = "{0}")
     @EnumSource(OtlpProtocol.class)
-    void aRequestStaysInTheTraceOfItsSender(OtlpProtocol protocol) {
+    void aRequestStaysInTheTraceOfItsSender(OtlpProtocol protocol) throws InterruptedException {
         relay(protocol, OtlpExporterConfig.Builder::noQueue, SPAN_OF_SENDER_A);
 
         var received = gatewaySpans("receive traces").getFirst();
@@ -76,7 +76,7 @@ class GatewayTracingTest {
     @DisplayName("a batch from the queue has a trace of its own that links to the request of each sender")
     @ParameterizedTest(name = "{0}")
     @EnumSource(OtlpProtocol.class)
-    void aBatchLinksToTheRequestsItMerges(OtlpProtocol protocol) {
+    void aBatchLinksToTheRequestsItMerges(OtlpProtocol protocol) throws InterruptedException {
         // The batch fills until the gateway closes.
         var queue = new DeliveryQueuePolicy(1 << 20, 1, OverflowPolicy.FAIL,
                 new BatchPolicy(1 << 20, 1 << 20, Duration.ofHours(1), List.of()), null);
@@ -99,7 +99,7 @@ class GatewayTracingTest {
     /// @param queueing configures the queue of the gateway's exporter
     /// @param senders  the `traceparent` of each request
     private void relay(
-            OtlpProtocol protocol, UnaryOperator<OtlpExporterConfig.Builder> queueing, String... senders) {
+            OtlpProtocol protocol, UnaryOperator<OtlpExporterConfig.Builder> queueing, String... senders) throws InterruptedException {
         try (var backend = backend(protocol).start();
                 var ownSpans = Pipeline.builder(TRACES)
                         .to(new OtlpExporterFactory(), toward(protocol, backend.port()).build())
@@ -136,21 +136,20 @@ class GatewayTracingTest {
                     var spans = traces.data().spans();
                     if (spans.stream().noneMatch(span -> span.name().equals("work"))) {
                         gatewaySpans.addAll(spans);
-                        return DeliveryResult.acceptedStage(provenance);
+                        return DeliveryResult.accepted(provenance);
                     }
                     arrivedWith.addAll(context.metadata().header("traceparent"));
                     return accepts.getAndSet(true)
-                            ? DeliveryResult.acceptedStage(provenance)
-                            : CompletableFuture.completedStage(DeliveryResult.retryable("not yet", null, provenance));
+                            ? DeliveryResult.accepted(provenance)
+                            : DeliveryResult.retryable("not yet", null, provenance);
                 })
                 .build();
     }
 
-    private static void send(OtlpProtocol protocol, int port, String traceparent) {
+    private static void send(OtlpProtocol protocol, int port, String traceparent) throws InterruptedException {
         var config = toward(protocol, port).addHeader("traceparent", traceparent).build();
         try (var sender = OtlpExporter.builder().config(config).build().start()) {
-            assertThat(sender.export(TRACES, Fixtures.traceData(Fixtures.span("work", Span.Kind.INTERNAL)))
-                    .toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
+            assertThat(sender.export(TRACES, Fixtures.traceData(Fixtures.span("work", Span.Kind.INTERNAL)))).isInstanceOf(DeliveryResult.Accepted.class);
         }
     }
 

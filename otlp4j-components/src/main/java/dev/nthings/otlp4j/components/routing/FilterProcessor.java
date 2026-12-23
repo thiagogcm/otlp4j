@@ -11,7 +11,6 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.Attributes;
-import java.util.concurrent.CompletionStage;
 import java.util.function.Predicate;
 
 /// Forwards the resource groups that the configuration keeps. Only a payload with both kept and discarded
@@ -34,7 +33,7 @@ final class FilterProcessor<T> implements Processor<T> {
     }
 
     @Override
-    public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
+    public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
         var included = config.include().matcher(data, context);
         var excluded = config.exclude().matcher(data, context);
         Predicate<Attributes> keep = resource -> included.test(resource) && !excluded.test(resource);
@@ -57,8 +56,8 @@ final class FilterProcessor<T> implements Processor<T> {
         return next.consume(context, rest);
     }
 
-    private CompletionStage<DeliveryResult> discard(Payload<T> data) {
+    private DeliveryResult discard(Payload<T> data) {
         dropped.add(data.itemCount());
-        return DeliveryResult.acceptedStage(provenance);
+        return DeliveryResult.accepted(provenance);
     }
 }

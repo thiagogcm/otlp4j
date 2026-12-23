@@ -54,7 +54,7 @@ class BatchedExporterWireTest {
                         .build())
                 .route(signal, (context, payload) -> {
                     requests.add(payload.data());
-                    return DeliveryResult.acceptedStage(Consumers.PROV);
+                    return DeliveryResult.accepted(Consumers.PROV);
                 })
                 .build()
                 .start());
@@ -70,8 +70,8 @@ class BatchedExporterWireTest {
         return pipeline;
     }
 
-    private static <T> void submit(Pipeline<T> pipeline, T batch) {
-        assertThat(pipeline.submit(batch).toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
+    private static <T> void submit(Pipeline<T> pipeline, T batch) throws InterruptedException {
+        assertThat(pipeline.submit(batch)).isInstanceOf(DeliveryResult.Accepted.class);
     }
 
     private static void flush(Pipeline<?> pipeline) {
@@ -87,7 +87,7 @@ class BatchedExporterWireTest {
     @ParameterizedTest
     @EnumSource(OtlpProtocol.class)
     @DisplayName("small submissions share one request")
-    void smallSubmissionsShareOneRequest(OtlpProtocol protocol) {
+    void smallSubmissionsShareOneRequest(OtlpProtocol protocol) throws InterruptedException {
         var requests = new CopyOnWriteArrayList<TracesData>();
         var pipeline = pipeline(TRACES, protocol, requests);
 
@@ -103,7 +103,7 @@ class BatchedExporterWireTest {
     @ParameterizedTest
     @EnumSource(OtlpProtocol.class)
     @DisplayName("a submission above the request limit arrives whole, in requests within the limit")
-    void aLargeSubmissionIsSplitToTheRequestLimit(OtlpProtocol protocol) {
+    void aLargeSubmissionIsSplitToTheRequestLimit(OtlpProtocol protocol) throws InterruptedException {
         var requests = new CopyOnWriteArrayList<TracesData>();
         var pipeline = pipeline(TRACES, protocol, requests);
 
@@ -117,7 +117,7 @@ class BatchedExporterWireTest {
 
     @Test
     @DisplayName("profiles from several submissions share requests within the limit and keep their dictionary entries")
-    void profilesShareRequestsWithinTheLimit() {
+    void profilesShareRequestsWithinTheLimit() throws InterruptedException {
         var requests = new CopyOnWriteArrayList<ProfilesData>();
         var pipeline = pipeline(PROFILES, OtlpProtocol.GRPC, requests);
         var sent = new ArrayList<Profile>();
@@ -136,14 +136,14 @@ class BatchedExporterWireTest {
 
     @Test
     @DisplayName("a single item above the request limit is refused while its sender can be told")
-    void anIndivisibleItemAboveTheLimitIsRefused() {
+    void anIndivisibleItemAboveTheLimitIsRefused() throws InterruptedException {
         var requests = new CopyOnWriteArrayList<ProfilesData>();
         var pipeline = pipeline(PROFILES, OtlpProtocol.GRPC, requests);
 
         var result = pipeline.submit(ProfilesData.of(
                 Resource.EMPTY, InstrumentationScope.of("profiler"), List.of(profile(1, 2 * REQUEST_LIMIT))));
 
-        assertThat(result.toCompletableFuture().join()).isInstanceOf(DeliveryResult.Rejected.class);
+        assertThat(result).isInstanceOf(DeliveryResult.Rejected.class);
     }
 
     /// A profile of about `payloadBytes` whose function name no other profile shares.

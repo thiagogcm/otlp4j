@@ -30,7 +30,7 @@ class AbandonedRequestTest {
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
 
-    /// Completes when the consumer, which never answers, sees its request cancelled.
+    /// Completes when the consumer, which never answers, is interrupted.
     private final CompletableFuture<Void> cancelled = new CompletableFuture<>();
 
     @DisplayName("a request that outlasts maxClientTimeout is cancelled and its client told to retry")
@@ -40,7 +40,7 @@ class AbandonedRequestTest {
         var receiver = receiver(protocol, Duration.ofMillis(200));
 
         var result = exporter(protocol, receiver, Duration.ofSeconds(10))
-                .export(TRACES, BATCH).toCompletableFuture().get(5, TimeUnit.SECONDS);
+                .export(TRACES, BATCH);
 
         assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected ->
                 assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE));
@@ -66,8 +66,12 @@ class AbandonedRequestTest {
                         .maxClientTimeout(maxClientTimeout)
                         .build())
                 .route(TRACES, (context, payload) -> {
-                    context.onCancel(() -> cancelled.complete(null));
-                    return new CompletableFuture<>();
+                    try {
+                        return Consumers.await(new CompletableFuture<>());
+                    } catch (InterruptedException interrupted) {
+                        cancelled.complete(null);
+                        throw interrupted;
+                    }
                 })
                 .build()
                 .start());

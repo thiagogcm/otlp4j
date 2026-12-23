@@ -33,6 +33,6 @@ public interface ProcessorFactory<C extends ComponentConfig> extends ComponentFa
         return new FunctionProcessorFactory<>(type, signal, (next, provenance) -> (context, data) ->
                 predicate.test(data.data())
                         ? next.consume(context, data)
-                        : DeliveryResult.acceptedStage(provenance));
+                        : DeliveryResult.accepted(provenance));
     }
 }

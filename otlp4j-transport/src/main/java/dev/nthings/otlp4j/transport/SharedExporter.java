@@ -7,7 +7,6 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,7 +38,7 @@ final class SharedExporter {
         }
 
         @Override
-        public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
+        public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
             return exporter.export(context, data);
         }
 

@@ -59,7 +59,7 @@ public final class OtlpE2eDemo {
             int spansAtBackend, long derivedCalls, String enrichedEnvironment, String redactedEnduserId) {
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws InterruptedException {
         var result = run();
         log.info("The client sent 5 spans of checkout, 3 of them SERVER spans, and 2 of {}.", MONITOR_SERVICE);
         log.info("The backend received {} spans (expected 3) and metrics that count {} calls (expected 3).",
@@ -69,7 +69,7 @@ public final class OtlpE2eDemo {
     }
 
     /// Sends one request through the gateway and returns what reached the backend.
-    public static Result run() {
+    public static Result run() throws InterruptedException {
         var arrivedTraces = new AtomicReference<TracesData>();
         var arrivedMetrics = new CopyOnWriteArrayList<Metric>();
         // The gateway closes first, and delivers what is still in its queues.
@@ -88,12 +88,11 @@ public final class OtlpE2eDemo {
                 traces.spans().getFirst().attributes().getString(ENDUSER_ID));
     }
 
-    private static void send(TracesData traces, int port) {
+    private static void send(TracesData traces, int port) throws InterruptedException {
         try (var client = OtlpExporter.builder().config(toLocalhost(port)).build()) {
             client.start();
             // A failure on the wire is a rejected result, not an exception.
-            if (client.export(TRACES, traces).toCompletableFuture().join()
-                    instanceof DeliveryResult.Rejected rejected) {
+            if (client.export(TRACES, traces) instanceof DeliveryResult.Rejected rejected) {
                 throw new IllegalStateException("the gateway rejected the request: " + rejected.message());
             }
         }
@@ -107,7 +106,7 @@ public final class OtlpE2eDemo {
                 case MetricsData batch -> metrics.addAll(batch.metrics());
                 default -> throw new IllegalStateException("no pipeline carries " + payload.data());
             }
-            return DeliveryResult.acceptedStage(provenance);
+            return DeliveryResult.accepted(provenance);
         });
         var graph = Gateway.builder();
         var in = graph.receiver(IN, new OtlpReceiverFactory(), onFreePort());

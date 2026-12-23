@@ -7,11 +7,13 @@ import dev.nthings.otlp4j.core.result.DeliveryResult.Partial;
 import dev.nthings.otlp4j.core.result.DeliveryResult.Rejected;
 import dev.nthings.otlp4j.core.signal.Payload;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 /// Delivers one payload to every peer and merges their results. The peers are guarded consumers, so a peer
@@ -26,10 +28,24 @@ public record FanOutConsumer<T>(List<SignalConsumer<T>> peers) implements Signal
     }
 
     @Override
-    public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
-        var deliveries = peers.stream().map(peer -> peer.consume(context, data).toCompletableFuture()).toList();
-        return CompletableFuture.allOf(deliveries.toArray(CompletableFuture[]::new))
-                .thenApply(_ -> merge(deliveries.stream().map(CompletableFuture::join).toList()));
+    public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
+        var deliveries = peers.stream()
+                .<Callable<DeliveryResult>>map(peer -> () -> peer.consume(context, data))
+                .toList();
+        // A thread per peer, so that a slow one does not delay the others. An interruption reaches all of them.
+        try (var threads = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("otlp4j-fan-out").factory())) {
+            var results = new ArrayList<DeliveryResult>(peers.size());
+            for (var delivery : threads.invokeAll(deliveries)) {
+                results.add(delivery.get());
+            }
+            return merge(results);
+        } catch (ExecutionException failure) {
+            // The peers are guarded, so only a fatal error gets here.
+            if (failure.getCause() instanceof Error fatal) {
+                throw fatal;
+            }
+            throw new IllegalStateException(failure.getCause());
+        }
     }
 
     /// The one answer for a sender whose payload went to several peers.

@@ -14,14 +14,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeoutException;
 
 /// Sends telemetry to one OTLP endpoint, for an application that owns the exporter. In a gateway, use
 /// [OtlpExporterFactory].
 ///
-/// An export is never queued here. It completes with the result of sending the payload under the configured
+/// An export is never queued here. It returns the result of sending the payload under the configured
 /// retry policy and timeout, and the caller decides what to do about a failure. The queue and redelivery of
 /// the [OtlpExporterConfig] apply only in a gateway.
 public final class OtlpExporter implements AutoCloseable {
@@ -55,24 +53,26 @@ public final class OtlpExporter implements AutoCloseable {
         return client.isStarted();
     }
 
-    public <T> CompletionStage<DeliveryResult> export(SignalDescriptor<T> signal, T batch) {
+    public <T> DeliveryResult export(SignalDescriptor<T> signal, T batch) throws InterruptedException {
         return export(ConsumeContext.defaults(), Payload.of(signal, batch));
     }
 
-    public CompletionStage<DeliveryResult> export(Payload<?> payload) {
+    public DeliveryResult export(Payload<?> payload) throws InterruptedException {
         return export(ConsumeContext.defaults(), payload);
     }
 
     /// Exports `payload` within the deadline of `context`, or the configured total timeout when that is
-    /// shorter. A failure is a rejection that says whether sending the payload again can help. The stage
-    /// itself fails when the exporter was never started and when `context` was cancelled or had expired.
-    public CompletionStage<DeliveryResult> export(ConsumeContext context, Payload<?> payload) {
+    /// shorter. A failure is a rejection that says whether sending the payload again can help.
+    ///
+    /// @throws IllegalStateException when the exporter was never started
+    /// @throws CancellationException when the deadline of `context` has passed
+    /// @throws InterruptedException  when the thread was interrupted, which abandons the export
+    public DeliveryResult export(ConsumeContext context, Payload<?> payload) throws InterruptedException {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(payload, "payload");
         var remaining = context.deadline().remaining(Clock.systemUTC());
-        if (context.isCancelled() || !remaining.isPositive()) {
-            return CompletableFuture.failedFuture(
-                    new CancellationException("the export context was cancelled or its deadline has passed"));
+        if (!remaining.isPositive()) {
+            throw new CancellationException("the deadline of the export context has passed");
         }
         var budget = TimeBudget.of(remaining.compareTo(timeout) < 0 ? remaining : timeout);
         return client.export(context, payload, budget);

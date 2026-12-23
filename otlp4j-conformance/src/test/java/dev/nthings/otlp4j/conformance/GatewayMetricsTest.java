@@ -51,15 +51,15 @@ class GatewayMetricsTest {
     @DisplayName("the backend receives what the gateway received, refused and exported")
     @ParameterizedTest(name = "{0}")
     @EnumSource(OtlpProtocol.class)
-    void gatewayMetricsReachTheBackend(OtlpProtocol protocol) {
+    void gatewayMetricsReachTheBackend(OtlpProtocol protocol) throws InterruptedException {
         var gatewayMetrics = new AtomicReference<MetricsData>();
         var backend = OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder().protocol(protocol).ephemeralPort().build())
                 .route(TRACES, (context, traces) ->
-                        DeliveryResult.acceptedStage(new Provenance(id("backend"), ComponentKind.EXPORTER, TRACES)))
+                        DeliveryResult.accepted(new Provenance(id("backend"), ComponentKind.EXPORTER, TRACES)))
                 .route(METRICS, (context, metrics) -> {
                     gatewayMetrics.set(metrics.data());
-                    return DeliveryResult.acceptedStage(new Provenance(id("backend"), ComponentKind.EXPORTER, METRICS));
+                    return DeliveryResult.accepted(new Provenance(id("backend"), ComponentKind.EXPORTER, METRICS));
                 })
                 .build();
 
@@ -101,7 +101,7 @@ class GatewayMetricsTest {
                 series("otlp/out", "traces", "accepted"), 1L));
     }
 
-    private static void sendThreeSpansAndTwoLogRecords(OtlpProtocol protocol, int port) {
+    private static void sendThreeSpansAndTwoLogRecords(OtlpProtocol protocol, int port) throws InterruptedException {
         var config = toward(protocol, port).toBuilder()
                 .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), true))
                 .build();
@@ -109,12 +109,10 @@ class GatewayMetricsTest {
             assertThat(sender.export(TRACES, Fixtures.traceData(
                             Fixtures.span("a", Span.Kind.SERVER),
                             Fixtures.span("b", Span.Kind.SERVER),
-                            Fixtures.span("c", Span.Kind.SERVER)))
-                    .toCompletableFuture().join()).isInstanceOf(DeliveryResult.Accepted.class);
+                            Fixtures.span("c", Span.Kind.SERVER)))).isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(sender.export(LOGS, Fixtures.logsData(
                             Fixtures.logRecord("one", LogRecord.Severity.INFO),
-                            Fixtures.logRecord("two", LogRecord.Severity.INFO)))
-                    .toCompletableFuture().join()).isInstanceOf(DeliveryResult.Rejected.class);
+                            Fixtures.logRecord("two", LogRecord.Severity.INFO)))).isInstanceOf(DeliveryResult.Rejected.class);
         }
     }
 

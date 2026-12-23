@@ -75,7 +75,7 @@ public class FirstPipeline {
 
         var print = ExporterFactory.of("print", (context, payload, provenance) -> {
             System.out.println("Received " + payload.itemCount() + " span(s)");
-            return DeliveryResult.acceptedStage(provenance);
+            return DeliveryResult.accepted(provenance);
         });
 
         try (var traces = Pipeline.builder(TRACES)
@@ -83,7 +83,7 @@ public class FirstPipeline {
                 .to(print)
                 .build()) {
             traces.start();
-            var result = traces.submit(batch).toCompletableFuture().join();
+            var result = traces.submit(batch);
             if (!(result instanceof DeliveryResult.Accepted)) {
                 throw new IllegalStateException("Submission was not fully accepted: " + result);
             }

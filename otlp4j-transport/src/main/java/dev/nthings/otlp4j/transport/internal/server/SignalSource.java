@@ -12,9 +12,9 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.internal.protocol.DeliveryMetrics;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// Hands the decoded payloads of one signal to the consumer routed for it, and measures each delivery under
 /// `otlp4j.receiver.request.*` with the outcome the sender is told. A signal without a consumer is
@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
 /// Requests refused before they are decoded do not come here, so they are not measured: the number of
 /// their items is unknown.
 final class SignalSource<T> {
+
+    private static final Logger log = LoggerFactory.getLogger(SignalSource.class);
 
     private final @Nullable SignalConsumer<T> consumer;
     private final Provenance provenance;
@@ -44,18 +46,31 @@ final class SignalSource<T> {
         return provenance.componentId();
     }
 
-    /// Delivers `payload`. The stage fails only for an [Error] of the consumer.
-    CompletionStage<DeliveryResult> dispatch(ConsumeContext context, Payload<T> payload) {
+    /// Delivers `payload`. Only an [Error] of the consumer and an interruption are thrown.
+    DeliveryResult dispatch(ConsumeContext context, Payload<T> payload) throws InterruptedException {
         if (metrics == null) {
             return deliver(context, payload);
         }
         var items = payload.itemCount();
         var startedAt = System.nanoTime();
-        var delivery = deliver(context, payload);
-        // The transport gets the delivery itself, so a failing registry cannot change what it answers.
-        delivery.whenComplete((result, failure) -> metrics.record(
-                items, System.nanoTime() - startedAt, failure == null ? result : rejection(failure)));
-        return delivery;
+        DeliveryResult result;
+        try {
+            result = deliver(context, payload);
+        } catch (InterruptedException | Error failure) {
+            record(items, startedAt, rejection(failure));
+            throw failure;
+        }
+        record(items, startedAt, result);
+        return result;
+    }
+
+    /// A failing registry cannot change what the sender is told.
+    private void record(long items, long startedAt, DeliveryResult result) {
+        try {
+            metrics.record(items, System.nanoTime() - startedAt, result);
+        } catch (RuntimeException failure) {
+            log.debug("could not measure a request", failure);
+        }
     }
 
     /// What the sender is told when serving its request failed: to send it again, unless `failure` is an
@@ -68,13 +83,13 @@ final class SignalSource<T> {
         }
     }
 
-    private CompletionStage<DeliveryResult> deliver(ConsumeContext context, Payload<T> payload) {
+    private DeliveryResult deliver(ConsumeContext context, Payload<T> payload) throws InterruptedException {
         return consumer != null
                 ? consumer.consume(context, payload)
-                : CompletableFuture.completedFuture(new DeliveryResult.Rejected(
+                : new DeliveryResult.Rejected(
                         Disposition.RETRYABLE, DeliveryReason.NO_CONSUMER,
                         "no consumer attached for " + payload.signal().batchType().getSimpleName()
                                 + "; route a consumer to accept it",
-                        null, null, provenance));
+                        null, null, provenance);
     }
 }

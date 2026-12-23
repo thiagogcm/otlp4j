@@ -12,7 +12,7 @@ class OtlpE2eDemoTest {
 
     @DisplayName("demo drops a resource, filters spans, derives metrics, enriches the resource, and redacts")
     @Test
-    void demoTraversesTheFullPipeline() {
+    void demoTraversesTheFullPipeline() throws InterruptedException {
         var result = OtlpE2eDemo.run();
 
         assertThat(result.spansAtBackend())

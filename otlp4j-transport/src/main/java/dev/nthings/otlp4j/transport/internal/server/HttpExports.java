@@ -17,7 +17,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -73,22 +72,22 @@ final class HttpExports {
     /// Inflates the body when it is compressed, and has the endpoint serve it.
     ///
     /// @param abandoned completes when nobody waits for the answer any more
-    CompletionStage<HttpAnswer> run(Opened.Export export, WireEncoding encoding, CompletionStage<?> abandoned) {
+    HttpAnswer run(Opened.Export export, WireEncoding encoding, CompletionStage<?> abandoned) {
         var body = export.body();
         if (isGzip(export.headers())) {
             var max = config.maxInboundMessageSizeBytes();
             try (var inflated = new GZIPInputStream(new ByteArrayInputStream(body))) {
                 body = inflated.readNBytes(max);
                 if (inflated.read() != -1) {
-                    return CompletableFuture.completedStage(tooLarge());
+                    return tooLarge();
                 }
             } catch (IOException e) {
-                return CompletableFuture.completedStage(HttpAnswer.error(
-                        HttpResponseStatus.BAD_REQUEST, "could not read the request body: " + e.getMessage()));
+                return HttpAnswer.error(
+                        HttpResponseStatus.BAD_REQUEST, "could not read the request body: " + e.getMessage());
             }
         }
-        return export.endpoint().serve(export.headers(), body, encoding, config.maxClientTimeout(), abandoned)
-                .thenApply(HttpAnswer::of);
+        return HttpAnswer.of(
+                export.endpoint().serve(export.headers(), body, encoding, config.maxClientTimeout(), abandoned));
     }
 
     HttpAnswer tooLarge() {

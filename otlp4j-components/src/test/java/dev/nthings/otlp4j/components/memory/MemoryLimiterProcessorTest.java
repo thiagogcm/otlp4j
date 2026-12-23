@@ -40,7 +40,7 @@ class MemoryLimiterProcessorTest {
     }
 
     @Test
-    void refusesRetryablyFromTheLimitOnAndForwardsNothing() {
+    void refusesRetryablyFromTheLimitOnAndForwardsNothing() throws InterruptedException {
         used.set(200);
         processor.measure();
 
@@ -54,7 +54,7 @@ class MemoryLimiterProcessorTest {
     }
 
     @Test
-    void admitsAgainOnceTheMemoryIsBelowTheLimit() {
+    void admitsAgainOnceTheMemoryIsBelowTheLimit() throws InterruptedException {
         used.set(200);
         processor.measure();
         assertThat(consume()).isInstanceOf(DeliveryResult.Rejected.class);
@@ -66,7 +66,7 @@ class MemoryLimiterProcessorTest {
     }
 
     @Test
-    void measuresBeforeTheFirstPayload() {
+    void measuresBeforeTheFirstPayload() throws InterruptedException {
         used.set(200);
         processor.start();
 
@@ -74,7 +74,7 @@ class MemoryLimiterProcessorTest {
     }
 
     @Test
-    void refusesRetryablyAfterShutdown() {
+    void refusesRetryablyAfterShutdown() throws InterruptedException {
         processor.shutdown(SHUTDOWN);
 
         assertThat(consume()).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
@@ -84,7 +84,7 @@ class MemoryLimiterProcessorTest {
         assertThat(next.received()).isEmpty();
     }
 
-    private DeliveryResult consume() {
-        return processor.consume(CTX, traces(1)).toCompletableFuture().join();
+    private DeliveryResult consume() throws InterruptedException {
+        return processor.consume(CTX, traces(1));
     }
 }

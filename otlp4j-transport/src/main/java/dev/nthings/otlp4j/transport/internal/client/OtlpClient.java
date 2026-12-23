@@ -10,13 +10,11 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import java.time.Clock;
+import dev.nthings.otlp4j.transport.internal.protocol.Interruption;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
@@ -34,7 +32,7 @@ public final class OtlpClient {
     private final OtlpExporterConfig config;
     private final ExporterTelemetry telemetry;
     private final RequestEncoder encoder;
-    private final Set<ExportDelivery> inFlight = ConcurrentHashMap.newKeySet();
+    private final Set<InFlight> inFlight = ConcurrentHashMap.newKeySet();
     private final CountDownLatch stopped = new CountDownLatch(1);
     private @Nullable Wire wire;
     private boolean closing;
@@ -70,14 +68,15 @@ public final class OtlpClient {
         return wire != null && !closing;
     }
 
-    /// Exports one payload. Every failure is a typed result, except that of an exporter that was never
-    /// started, which fails the future.
+    /// Exports one payload and waits for the outcome. Every failure is a typed result, except the use of an exporter
+    /// that was never started.
     ///
     /// @param context has the client's headers, for those the config forwards, and the spans the payload comes
-    ///                from, and can cancel the export
+    ///                from
     /// @param budget  the time the export may take, retries included
-    /// @return the outcome; cancelling the future abandons the export
-    public CompletableFuture<DeliveryResult> export(ConsumeContext context, Payload<?> payload, TimeBudget budget) {
+    /// @throws InterruptedException when the thread was interrupted, which abandons the export
+    public DeliveryResult export(ConsumeContext context, Payload<?> payload, TimeBudget budget)
+            throws InterruptedException {
         var provenance = new Provenance(id, ComponentKind.EXPORTER, payload.signal());
         var export = telemetry.begin(payload, context.origins());
         final Payload<?> encoded;
@@ -86,77 +85,85 @@ public final class OtlpClient {
         } catch (RuntimeException e) {
             var result = unprepared(e, provenance);
             export.unprepared(result);
-            return CompletableFuture.completedFuture(result);
+            return result;
         }
-        var settled = deliver(context, encoded, export, provenance, budget);
-        settled.whenComplete((result, _) -> export.ended(encoded, result));
-        return settled;
+        DeliveryResult result = null;
+        try {
+            result = deliver(context, encoded, export, provenance, budget);
+            return result;
+        } finally {
+            report(export, encoded, result);
+        }
     }
 
-    private CompletableFuture<DeliveryResult> deliver(ConsumeContext context, Payload<?> encoded,
-            ExporterTelemetry.Export export, Provenance provenance, TimeBudget budget) {
-        final ExportDelivery delivery;
+    /// A failing registry cannot change the outcome, which would make the caller send the payload again.
+    private static void report(ExporterTelemetry.Export export, Payload<?> encoded, @Nullable DeliveryResult result) {
+        try {
+            export.ended(encoded, result);
+        } catch (RuntimeException failure) {
+            log.debug("could not report an export", failure);
+        }
+    }
+
+    private DeliveryResult deliver(ConsumeContext context, Payload<?> encoded,
+            ExporterTelemetry.Export export, Provenance provenance, TimeBudget budget) throws InterruptedException {
+        final InFlight call;
+        final Wire wire;
         synchronized (this) {
             if (closing) {
-                return CompletableFuture.completedFuture(
-                        DeliveryResult.shuttingDown("exporter is stopping", provenance));
+                return DeliveryResult.shuttingDown("exporter is stopping", provenance);
             }
-            if (wire == null) {
-                return CompletableFuture.failedFuture(new IllegalStateException("exporter has not been started"));
+            if (this.wire == null) {
+                throw new IllegalStateException("exporter has not been started");
             }
+            wire = this.wire;
             // Under the lock, so that shutdown waits for every export that was accepted.
-            delivery = new ExportDelivery(wire, config, export::retries, provenance, budget);
-            inFlight.add(delivery);
+            call = new InFlight(new Interruption(), new CountDownLatch(1));
+            inFlight.add(call);
         }
-        var settled = delivery.settled();
-        settled.whenComplete((_, _) -> inFlight.remove(delivery));
-        try {
-            // Before the request is prepared, so that one cancelled meanwhile is not sent.
-            context.onCancel(() -> {
-                // A context also reports its deadline this way, which the budget turns into a timeout result.
-                if (!context.deadline().isExpired(Clock.systemUTC())) {
-                    settled.cancel(true);
-                }
-            });
-            delivery.start(new Wire.Request(
+        try (var _ = call.interruption()) {
+            return new ExportDelivery(wire, config, export::retries, provenance, budget).run(new Wire.Request(
                     encoder.encode(ExportRequests.bytes(encoded)),
                     ExportHeaders.resolve(config, context.metadata(), export.traceHeaders()), provenance));
         } catch (RuntimeException e) {
-            settled.complete(unprepared(e, provenance));
-        } catch (Error fatal) {
-            settled.completeExceptionally(fatal);
-            throw fatal;
+            return unprepared(e, provenance);
+        } catch (InterruptedException abandoned) {
+            if (call.interruption().isRequested()) {
+                return DeliveryResult.shuttingDown("exporter stopped before the export ended", provenance);
+            }
+            throw abandoned;
+        } finally {
+            inFlight.remove(call);
+            call.ended().countDown();
         }
-        return settled;
     }
+
+    /// An export under way, for flush and shutdown to wait for and to interrupt.
+    private record InFlight(Interruption interruption, CountDownLatch ended) {}
 
     /// Nothing has been sent, and the same payload would fail the same way again.
     private static DeliveryResult unprepared(RuntimeException failure, Provenance provenance) {
         return DeliveryResult.permanentFrom("failed to prepare the OTLP request", failure, provenance);
     }
 
-    /// Waits for the exports accepted before this call to settle.
+    /// Waits for the exports accepted before this call to end.
     ///
     /// @throws TimeoutException when the budget ran out first; the exports go on
     public void flush(TimeBudget budget) throws InterruptedException, TimeoutException {
-        awaitSettled(List.copyOf(inFlight), budget);
+        awaitEnd(List.copyOf(inFlight), budget);
     }
 
-    private static void awaitSettled(List<ExportDelivery> deliveries, TimeBudget budget)
+    private static void awaitEnd(List<InFlight> calls, TimeBudget budget)
             throws InterruptedException, TimeoutException {
-        var all = CompletableFuture.allOf(
-                deliveries.stream().map(ExportDelivery::settled).toArray(CompletableFuture[]::new));
-        try {
-            all.get(budget.remainingNanos(), TimeUnit.NANOSECONDS);
-        } catch (TimeoutException late) {
-            var unsettled = deliveries.stream().filter(delivery -> !delivery.settled().isDone()).count();
-            throw new TimeoutException(unsettled + " exports in flight did not settle in time");
-        } catch (ExecutionException settled) {
-            // How an export ended is its caller's to handle.
+        for (var call : calls) {
+            if (!call.ended().await(budget.remainingNanos(), TimeUnit.NANOSECONDS)) {
+                var late = calls.stream().filter(other -> other.ended().getCount() > 0).count();
+                throw new TimeoutException(late + " exports in flight did not settle in time");
+            }
         }
     }
 
-    /// Waits for the exports in flight and closes the connections. Exports that have not settled when the
+    /// Waits for the exports in flight and closes the connections. Exports that have not ended when the
     /// budget is spent end with a retryable `SHUTDOWN` result. A second call only waits for the first.
     ///
     /// @throws TimeoutException when exports had to be ended
@@ -167,11 +174,11 @@ public final class OtlpClient {
             }
             return;
         }
-        var deliveries = List.copyOf(inFlight);
+        var calls = List.copyOf(inFlight);
         try {
-            awaitSettled(deliveries, budget);
+            awaitEnd(calls, budget);
         } finally {
-            deliveries.forEach(ExportDelivery::abandon);
+            calls.forEach(call -> call.interruption().request());
             try {
                 if (wire != null) {
                     wire.close(budget);

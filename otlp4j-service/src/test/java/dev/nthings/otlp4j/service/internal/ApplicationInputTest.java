@@ -36,23 +36,25 @@ class ApplicationInputTest {
         SignalConsumer<TracesData> downstream = (_, _) -> {
             var delivery = new CompletableFuture<DeliveryResult>();
             deliveries.add(delivery);
-            return delivery;
+            return delivery.join();
         };
         var input = (ApplicationInput<TracesData>) new ApplicationInput.Factory<>(TRACES, this).create(
                 new CreateContext(ID, ComponentContext.defaults()),
                 ComponentConfig.NONE, SignalConsumers.builder().add(TRACES, downstream).build());
         input.start();
 
-        input.submit(BATCH, ConsumeContext.defaults());
+        Thread.startVirtualThread(new FutureTask<>(() -> input.submit(BATCH, ConsumeContext.defaults())));
+        var first = deliveries.take();
         var flush = new FutureTask<>(() -> input.flush(TimeBudget.of(Duration.ofSeconds(5))));
         var flushing = Thread.startVirtualThread(flush);
         await().until(() -> flushing.getState() == Thread.State.TIMED_WAITING);
-        input.submit(BATCH, ConsumeContext.defaults());
+        Thread.startVirtualThread(new FutureTask<>(() -> input.submit(BATCH, ConsumeContext.defaults())));
+        var later = deliveries.take();
         assertThat(flush.isDone()).isFalse();
 
-        deliveries.take().complete(DeliveryResult.accepted(new Provenance(ID, ComponentKind.EXPORTER, TRACES)));
+        first.complete(DeliveryResult.accepted(new Provenance(ID, ComponentKind.EXPORTER, TRACES)));
 
         assertThat(flush.get(2, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(deliveries).singleElement().satisfies(later -> assertThat(later).isNotDone());
+        assertThat(later).isNotDone();
     }
 }

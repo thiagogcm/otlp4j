@@ -109,7 +109,7 @@ final class RequestDelivery<T> {
 
     private DeliveryResult attempt(Payload<T> request, ConsumeContext context) {
         try {
-            var result = destination.consume(context, request).toCompletableFuture().join();
+            var result = destination.consume(context, request);
             return result != null
                     ? result
                     : DeliveryResult.permanent("downstream returned a null delivery result", provenance);

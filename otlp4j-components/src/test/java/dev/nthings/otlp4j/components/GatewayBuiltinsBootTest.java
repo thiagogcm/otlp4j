@@ -45,7 +45,7 @@ class GatewayBuiltinsBootTest {
 
     @DisplayName("filter branches split a mixed-resource payload")
     @Test
-    void filterBranchesSplitAMixedResourcePayload() {
+    void filterBranchesSplitAMixedResourcePayload() throws InterruptedException {
         var checkoutReceived = new CopyOnWriteArrayList<Payload<?>>();
         var billingReceived = new CopyOnWriteArrayList<Payload<?>>();
         var recv = new GraphReceiverFactory();
@@ -102,7 +102,7 @@ class GatewayBuiltinsBootTest {
     private static ExporterFactory<ComponentConfig.None> capturingInto(List<Payload<?>> sink) {
         return ExporterFactory.of("capture", (ctx, data, provenance) -> {
             sink.add(data);
-            return DeliveryResult.acceptedStage(provenance);
+            return DeliveryResult.accepted(provenance);
         });
     }
 

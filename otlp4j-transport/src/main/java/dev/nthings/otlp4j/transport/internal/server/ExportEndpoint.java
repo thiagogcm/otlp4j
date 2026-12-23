@@ -6,8 +6,8 @@ import dev.nthings.otlp4j.codec.ExportResponses;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
-import dev.nthings.otlp4j.core.consumer.RequestContext;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
@@ -15,11 +15,11 @@ import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
 import dev.nthings.otlp4j.core.telemetry.LogThrottle;
+import dev.nthings.otlp4j.transport.internal.protocol.Interruption;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -86,58 +86,52 @@ final class ExportEndpoint<T> {
                 : null;
     }
 
-    /// Serves one request.
+    /// Serves one request and waits for its result.
     ///
     /// @param headers     the request headers by lower-case name
     /// @param body        the encoded request, already decompressed
     /// @param encoding    the encoding of `body`, which the response uses as well
     /// @param budget      the time the consumer may take
-    /// @param cancelledBy completes when nobody waits for the reply any more
-    /// @return the reply, never an exceptional stage
-    CompletionStage<Reply> serve(Map<String, List<String>> headers, byte[] body, WireEncoding encoding,
-            Duration budget, CompletionStage<?> cancelledBy) {
+    /// @param abandoned   completes when nobody waits for the reply any more, which interrupts the consumer
+    Reply serve(Map<String, List<String>> headers, byte[] body, WireEncoding encoding,
+            Duration budget, CompletionStage<?> abandoned) {
         var permit = admission.tryAcquire(body.length);
         if (permit == null) {
             atCapacity.warn(log).log(
                     "receiver {} is at capacity with {} requests and {} bytes in flight, and refused a {} request",
                     source.receiver(), admission.inFlightRequests(), admission.inFlightBytes(), signal);
-            return CompletableFuture.completedStage(new Reply.AtCapacity(admission.retryAfter()));
+            return new Reply.AtCapacity(admission.retryAfter());
         }
-        var span = tracing.receive(source.receiver(), signal, headers);
-        Payload<T> payload;
-        try {
-            payload = ExportRequests.decode(signal, body, encoding);
-            span.carries(payload, body.length);
-        } catch (InvalidProtocolBufferException e) {
-            permit.close();
-            malformedRequests.add(1);
-            malformed.warn(log).log("receiver {} could not decode a {} request: {}",
-                    source.receiver(), signal, e.getMessage());
-            var message = "malformed request: " + e.getMessage();
-            span.fail(message);
-            return CompletableFuture.completedStage(new Reply.Malformed(message));
-        } catch (RuntimeException | Error failure) {
-            // Not the sender's fault: for example, there was no memory left for the request.
-            permit.close();
-            var rejection = source.rejection(failure);
-            span.end(rejection);
-            return CompletableFuture.completedStage(reply(rejection, encoding));
-        }
-        var context = RequestContext.open(new ClientMetadata(headers), Deadline.after(budget, clock), clock,
-                cancelledBy, span.context().stream().toList());
-        CompletionStage<DeliveryResult> dispatched;
-        try {
-            dispatched = source.dispatch(context, payload);
-        } catch (Throwable failure) {
-            dispatched = CompletableFuture.failedStage(failure);
-        }
-        return dispatched.handle((delivered, failure) -> {
-            context.close();
-            permit.close();
-            var result = failure == null ? delivered : source.rejection(failure);
+        try (permit) {
+            var span = tracing.receive(source.receiver(), signal, headers);
+            DeliveryResult result;
+            try {
+                Payload<T> payload = ExportRequests.decode(signal, body, encoding);
+                span.carries(payload, body.length);
+                result = dispatch(new ConsumeContext(new ClientMetadata(headers), Deadline.after(budget, clock),
+                        span.context().stream().toList()), payload, abandoned);
+            } catch (InvalidProtocolBufferException e) {
+                malformedRequests.add(1);
+                malformed.warn(log).log("receiver {} could not decode a {} request: {}",
+                        source.receiver(), signal, e.getMessage());
+                var message = "malformed request: " + e.getMessage();
+                span.fail(message);
+                return new Reply.Malformed(message);
+            } catch (InterruptedException | RuntimeException | Error failure) {
+                // Not the sender's fault: for example, there was no memory left for the request.
+                result = source.rejection(failure);
+            }
             span.end(result);
             return reply(result, encoding);
-        });
+        }
+    }
+
+    private DeliveryResult dispatch(ConsumeContext context, Payload<T> payload, CompletionStage<?> abandoned)
+            throws InterruptedException {
+        try (var interruption = new Interruption()) {
+            abandoned.whenComplete((_, _) -> interruption.request());
+            return source.dispatch(context, payload);
+        }
     }
 
     private Reply reply(DeliveryResult result, WireEncoding encoding) {

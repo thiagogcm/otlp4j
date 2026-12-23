@@ -3,9 +3,7 @@ package dev.nthings.otlp4j.core.result;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 
@@ -78,11 +76,6 @@ public sealed interface DeliveryResult {
     /// A full success.
     static DeliveryResult accepted(Provenance provenance) {
         return new Accepted(provenance);
-    }
-
-    /// A completed stage carrying an [#accepted(Provenance)] result.
-    static CompletionStage<DeliveryResult> acceptedStage(Provenance provenance) {
-        return CompletableFuture.completedFuture(accepted(provenance));
     }
 
     /// A partial success.

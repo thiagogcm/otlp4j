@@ -38,14 +38,14 @@ class CollectorDemoTest {
 
     @Test
     @DisplayName("delivers every signal without the probes and the user ids")
-    void deliversEverySignal() {
+    void deliversEverySignal() throws InterruptedException {
         var received = new CopyOnWriteArrayList<>();
         var graph = Gateway.builder();
         var in = graph.receiver(IN, new OtlpReceiverFactory(), OtlpReceiverConfig.defaults().withEphemeralPort());
         var capture = graph.exporter(ComponentId.parse("capture"),
                 ExporterFactory.of("capture", (context, payload, provenance) -> {
                     received.add(payload.data());
-                    return DeliveryResult.acceptedStage(provenance);
+                    return DeliveryResult.accepted(provenance);
                 }));
         for (var signal : List.of(TRACES, METRICS, LOGS, PROFILES)) {
             graph.pipeline(PipelineId.of(signal), path -> path.from(in).to(capture));
@@ -87,8 +87,8 @@ class CollectorDemoTest {
                 .containsOnly("demo");
     }
 
-    private static <T> void send(OtlpExporter client, SignalDescriptor<T> signal, T batch) {
-        assertThat(client.export(signal, batch).toCompletableFuture().join())
+    private static <T> void send(OtlpExporter client, SignalDescriptor<T> signal, T batch) throws InterruptedException {
+        assertThat(client.export(signal, batch))
                 .isInstanceOf(DeliveryResult.Accepted.class);
     }
 

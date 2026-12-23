@@ -85,7 +85,7 @@ public class ReceiveForwardExportBenchmark {
 
     @Benchmark
     public DeliveryResult receiveForwardExport() {
-        return client.consume(context, payload).toCompletableFuture().join();
+        return client.consume(context, payload);
     }
 
     @TearDown(Level.Trial)
@@ -105,7 +105,7 @@ public class ReceiveForwardExportBenchmark {
         var gw = Gateway.builder();
         var in = gw.receiver(RECV, new OtlpReceiverFactory(), ephemeralReceiver(protocol));
         var out = gw.exporter(SINK,
-                ExporterFactory.of("accept", (ctx, data, provenance) -> DeliveryResult.acceptedStage(provenance)));
+                ExporterFactory.of("accept", (ctx, data, provenance) -> DeliveryResult.accepted(provenance)));
         gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
         return gw.build();
     }

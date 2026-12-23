@@ -9,7 +9,7 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -21,7 +21,7 @@ final class Consumers {
     private Consumers() {}
 
     static <T> SignalConsumer<T> of(Function<Payload<T>, DeliveryResult> fn) {
-        return (context, data) -> CompletableFuture.completedFuture(fn.apply(data));
+        return (context, data) -> fn.apply(data);
     }
 
     static <T> SignalConsumer<T> accepting() {
@@ -59,10 +59,18 @@ final class Consumers {
     }
 
     static <T> SignalConsumer<T> gated(
-            Runnable onEnter, CompletionStage<DeliveryResult> gate) {
+            Runnable onEnter, CompletableFuture<DeliveryResult> gate) {
         return (context, data) -> {
             onEnter.run();
-            return gate;
+            return await(gate);
         };
+    }
+
+    static DeliveryResult await(CompletableFuture<DeliveryResult> gate) throws InterruptedException {
+        try {
+            return gate.get();
+        } catch (ExecutionException failure) {
+            throw new IllegalStateException(failure.getCause());
+        }
     }
 }

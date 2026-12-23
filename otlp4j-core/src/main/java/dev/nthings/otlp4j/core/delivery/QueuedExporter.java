@@ -17,8 +17,6 @@ import dev.nthings.otlp4j.core.signal.PayloadSizer;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import java.time.Clock;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 
@@ -81,27 +79,23 @@ public final class QueuedExporter<T> implements Exporter<T> {
     /// Queues the payload. The deadline and the cancellation of `context` end with the acknowledgement; the
     /// delivery goes on.
     @Override
-    public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<T> data) {
+    public DeliveryResult consume(ConsumeContext context, Payload<T> data) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(data, "data");
-        if (context.isCancelled()) {
-            return CompletableFuture.completedFuture(DeliveryResult.permanent("submission is cancelled", provenance));
-        }
         if (context.deadline().isExpired(Clock.systemUTC())) {
-            return CompletableFuture.completedFuture(
-                    DeliveryResult.timedOut("submission deadline elapsed", provenance));
+            return DeliveryResult.timedOut("submission deadline elapsed", provenance);
         }
         var result = queue.offer(context, data);
         return result instanceof DeliveryResult.Rejected refusal
                 ? refuse(data, refusal)
-                : CompletableFuture.completedFuture(result);
+                : result;
     }
 
     /// Answers a payload with `refusal`, counted like a refusal of the queue. It is for a decorator that finds a
     /// payload unfit before the queue sees it.
-    public CompletionStage<DeliveryResult> refuse(Payload<T> data, DeliveryResult.Rejected refusal) {
+    public DeliveryResult refuse(Payload<T> data, DeliveryResult.Rejected refusal) {
         metrics.refused(data.itemCount());
-        return CompletableFuture.completedFuture(refusal);
+        return refusal;
     }
 
     @Override

@@ -25,7 +25,6 @@ import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -200,8 +199,7 @@ class DeliveryQueueRedeliveryTest {
         SignalConsumer<TracesData> next = (context, payload) -> {
             order.add(payload.itemCount());
             var failing = payload.itemCount() == 1 && failuresLeft.getAndDecrement() > 0;
-            return CompletableFuture.completedFuture(
-                    failing ? DeliveryResult.retryable("down", PROV) : DeliveryResult.accepted(PROV));
+            return failing ? DeliveryResult.retryable("down", PROV) : DeliveryResult.accepted(PROV);
         };
         var q = started(1, redelivery(20, 20, 5_000), next);
 
@@ -219,8 +217,7 @@ class DeliveryQueueRedeliveryTest {
         var attempts = new AtomicInteger();
         SignalConsumer<TracesData> next = (context, payload) -> {
             attempts.incrementAndGet();
-            return CompletableFuture.completedFuture(
-                    healthy.get() ? DeliveryResult.accepted(PROV) : DeliveryResult.retryable("down", PROV));
+            return healthy.get() ? DeliveryResult.accepted(PROV) : DeliveryResult.retryable("down", PROV);
         };
         var q = started(1, redelivery(10, 10, 60_000), next);
 
@@ -240,7 +237,7 @@ class DeliveryQueueRedeliveryTest {
         var attemptsByItems = new java.util.concurrent.ConcurrentHashMap<Long, AtomicInteger>();
         SignalConsumer<TracesData> next = (context, payload) -> {
             attemptsByItems.computeIfAbsent(payload.itemCount(), k -> new AtomicInteger()).incrementAndGet();
-            return CompletableFuture.completedFuture(DeliveryResult.retryable("down", PROV));
+            return DeliveryResult.retryable("down", PROV);
         };
         // A wait far longer than the test: only shutdown can end it.
         var q = started(1, redelivery(60_000, 60_000, 600_000), next);
@@ -267,7 +264,7 @@ class DeliveryQueueRedeliveryTest {
         var never = new CompletableFuture<DeliveryResult>();
         SignalConsumer<TracesData> next = (context, payload) -> {
             entered.countDown();
-            return never;
+            return never.join();
         };
         var q = started(1, redelivery(10, 10, 600_000), next);
 
@@ -288,6 +285,32 @@ class DeliveryQueueRedeliveryTest {
     }
 
     @Test
+    void aDeliveryThatOutlastsTheShutdownIsInterruptedAndCountedAsLost() throws Exception {
+        var entered = new CountDownLatch(1);
+        var interrupted = new CountDownLatch(1);
+        SignalConsumer<TracesData> next = (context, payload) -> {
+            entered.countDown();
+            try {
+                new CountDownLatch(1).await();
+                return DeliveryResult.accepted(PROV);
+            } catch (InterruptedException abandoned) {
+                interrupted.countDown();
+                throw abandoned;
+            }
+        };
+        var q = started(1, redelivery(10, 10, 600_000), next);
+
+        q.offer(ANYONE, traces(3));
+        assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThatThrownBy(() -> q.drainAndStop(TimeBudget.of(Duration.ofMillis(50))))
+                .isInstanceOf(TimeoutException.class);
+
+        assertThat(interrupted.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(flushed(q).isSuccess()).isFalse();
+        assertThat(measured.lost()).isEqualTo(3);
+    }
+
+    @Test
     void aFatalWorkerErrorWakesARequestWaitingOutItsBackoff() {
         var attemptsAtOne = new AtomicInteger();
         SignalConsumer<TracesData> next = (context, payload) -> {
@@ -295,7 +318,7 @@ class DeliveryQueueRedeliveryTest {
                 throw new AssertionError("fatal downstream failure");
             }
             attemptsAtOne.incrementAndGet();
-            return CompletableFuture.completedFuture(DeliveryResult.retryable("down", PROV));
+            return DeliveryResult.retryable("down", PROV);
         };
         var q = started(2, redelivery(60_000, 60_000, 600_000), next);
 
@@ -343,14 +366,11 @@ class DeliveryQueueRedeliveryTest {
         var accepted = new AtomicInteger();
         var deadUntil = System.nanoTime() + Duration.ofMillis(200).toNanos();
         SignalConsumer<TracesData> next = (ConsumeContext context, Payload<TracesData> payload) -> {
-            CompletionStage<DeliveryResult> stage;
             if (System.nanoTime() < deadUntil) {
-                stage = CompletableFuture.completedFuture(DeliveryResult.retryable("outage", PROV));
-            } else {
-                accepted.incrementAndGet();
-                stage = CompletableFuture.completedFuture(DeliveryResult.accepted(PROV));
+                return DeliveryResult.retryable("outage", PROV);
             }
-            return stage;
+            accepted.incrementAndGet();
+            return DeliveryResult.accepted(PROV);
         };
         var q = started(2, redelivery(10, 20, 5_000), next);
 

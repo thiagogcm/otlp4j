@@ -103,33 +103,31 @@ class QueuedExporterWireTest {
         }
 
         @Override
-        public CompletionStage<DeliveryResult> consume(
-                dev.nthings.otlp4j.core.consumer.ConsumeContext context, Payload<TracesData> data) {
+        public DeliveryResult consume(
+                dev.nthings.otlp4j.core.consumer.ConsumeContext context, Payload<TracesData> data) throws InterruptedException {
             var call = calls.incrementAndGet();
             callTimes.add(System.nanoTime());
             return switch (mode) {
                 case ACCEPT -> {
                     accepted.incrementAndGet();
                     acceptedItems.addAndGet(data.itemCount());
-                    yield CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV));
+                    yield DeliveryResult.accepted(Consumers.PROV);
                 }
-                case RETRYABLE -> CompletableFuture.completedFuture(DeliveryResult.retryable("outage", Consumers.PROV));
-                case PERMANENT -> CompletableFuture.completedFuture(DeliveryResult.permanent("bad", Consumers.PROV));
+                case RETRYABLE -> DeliveryResult.retryable("outage", Consumers.PROV);
+                case PERMANENT -> DeliveryResult.permanent("bad", Consumers.PROV);
                 case THROTTLE_ONCE -> {
                     if (call == 1) {
-                        yield CompletableFuture.completedFuture(
-                                DeliveryResult.throttled(Duration.ofMillis(400), "slow down", Consumers.PROV));
+                        yield DeliveryResult.throttled(Duration.ofMillis(400), "slow down", Consumers.PROV);
                     }
                     accepted.incrementAndGet();
                     acceptedItems.addAndGet(data.itemCount());
-                    yield CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV));
+                    yield DeliveryResult.accepted(Consumers.PROV);
                 }
-                case THROTTLE_FOREVER -> CompletableFuture.completedFuture(
-                        DeliveryResult.throttled(Duration.ofHours(1), "come back tomorrow", Consumers.PROV));
+                case THROTTLE_FOREVER -> DeliveryResult.throttled(Duration.ofHours(1), "come back tomorrow", Consumers.PROV);
                 case HANG -> {
                     var never = new CompletableFuture<DeliveryResult>();
                     hung.add(never);
-                    yield never;
+                    yield never.join();
                 }
             };
         }
@@ -191,8 +189,8 @@ class QueuedExporterWireTest {
         return Fixtures.traceData(spans);
     }
 
-    private static DeliveryResult send(OtlpExporter sender, int spans) {
-        return sender.export(TRACES, spans(spans)).toCompletableFuture().join();
+    private static DeliveryResult send(OtlpExporter sender, int spans) throws InterruptedException {
+        return sender.export(TRACES, spans(spans));
     }
 
     @ParameterizedTest(name = "grpc={0}")
@@ -225,7 +223,7 @@ class QueuedExporterWireTest {
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("a destination that never answers does not hold back the healthy one")
-    void isolationBetweenDestinations(boolean grpc) {
+    void isolationBetweenDestinations(boolean grpc) throws InterruptedException {
         var dead = new Destination(grpc, Destination.Mode.HANG);
         var healthy = new Destination(grpc, Destination.Mode.ACCEPT);
         var runtime = graph(grpc, new RecordingGatewayMetrics(), List.of(
@@ -248,7 +246,7 @@ class QueuedExporterWireTest {
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("a full queue is a retryable refusal with a hint upstream, counted as refused and never as lost")
-    void fullQueueRefusesTheSender(boolean grpc) {
+    void fullQueueRefusesTheSender(boolean grpc) throws InterruptedException {
         var dead = new Destination(grpc, Destination.Mode.HANG);
         var metrics = new RecordingGatewayMetrics();
         var runtime = graph(grpc, metrics, List.of(toward(grpc, dead)
@@ -282,7 +280,7 @@ class QueuedExporterWireTest {
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("a request that outlasts the redelivery budget is lost once, in the report and the metric")
-    void budgetExpiryLosesTheRequestOnce(boolean grpc) {
+    void budgetExpiryLosesTheRequestOnce(boolean grpc) throws InterruptedException {
         var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
         var metrics = new RecordingGatewayMetrics();
         var runtime = graph(grpc, metrics, List.of(
@@ -302,7 +300,7 @@ class QueuedExporterWireTest {
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("a permanent rejection is not retried")
-    void permanentFailureIsNotRetried(boolean grpc) {
+    void permanentFailureIsNotRetried(boolean grpc) throws InterruptedException {
         var destination = new Destination(grpc, Destination.Mode.PERMANENT);
         var metrics = new RecordingGatewayMetrics();
         var runtime = graph(grpc, metrics, List.of(toward(grpc, destination).build()));
@@ -319,7 +317,7 @@ class QueuedExporterWireTest {
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("a retry-after hint longer than the backoff is honoured")
-    void retryAfterHintIsHonoured(boolean grpc) {
+    void retryAfterHintIsHonoured(boolean grpc) throws InterruptedException {
         var destination = new Destination(grpc, Destination.Mode.THROTTLE_ONCE);
         var runtime = graph(grpc, new RecordingGatewayMetrics(), List.of(
                 toward(grpc, destination).retryPolicy(NO_WIRE_RETRY).redelivery(redelivery(5, 30_000)).build()));
@@ -337,7 +335,7 @@ class QueuedExporterWireTest {
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("a hint that would pass the redelivery budget gives up at once")
-    void hintBeyondTheBudgetGivesUpImmediately(boolean grpc) {
+    void hintBeyondTheBudgetGivesUpImmediately(boolean grpc) throws InterruptedException {
         var destination = new Destination(grpc, Destination.Mode.THROTTLE_FOREVER);
         var metrics = new RecordingGatewayMetrics();
         var runtime = graph(grpc, metrics, List.of(
@@ -356,7 +354,7 @@ class QueuedExporterWireTest {
 
     @Test
     @DisplayName("shutdown gives a waiting request and the queued ones one attempt each and finishes in its budget")
-    void shutdownAttemptsEachRequestOnce() {
+    void shutdownAttemptsEachRequestOnce() throws InterruptedException {
         var destination = new Destination(true, Destination.Mode.RETRYABLE);
         var metrics = new RecordingGatewayMetrics();
         var runtime = graph(true, metrics, List.of(toward(true, destination)
@@ -383,7 +381,7 @@ class QueuedExporterWireTest {
 
     @Test
     @DisplayName("shutdown finishes within its budget with a destination that never answers, and surfaces the loss")
-    void shutdownWithADeadDestination() {
+    void shutdownWithADeadDestination() throws InterruptedException {
         var dead = new Destination(true, Destination.Mode.HANG);
         var metrics = new RecordingGatewayMetrics();
         var runtime = graph(true, metrics, List.of(toward(true, dead)
@@ -407,7 +405,7 @@ class QueuedExporterWireTest {
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("with noQueue the exporter relays a downstream failure to the sender synchronously")
-    void noQueueRelaysSynchronously(boolean grpc) {
+    void noQueueRelaysSynchronously(boolean grpc) throws InterruptedException {
         var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
         var runtime = graph(grpc, new RecordingGatewayMetrics(), List.of(
                 toward(grpc, destination).retryPolicy(NO_WIRE_RETRY).noQueue().build()));
@@ -428,14 +426,14 @@ class QueuedExporterWireTest {
     @ParameterizedTest(name = "grpc={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("a standalone OtlpExporter is unqueued: the caller gets the result of the wire attempt")
-    void standaloneExporterIsUnqueued(boolean grpc) {
+    void standaloneExporterIsUnqueued(boolean grpc) throws InterruptedException {
         var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
         var exporter = cleanup.client(OtlpExporter.builder()
                 .config(toward(grpc, destination).build())
                 .build()
                 .start());
 
-        var result = exporter.export(TRACES, spans(1)).toCompletableFuture().join();
+        var result = exporter.export(TRACES, spans(1));
 
         assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class,
                 rejected -> assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE));

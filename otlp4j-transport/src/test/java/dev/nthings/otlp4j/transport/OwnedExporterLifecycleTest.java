@@ -8,7 +8,6 @@ import static org.awaitility.Awaitility.await;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
-import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
@@ -24,12 +23,10 @@ import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,7 +37,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 class OwnedExporterLifecycleTest {
     private static final Duration BUDGET = Duration.ofSeconds(5);
     private static final TracesData EMPTY = new TracesData(List.of());
-    private static final Executor THREADS = Thread::startVirtualThread;
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
@@ -56,16 +52,16 @@ class OwnedExporterLifecycleTest {
         var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (context, payload) -> {
             if (calls.getAndIncrement() == 0) {
                 firstEntered.complete(null);
-                return first;
+                return Consumers.await(first);
             }
             secondEntered.complete(null);
-            return second;
+            return Consumers.await(second);
         }).build().start());
         try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
                 .timeout(BUDGET).build()).build().start()) {
             try {
                 var batch = Fixtures.traceData(Fixtures.span("direct", Span.Kind.INTERNAL));
-                var firstExport = exporter.export(TRACES, batch).toCompletableFuture();
+                var firstExport = Background.call(() -> exporter.export(TRACES, batch));
                 firstEntered.get(3, TimeUnit.SECONDS);
                 var flushing = new AtomicReference<Thread>();
                 var flush = Background.run(() -> {
@@ -73,7 +69,7 @@ class OwnedExporterLifecycleTest {
                     exporter.flush(BUDGET);
                 });
                 await().until(() -> flushing.get() != null && flushing.get().getState() == Thread.State.TIMED_WAITING);
-                var secondExport = exporter.export(TRACES, EMPTY).toCompletableFuture();
+                var secondExport = Background.call(() -> exporter.export(TRACES, EMPTY));
                 secondEntered.get(3, TimeUnit.SECONDS);
                 first.complete(DeliveryResult.partial(1, "rejected directly", Consumers.PROV));
                 assertThat(firstExport.get(3, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Partial.class);
@@ -87,40 +83,41 @@ class OwnedExporterLifecycleTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true, context", "false, context", "true, future", "false, future",
-            "true, deadline", "false, deadline"})
+    @CsvSource({"true, interrupt", "false, interrupt", "true, deadline", "false, deadline"})
     void cancellationReachesTheReceiverRequest(boolean grpc, String trigger) throws Exception {
         var entered = new CompletableFuture<Void>();
         var cancelled = new CompletableFuture<Void>();
         var response = new CompletableFuture<DeliveryResult>();
         var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (requestContext, payload) -> {
-            requestContext.onCancel(() -> cancelled.complete(null));
             entered.complete(null);
-            return response;
+            try {
+                return Consumers.await(response);
+            } catch (InterruptedException interrupted) {
+                cancelled.complete(null);
+                throw interrupted;
+            }
         }).build().start());
         try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
                 .timeout(Duration.ofSeconds(20)).build()).build().start()) {
             try {
                 var deadline = trigger.equals("deadline")
                         ? Deadline.after(Duration.ofSeconds(2), Clock.systemUTC()) : Deadline.never();
-                // The caller need not also turn its deadline into a cancellation callback.
-                var context = new CallerContext(deadline);
-                var delivery = exporter.export(context, Payload.of(TRACES, EMPTY)).toCompletableFuture();
+                var context = ConsumeContext.of(ClientMetadata.empty(), deadline);
+                var delivery = Background.call(() -> exporter.export(context, Payload.of(TRACES, EMPTY)));
                 entered.get(3, TimeUnit.SECONDS);
                 switch (trigger) {
-                    case "context" -> context.cancelled.complete(null);
-                    case "future" -> delivery.cancel(true);
+                    case "interrupt" -> delivery.cancel(true);
                     case "deadline" -> { }
                     default -> throw new AssertionError(trigger);
                 }
                 if (trigger.equals("deadline")) {
                     // The caller's deadline elapsing is a retryable timeout, reported as a result.
-                    assertThat(delivery.join()).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
+                    assertThat(delivery.get(5, TimeUnit.SECONDS)).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                         assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
                         assertThat(rejected.reason()).isEqualTo(DeliveryReason.TIMEOUT);
                     });
                 } else {
-                    assertThatThrownBy(delivery::join).isInstanceOf(RuntimeException.class);
+                    assertThatThrownBy(delivery::get).isInstanceOf(CancellationException.class);
                 }
                 cancelled.get(3, TimeUnit.SECONDS);
             } finally {
@@ -137,11 +134,11 @@ class OwnedExporterLifecycleTest {
         var received = new CompletableFuture<Void>();
         var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (context, payload) -> {
             received.complete(null);
-            return CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV));
+            return DeliveryResult.accepted(Consumers.PROV);
         }).build().start());
         try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("http://localhost:" + receiver.port())
                 .timeout(BUDGET).build()).build().start()) {
-            assertThat(exporter.export(TRACES, EMPTY).toCompletableFuture().get(5, TimeUnit.SECONDS))
+            assertThat(exporter.export(TRACES, EMPTY))
                     .isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(received).isCompleted();
         }
@@ -149,18 +146,18 @@ class OwnedExporterLifecycleTest {
 
     @ParameterizedTest
     @CsvSource({"true, NONE", "false, NONE", "true, GZIP", "false, GZIP"})
-    void aRequestOverTheByteCapIsRefusedBeforeItIsSent(boolean grpc, Compression compression) {
+    void aRequestOverTheByteCapIsRefusedBeforeItIsSent(boolean grpc, Compression compression) throws InterruptedException {
         var calls = new AtomicInteger();
         var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (context, payload) -> {
             calls.incrementAndGet();
-            return DeliveryResult.acceptedStage(Consumers.PROV);
+            return DeliveryResult.accepted(Consumers.PROV);
         }).build().start());
         try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
                 .compression(compression).maxRequestBytes(256).timeout(BUDGET).build()).build().start()) {
             // Compresses to well under the cap, which bounds the request before compression too.
             var large = Fixtures.traceData(Fixtures.span("x".repeat(1024), Span.Kind.INTERNAL));
 
-            assertThat(exporter.export(TRACES, large).toCompletableFuture().join())
+            assertThat(exporter.export(TRACES, large))
                     .isInstanceOfSatisfying(DeliveryResult.Rejected.class, refused -> {
                         assertThat(refused.disposition()).isEqualTo(Disposition.PERMANENT);
                         assertThat(refused.message()).contains("maxRequestBytes");
@@ -180,11 +177,11 @@ class OwnedExporterLifecycleTest {
         try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
                 .timeout(BUDGET).build()).build().start()) {
             try {
-                var delivery = exporter.export(TRACES, EMPTY).toCompletableFuture();
+                var delivery = Background.call(() -> exporter.export(TRACES, EMPTY));
                 entered.get(3, TimeUnit.SECONDS);
                 var shutdown = Background.run(() -> exporter.shutdown(BUDGET));
                 await().until(() -> !exporter.isStarted());
-                assertThat(exporter.export(TRACES, EMPTY).toCompletableFuture().join())
+                assertThat(exporter.export(TRACES, EMPTY))
                         .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected ->
                                 assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN));
                 response.complete(DeliveryResult.accepted(Consumers.PROV));
@@ -203,7 +200,7 @@ class OwnedExporterLifecycleTest {
     void concurrentExportsPrepareTheirRequestsInParallel(boolean grpc) throws Exception {
         var refreshing = new CyclicBarrier(2);
         var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (context, payload) ->
-                CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV))).build().start());
+                DeliveryResult.accepted(Consumers.PROV)).build().start());
         try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
                 .headers(() -> {
                     try {
@@ -213,10 +210,8 @@ class OwnedExporterLifecycleTest {
                     }
                     return Map.of();
                 }).build()).build().start()) {
-            var first = CompletableFuture.supplyAsync(() -> exporter.export(TRACES, EMPTY), THREADS)
-                    .thenCompose(Function.identity());
-            var second = CompletableFuture.supplyAsync(() -> exporter.export(TRACES, EMPTY), THREADS)
-                    .thenCompose(Function.identity());
+            var first = Background.call(() -> exporter.export(TRACES, EMPTY));
+            var second = Background.call(() -> exporter.export(TRACES, EMPTY));
             assertThat(first.get(10, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(second.get(10, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Accepted.class);
         }
@@ -228,14 +223,13 @@ class OwnedExporterLifecycleTest {
         var preparing = new CompletableFuture<Void>();
         var credential = new CompletableFuture<Map<String, String>>().orTimeout(5, TimeUnit.SECONDS);
         var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (context, payload) ->
-                CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV))).build().start());
+                DeliveryResult.accepted(Consumers.PROV)).build().start());
         try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
                 .headers(() -> {
                     preparing.complete(null);
                     return credential.join();
                 }).build()).build().start()) {
-            var delivery = CompletableFuture.supplyAsync(() -> exporter.export(TRACES, EMPTY), THREADS)
-                    .thenCompose(Function.identity());
+            var delivery = Background.call(() -> exporter.export(TRACES, EMPTY));
             preparing.get(3, TimeUnit.SECONDS);
             var shutdown = Background.run(() -> exporter.shutdown(BUDGET));
             await().until(() -> !exporter.isStarted());
@@ -255,7 +249,7 @@ class OwnedExporterLifecycleTest {
                         .build().start());
         try (var exporter = OtlpExporter.builder().config(exporter(grpc).endpoint("localhost", receiver.port())
                 .timeout(Duration.ofSeconds(20)).build()).build().start()) {
-            var delivery = exporter.export(TRACES, EMPTY).toCompletableFuture();
+            var delivery = Background.call(() -> exporter.export(TRACES, EMPTY));
             entered.get(3, TimeUnit.SECONDS);
             assertThatThrownBy(() -> exporter.shutdown(Duration.ofMillis(50))).isInstanceOf(TimeoutException.class);
             assertThat(delivery.get(3, TimeUnit.SECONDS)).isInstanceOfSatisfying(
@@ -277,10 +271,9 @@ class OwnedExporterLifecycleTest {
             preparations.incrementAndGet();
             return Map.of();
         }).build();
-        // A custom context can expose its deadline independently of its cancellation flag.
-        var context = new CallerContext(new Deadline(Instant.EPOCH));
+        var context = ConsumeContext.of(ClientMetadata.empty(), new Deadline(Instant.EPOCH));
         try (var exporter = OtlpExporter.builder().config(config).build().start()) {
-            assertThatThrownBy(() -> exporter.export(context, Payload.of(TRACES, EMPTY)).toCompletableFuture().join())
+            assertThatThrownBy(() -> exporter.export(context, Payload.of(TRACES, EMPTY)))
                     .isInstanceOf(RuntimeException.class);
             assertThat(preparations.get()).isZero();
         }
@@ -292,28 +285,21 @@ class OwnedExporterLifecycleTest {
         var received = new AtomicInteger();
         var receiver = cleanup.receiver(receiver(grpc).route(TRACES, (_, _) -> {
             received.incrementAndGet();
-            return CompletableFuture.completedFuture(DeliveryResult.accepted(Consumers.PROV));
+            return DeliveryResult.accepted(Consumers.PROV);
         }).build().start());
-        var context = new CallerContext(Deadline.never());
         var preparations = new AtomicInteger();
-        var listeners = new AtomicInteger();
         var config = exporter(grpc).endpoint("localhost", receiver.port()).headers(() -> {
             if (preparations.incrementAndGet() == 2) {
-                listeners.set(context.cancelled.getNumberOfDependents());
-                context.cancelled.complete(null);
+                Thread.currentThread().interrupt();
             }
             return Map.of();
         }).build();
         try (var exporter = OtlpExporter.builder().config(config).build().start()) {
             // Opens the connection, over which a request would leave at once.
-            exporter.export(TRACES, EMPTY).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            exporter.export(TRACES, EMPTY);
 
-            var cancelled = exporter.export(context, Payload.of(TRACES, EMPTY)).toCompletableFuture();
-
-            assertThatThrownBy(cancelled::join).isInstanceOf(CancellationException.class);
-            // An export that only listens once it is sent can still be cancelled before it leaves, by luck.
-            assertThat(listeners).hasValue(1);
-            exporter.export(TRACES, EMPTY).toCompletableFuture().get(5, TimeUnit.SECONDS);
+            assertThatThrownBy(() -> exporter.export(TRACES, EMPTY)).isInstanceOf(InterruptedException.class);
+            exporter.export(TRACES, EMPTY);
             assertThat(received).hasValue(2);
         }
     }
@@ -329,17 +315,5 @@ class OwnedExporterLifecycleTest {
 
     private static OtlpExporterConfig.Builder exporter(boolean grpc) {
         return OtlpExporterConfig.builder().protocol(protocol(grpc));
-    }
-
-    private static final class CallerContext implements ConsumeContext {
-        private final Deadline deadline;
-        private final CompletableFuture<Void> cancelled = new CompletableFuture<>();
-
-        private CallerContext(Deadline deadline) { this.deadline = deadline; }
-        @Override public ClientMetadata metadata() { return ClientMetadata.empty(); }
-        @Override public Deadline deadline() { return deadline; }
-        @Override public List<TraceContext> origins() { return List.of(); }
-        @Override public boolean isCancelled() { return cancelled.isDone(); }
-        @Override public void onCancel(Runnable callback) { cancelled.thenRun(callback); }
     }
 }

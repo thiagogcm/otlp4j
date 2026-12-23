@@ -95,7 +95,7 @@ final class SdkExportersTest {
                 spanForGroup("pay", resourceV1, scopeV1),
                 spanForGroup("fetch", resourceV2, scopeV1),
                 spanForGroup("ship", resourceV1, scopeV2),
-                spanForGroup("refund", equivalentResource, equivalentScope))).isSuccess()).isTrue();
+                spanForGroup("refund", equivalentResource, equivalentScope))).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
 
         var groups = input.onlyBatch().resourceSpans();
         assertThat(groups).extracting(group -> group.schemaUrl()).containsExactly(
@@ -151,7 +151,7 @@ final class SdkExportersTest {
                         Attributes.of(AttributeKey.stringKey("service.name"), "orders"),
                         "https://schema.example/resource"));
 
-        assertThat(exporter.export(List.of(sdkSpan)).isSuccess()).isTrue();
+        assertThat(exporter.export(List.of(sdkSpan)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var batch = input.onlyBatch();
         var resource = batch.resourceSpans().getFirst();
         var scopes = resource.scopeSpans().getFirst();
@@ -198,7 +198,7 @@ final class SdkExportersTest {
 
         assertThat(exporter.getAggregationTemporality(io.opentelemetry.sdk.metrics.InstrumentType.COUNTER))
                 .isEqualTo(AggregationTemporality.DELTA);
-        assertThat(exporter.export(List.of(metric)).isSuccess()).isTrue();
+        assertThat(exporter.export(List.of(metric)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var mapped = input.onlyBatch().resourceMetrics().getFirst().scopeMetrics().getFirst().metrics().getFirst();
         var mappedSum = (Metric.Sum) mapped.data();
         var mappedPoint = mappedSum.points().getFirst();
@@ -288,7 +288,7 @@ final class SdkExportersTest {
                         SummaryData.create(List.of(summaryPoint)),
                         Resource.empty(), SCOPE));
 
-        assertThat(exporter.export(metrics).isSuccess()).isTrue();
+        assertThat(exporter.export(metrics).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var mapped = input.onlyBatch().resourceMetrics().getFirst().scopeMetrics().getFirst().metrics();
         var histogram = (Metric.Histogram) mapped.get(3).data();
         var exponential = (Metric.ExponentialHistogram) mapped.get(4).data();
@@ -324,7 +324,7 @@ final class SdkExportersTest {
                 "log-event",
                 SCOPE);
 
-        assertThat(exporter.export(List.of(sdkLog)).isSuccess()).isTrue();
+        assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var record = input.onlyBatch().resourceLogs().getFirst().scopeLogs().getFirst().logRecords().getFirst();
         assertThat(record.body()).isEqualTo(new AttributeValue.KeyValueListValue(Map.of(
                 "answer", new AttributeValue.LongValue(42L),
@@ -336,7 +336,7 @@ final class SdkExportersTest {
 
         assertThat(exporter.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(input.flushCalls).isEqualTo(1);
-        assertThat(exporter.export(List.of(sdkLog)).isSuccess()).isFalse();
+        assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
     }
 
     @Test
@@ -351,7 +351,7 @@ final class SdkExportersTest {
         assertThat(shutdown.isDone()).isFalse();
         pending.complete(DeliveryResult.accepted(input.provenance));
 
-        assertThat(export.isSuccess()).isTrue();
+        assertThat(export.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(shutdown.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(input.flushCalls).isEqualTo(1);
     }
@@ -359,7 +359,7 @@ final class SdkExportersTest {
     @Test
     void shutdownFlushesAnExportThatWasStillTakingItsBatch() throws Exception {
         var other = new RecordingInput<>(SignalDescriptor.TRACES);
-        SdkExporters.spans(other).export(List.of(minimalSpan()));
+        SdkExporters.spans(other).export(List.of(minimalSpan())).join(5, TimeUnit.SECONDS);
         var input = new RecordingInput<>(SignalDescriptor.TRACES);
         var exporter = new InputExporter<>(input) {};
         var taking = new CountDownLatch(1);
@@ -391,14 +391,13 @@ final class SdkExportersTest {
 
         input.nextResult = CompletableFuture.completedFuture(
                 DeliveryResult.partial(1, "one rejected", input.provenance));
-        assertThat(exporter.export(List.of(span)).isSuccess()).isTrue();
+        assertThat(exporter.export(List.of(span)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
 
-        input.nextResult = CompletableFuture.completedFuture(
-                DeliveryResult.permanent("rejected", input.provenance));
-        assertThat(exporter.export(List.of(span)).isSuccess()).isFalse();
+        input.nextResult = CompletableFuture.completedFuture(DeliveryResult.permanent("rejected", input.provenance));
+        assertThat(exporter.export(List.of(span)).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
 
         input.nextResult = CompletableFuture.failedFuture(new IllegalStateException("broken"));
-        assertThat(exporter.export(List.of(span)).isSuccess()).isFalse();
+        assertThat(exporter.export(List.of(span)).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
 
         input.nextResult = null;
         input.nextFlush = () -> new FlushReport(1, 0, 0, null);
@@ -413,16 +412,16 @@ final class SdkExportersTest {
     void emptyExportsSucceedUntilShutdown() {
         var tracesInput = new RecordingInput<>(SignalDescriptor.TRACES);
         var spans = SdkExporters.spans(tracesInput);
-        assertThat(spans.export(List.of()).isSuccess()).isTrue();
+        assertThat(spans.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(spans.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(spans.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(spans.export(List.of()).isSuccess()).isFalse();
+        assertThat(spans.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
         assertThat(spans.flush().isSuccess()).isFalse();
 
         var metrics = SdkExporters.metrics(new RecordingInput<>(SignalDescriptor.METRICS));
-        assertThat(metrics.export(List.of()).isSuccess()).isTrue();
+        assertThat(metrics.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var logs = SdkExporters.logs(new RecordingInput<>(SignalDescriptor.LOGS));
-        assertThat(logs.export(List.of()).isSuccess()).isTrue();
+        assertThat(logs.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
     }
 
     @Test
@@ -437,7 +436,7 @@ final class SdkExportersTest {
                 100L, 200L, Attributes.empty(), List.of(event), List.of(link), true,
                 1, 1, 0, SCOPE, Resource.empty());
 
-        assertThat(exporter.export(List.of(sdkSpan)).isSuccess()).isTrue();
+        assertThat(exporter.export(List.of(sdkSpan)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var request = ExportTraceServiceRequest.parseFrom(
                 ExportRequests.bytes(Payload.of(SignalDescriptor.TRACES, input.onlyBatch())));
         var span = request.getResourceSpans(0).getScopeSpans(0).getSpans(0);
@@ -466,7 +465,7 @@ final class SdkExportersTest {
                 SumData.createLongSumData(true, AggregationTemporality.CUMULATIVE, List.of(point)),
                 Resource.empty(), SCOPE);
 
-        assertThat(exporter.export(List.of(metric)).isSuccess()).isTrue();
+        assertThat(exporter.export(List.of(metric)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var request = ExportMetricsServiceRequest.parseFrom(
                 ExportRequests.bytes(Payload.of(SignalDescriptor.METRICS, input.onlyBatch())));
         var wireMetric = request.getResourceMetrics(0).getScopeMetrics(0).getMetrics(0);
@@ -495,7 +494,7 @@ final class SdkExportersTest {
                 100L, 101L, CONTEXT, Severity.WARN2, "WARN2", body,
                 Attributes.empty(), 0, "log-event", SCOPE);
 
-        assertThat(exporter.export(List.of(sdkLog)).isSuccess()).isTrue();
+        assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var request = ExportLogsServiceRequest.parseFrom(
                 ExportRequests.bytes(Payload.of(SignalDescriptor.LOGS, input.onlyBatch())));
         var record = request.getResourceLogs(0).getScopeLogs(0).getLogRecords(0);
@@ -537,7 +536,7 @@ final class SdkExportersTest {
                 InstrumentationScopeInfo.create("nullable", null, null));
 
         var exporter = SdkExporters.logs(input);
-        assertThat(exporter.export(List.of(sdkLog)).isSuccess()).isTrue();
+        assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var record = input.onlyBatch().resourceLogs().getFirst().scopeLogs().getFirst().logRecords()
                 .getFirst();
         assertThat(record.severity()).isEqualTo(dev.nthings.otlp4j.model.LogRecord.Severity.UNSPECIFIED);
@@ -577,13 +576,10 @@ final class SdkExportersTest {
         }
 
         @Override
-        public CompletionStage<DeliveryResult> submit(T data, ConsumeContext context) {
+        public DeliveryResult submit(T data, ConsumeContext context) throws InterruptedException {
             batches.add(data);
             var result = nextResult;
-            if (result == null) {
-                return CompletableFuture.completedFuture(DeliveryResult.accepted(provenance));
-            }
-            return result;
+            return result == null ? DeliveryResult.accepted(provenance) : result.join();
         }
 
         @Override

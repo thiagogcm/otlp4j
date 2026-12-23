@@ -33,7 +33,7 @@ try (var traces = Pipeline.builder(TRACES)
         .to(new OtlpExporterFactory(), OtlpExporterConfig.defaults())
         .build()) {
     traces.start();
-    var result = traces.submit(batch).toCompletableFuture().join();
+    var result = traces.submit(batch);
     System.out.println(result);
 }
 ```
@@ -68,7 +68,7 @@ The OTLP exporter merges submissions in its [queue](queues.md#batching) and expo
 import java.time.Duration;
 
 // traces is the running pipeline of the first example.
-var admission = traces.submit(batch).toCompletableFuture().join();
+var admission = traces.submit(batch);
 System.out.println(admission);
 var report = traces.flush(Duration.ofSeconds(5));
 if (!report.isSuccess()) {

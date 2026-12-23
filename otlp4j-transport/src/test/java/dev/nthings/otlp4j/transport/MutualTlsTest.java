@@ -26,7 +26,7 @@ class MutualTlsTest {
 
     @DisplayName("gRPC REQUIRE: a client presenting its certificate is accepted")
     @Test
-    void grpcRequireAcceptsClientCert() {
+    void grpcRequireAcceptsClientCert() throws InterruptedException {
         var receiver = requireReceiver(OtlpProtocol.GRPC);
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
@@ -40,13 +40,13 @@ class MutualTlsTest {
                 .start();
         cleanup.client(exporter);
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOf(DeliveryResult.Accepted.class);
     }
 
     @DisplayName("gRPC REQUIRE: a certless client is rejected at the handshake")
     @Test
-    void grpcRequireRejectsCertlessClient() {
+    void grpcRequireRejectsCertlessClient() throws InterruptedException {
         var receiver = requireReceiver(OtlpProtocol.GRPC);
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
@@ -59,7 +59,7 @@ class MutualTlsTest {
                 .start();
         cleanup.client(exporter);
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     // A failed handshake never reached an answering server, so it is retryable.
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
@@ -69,7 +69,7 @@ class MutualTlsTest {
 
     @DisplayName("HTTP REQUIRE: a client presenting its certificate is accepted")
     @Test
-    void httpRequireAcceptsClientCert() {
+    void httpRequireAcceptsClientCert() throws InterruptedException {
         var receiver = requireReceiver(OtlpProtocol.HTTP);
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
@@ -84,13 +84,13 @@ class MutualTlsTest {
                 .start();
         cleanup.client(exporter);
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOf(DeliveryResult.Accepted.class);
     }
 
     @DisplayName("HTTP REQUIRE: a certless client is rejected at the handshake")
     @Test
-    void httpRequireRejectsCertlessClient() {
+    void httpRequireRejectsCertlessClient() throws InterruptedException {
         var receiver = requireReceiver(OtlpProtocol.HTTP);
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
@@ -104,7 +104,7 @@ class MutualTlsTest {
                 .start();
         cleanup.client(exporter);
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     // A failed handshake never reached an answering server, so it is retryable.
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
@@ -114,7 +114,7 @@ class MutualTlsTest {
 
     @DisplayName("OPTIONAL: a certless client still succeeds")
     @Test
-    void optionalAcceptsCertlessClient() {
+    void optionalAcceptsCertlessClient() throws InterruptedException {
         var receiver = OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
                         .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(),
@@ -138,7 +138,7 @@ class MutualTlsTest {
                 .start();
         cleanup.client(exporter);
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
                 .isInstanceOf(DeliveryResult.Accepted.class);
     }
 

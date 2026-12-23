@@ -5,7 +5,6 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import java.util.concurrent.CompletionStage;
 
 /// Creates exporters, the ends of a pipeline.
 ///
@@ -29,7 +28,8 @@ public interface ExporterFactory<C extends ComponentConfig> extends ComponentFac
         /// Consumes one payload.
         ///
         /// @param provenance the exporter and signal to attribute the result to
-        /// @return a stage completing with the result
-        CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<?> data, Provenance provenance);
+        /// @throws InterruptedException when the thread was interrupted before there was a result
+        DeliveryResult consume(ConsumeContext context, Payload<?> data, Provenance provenance)
+                throws InterruptedException;
     }
 }

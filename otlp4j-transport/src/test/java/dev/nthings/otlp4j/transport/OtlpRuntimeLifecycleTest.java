@@ -49,8 +49,8 @@ class OtlpRuntimeLifecycleTest {
                 .hasMessageContaining("already stopped");
         exporter.shutdown(SHORT);
         // A stopped exporter reports shutdown as a typed result; only an exporter that was never
-        // started is a misuse, which fails the stage.
-        assertThat(exporter.export(TRACES, EMPTY_TRACES.data()).toCompletableFuture().join())
+        // started is a misuse, which throws.
+        assertThat(exporter.export(TRACES, EMPTY_TRACES.data()))
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
                     assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN);
@@ -61,8 +61,8 @@ class OtlpRuntimeLifecycleTest {
                         .endpoint("127.0.0.1", 1)
                         .build())
                 .build();
-        assertThatThrownBy(() -> neverStarted.export(TRACES, EMPTY_TRACES.data()).toCompletableFuture().join())
-                .hasRootCauseInstanceOf(IllegalStateException.class)
+        assertThatThrownBy(() -> neverStarted.export(TRACES, EMPTY_TRACES.data()))
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not been started");
     }
 
@@ -81,8 +81,8 @@ class OtlpRuntimeLifecycleTest {
 
         var expired = ConsumeContext.of(
                 ClientMetadata.empty(), new Deadline(Instant.now().minusSeconds(1)));
-        assertThatThrownBy(() -> exporter.export(expired, EMPTY_TRACES).toCompletableFuture().join())
-                .hasCauseInstanceOf(CancellationException.class);
+        assertThatThrownBy(() -> exporter.export(expired, EMPTY_TRACES))
+                .isInstanceOf(CancellationException.class);
 
         exporter.shutdown(SHORT);
         assertThat(exporter.isStarted()).isFalse();

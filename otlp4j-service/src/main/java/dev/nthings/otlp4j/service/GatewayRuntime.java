@@ -21,7 +21,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -237,7 +236,7 @@ public final class GatewayRuntime implements AutoCloseable {
         }
 
         @Override
-        public CompletionStage<DeliveryResult> submit(T batch, ConsumeContext context) {
+        public DeliveryResult submit(T batch, ConsumeContext context) throws InterruptedException {
             requireRunning();
             return input.submit(batch, context);
         }

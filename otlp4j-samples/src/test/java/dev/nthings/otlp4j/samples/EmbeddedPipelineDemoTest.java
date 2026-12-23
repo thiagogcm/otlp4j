@@ -19,13 +19,13 @@ class EmbeddedPipelineDemoTest {
 
     @Test
     @DisplayName("filters and maps a typed domain batch before exporting it")
-    void transformsTypedBatch() {
+    void transformsTypedBatch() throws InterruptedException {
         var exported = new AtomicReference<TracesData>();
         var sink = ExporterFactory.of("capture", (context, payload, provenance) -> {
             if (payload.data() instanceof TracesData traces) {
                 exported.set(traces);
             }
-            return DeliveryResult.acceptedStage(provenance);
+            return DeliveryResult.accepted(provenance);
         });
 
         try (var pipeline = Pipeline.builder(TRACES)
@@ -34,7 +34,7 @@ class EmbeddedPipelineDemoTest {
                 .to(sink)
                 .build()) {
             pipeline.start();
-            var result = pipeline.submit(EmbeddedPipelineDemo.sampleTraces()).toCompletableFuture().join();
+            var result = pipeline.submit(EmbeddedPipelineDemo.sampleTraces());
             pipeline.shutdown(Duration.ofSeconds(5));
 
             assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
@@ -47,13 +47,13 @@ class EmbeddedPipelineDemoTest {
 
     @Test
     @DisplayName("drops an empty typed batch without invoking the exporter")
-    void dropsEmptyBatch() {
+    void dropsEmptyBatch() throws InterruptedException {
         var exported = new AtomicReference<TracesData>();
         var sink = ExporterFactory.of("capture", (context, payload, provenance) -> {
             if (payload.data() instanceof TracesData traces) {
                 exported.set(traces);
             }
-            return DeliveryResult.acceptedStage(provenance);
+            return DeliveryResult.accepted(provenance);
         });
 
         try (var pipeline = Pipeline.builder(TRACES)
@@ -61,7 +61,7 @@ class EmbeddedPipelineDemoTest {
                 .to(sink)
                 .build()) {
             pipeline.start();
-            var result = pipeline.submit(new TracesData(List.of())).toCompletableFuture().join();
+            var result = pipeline.submit(new TracesData(List.of()));
             pipeline.shutdown(Duration.ofSeconds(5));
 
             assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);

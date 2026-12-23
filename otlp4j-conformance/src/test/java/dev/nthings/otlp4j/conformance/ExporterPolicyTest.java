@@ -51,7 +51,7 @@ class ExporterPolicyTest {
     @DisplayName("an export that succeeds at once is not repeated")
     @ParameterizedTest
     @EnumSource
-    void firstAttemptSucceeds(OtlpProtocol protocol) {
+    void firstAttemptSucceeds(OtlpProtocol protocol) throws InterruptedException {
         var export = export(protocol, retry(5, NO_WAIT), AMPLE, ACCEPTED);
 
         assertThat(export.result()).isInstanceOf(DeliveryResult.Accepted.class);
@@ -62,7 +62,7 @@ class ExporterPolicyTest {
     @DisplayName("an export is repeated until it succeeds")
     @ParameterizedTest
     @EnumSource
-    void thirdAttemptSucceeds(OtlpProtocol protocol) {
+    void thirdAttemptSucceeds(OtlpProtocol protocol) throws InterruptedException {
         var export = export(protocol, retry(5, NO_WAIT), AMPLE, UNAVAILABLE, UNAVAILABLE, ACCEPTED);
 
         assertThat(export.result()).isInstanceOf(DeliveryResult.Accepted.class);
@@ -73,7 +73,7 @@ class ExporterPolicyTest {
     @DisplayName("maxAttempts counts the first attempt too")
     @ParameterizedTest
     @EnumSource
-    void attemptsRunOut(OtlpProtocol protocol) {
+    void attemptsRunOut(OtlpProtocol protocol) throws InterruptedException {
         var export = export(protocol, retry(5, NO_WAIT), AMPLE, UNAVAILABLE);
 
         assertThat(reason(export)).isEqualTo(DeliveryReason.DOWNSTREAM);
@@ -84,7 +84,7 @@ class ExporterPolicyTest {
     @DisplayName("a permanent rejection is not repeated")
     @ParameterizedTest
     @EnumSource
-    void permanentRejectionEndsTheExport(OtlpProtocol protocol) {
+    void permanentRejectionEndsTheExport(OtlpProtocol protocol) throws InterruptedException {
         var export = export(protocol, retry(5, NO_WAIT), AMPLE, INVALID);
 
         assertThat(reason(export)).isEqualTo(DeliveryReason.DOWNSTREAM);
@@ -95,7 +95,7 @@ class ExporterPolicyTest {
     @DisplayName("the wait between attempts grows up to its limit")
     @ParameterizedTest
     @EnumSource
-    void backoffGrowsToItsLimit(OtlpProtocol protocol) {
+    void backoffGrowsToItsLimit(OtlpProtocol protocol) throws InterruptedException {
         // Without the limit the last wait would be 2.5 seconds.
         var backoff = new BackoffPolicy(Duration.ofMillis(20), 5.0, 0.0, Duration.ofMillis(120));
         var export = export(protocol, retry(5, backoff), AMPLE, UNAVAILABLE);
@@ -110,7 +110,7 @@ class ExporterPolicyTest {
     @DisplayName("the wait that the server asks for replaces the backoff")
     @ParameterizedTest
     @EnumSource
-    void serverWaitIsHonoured(OtlpProtocol protocol) {
+    void serverWaitIsHonoured(OtlpProtocol protocol) throws InterruptedException {
         var export = export(protocol, retry(5, NO_WAIT), AMPLE, unavailableFor(1), ACCEPTED);
 
         assertThat(export.gaps()).singleElement()
@@ -121,7 +121,7 @@ class ExporterPolicyTest {
     @DisplayName("a policy can ignore the wait that the server asks for")
     @ParameterizedTest
     @EnumSource
-    void serverWaitIsIgnored(OtlpProtocol protocol) {
+    void serverWaitIsIgnored(OtlpProtocol protocol) throws InterruptedException {
         var export = export(protocol, new RetryPolicy(5, NO_WAIT, false), AMPLE, unavailableFor(2), ACCEPTED);
 
         assertThat(export.result()).isInstanceOf(DeliveryResult.Accepted.class);
@@ -133,7 +133,7 @@ class ExporterPolicyTest {
     @DisplayName("an attempt without an answer is given up and repeated")
     @ParameterizedTest
     @EnumSource
-    void attemptTimeoutIsRetried(OtlpProtocol protocol) {
+    void attemptTimeoutIsRetried(OtlpProtocol protocol) throws InterruptedException {
         var timeout = new TimeoutPolicy(Duration.ofMillis(200), Duration.ofSeconds(5));
         var export = export(protocol, retry(5, NO_WAIT), timeout, NONE, ACCEPTED);
 
@@ -146,7 +146,7 @@ class ExporterPolicyTest {
     @DisplayName("the total timeout ends the export and its retries")
     @ParameterizedTest
     @EnumSource
-    void totalTimeoutEndsTheExport(OtlpProtocol protocol) {
+    void totalTimeoutEndsTheExport(OtlpProtocol protocol) throws InterruptedException {
         var total = Duration.ofMillis(600);
         var export = export(protocol, retry(100, NO_WAIT), new TimeoutPolicy(Duration.ofMillis(150), total), NONE);
 
@@ -159,7 +159,7 @@ class ExporterPolicyTest {
     @DisplayName("a total timeout as long as that of one attempt leaves no time for a retry")
     @ParameterizedTest
     @EnumSource
-    void oneTimeoutForBoth(OtlpProtocol protocol) {
+    void oneTimeoutForBoth(OtlpProtocol protocol) throws InterruptedException {
         // Long enough for the first connection.
         var timeout = Duration.ofSeconds(1);
         var export = export(protocol, retry(3, constant(Duration.ofMillis(50))), new TimeoutPolicy(timeout, timeout), NONE);
@@ -170,7 +170,7 @@ class ExporterPolicyTest {
     }
 
     private static Export export(
-            OtlpProtocol protocol, RetryPolicy retry, TimeoutPolicy timeout, Answer... script) {
+            OtlpProtocol protocol, RetryPolicy retry, TimeoutPolicy timeout, Answer... script) throws InterruptedException {
         var metrics = new RecordingGatewayMetrics();
         try (var backend = FakeBackend.start(protocol, script)) {
             var config = backend.destination().retryPolicy(retry).timeoutPolicy(timeout).build();
@@ -179,7 +179,7 @@ class ExporterPolicyTest {
             try (var exporter = OtlpExporter.builder().config(config).metrics(metrics).build().start()) {
                 var batch = Fixtures.traceData(Fixtures.span("probe", Span.Kind.SERVER));
                 var start = System.nanoTime();
-                result = exporter.export(SignalDescriptor.TRACES, batch).toCompletableFuture().join();
+                result = exporter.export(SignalDescriptor.TRACES, batch);
                 elapsed = Duration.ofNanos(System.nanoTime() - start);
             }
             // The exporter is closed, so no further attempt can arrive.

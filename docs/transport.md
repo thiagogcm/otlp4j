@@ -101,7 +101,7 @@ import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 var config = OtlpExporterConfig.builder().endpoint("localhost", 4317).build();
 try (var exporter = OtlpExporter.builder().config(config).build()) {
     exporter.start();
-    var result = exporter.export(TRACES, batch).toCompletableFuture().join();
+    var result = exporter.export(TRACES, batch);
     System.out.println(result);
 }
 ```

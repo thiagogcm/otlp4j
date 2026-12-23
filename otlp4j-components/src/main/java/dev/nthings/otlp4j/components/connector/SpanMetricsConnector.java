@@ -22,8 +22,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -69,16 +67,15 @@ final class SpanMetricsConnector implements Connector<TracesData> {
     }
 
     @Override
-    public CompletionStage<DeliveryResult> consume(ConsumeContext context, Payload<TracesData> data) {
+    public DeliveryResult consume(ConsumeContext context, Payload<TracesData> data) {
         var arrived = aggregation.of(data.data());
         synchronized (series) {
             if (closed) {
-                return CompletableFuture.completedFuture(
-                        DeliveryResult.shuttingDown("span metrics connector is shutting down", provenance));
+                return DeliveryResult.shuttingDown("span metrics connector is shutting down", provenance);
             }
             series.add(arrived, now());
         }
-        return DeliveryResult.acceptedStage(provenance);
+        return DeliveryResult.accepted(provenance);
     }
 
     @Override
@@ -116,7 +113,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
     /// Refuses further spans and emits the last window. When an earlier emission outlasts the budget, the
     /// last one follows it and gets as much time as the shutdown had.
     @Override
-    public void shutdown(TimeBudget budget) {
+    public void shutdown(TimeBudget budget) throws InterruptedException {
         var allowance = budget.remaining();
         synchronized (series) {
             if (closed) {
@@ -141,7 +138,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
     ///
     /// @param reported whether the caller reports the outcome, so that it is recorded even when the next
     ///                 emission can make up for it
-    private void emit(ConsumeContext context, boolean reported) {
+    private void emit(ConsumeContext context, boolean reported) throws InterruptedException {
         SeriesTable.Emission emission;
         synchronized (series) {
             emission = series.emit(now());
@@ -150,7 +147,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
         if (payload.itemCount() == 0) {
             return;
         }
-        var result = next.consume(context, payload).toCompletableFuture().join();
+        var result = next.consume(context, payload);
         if (!(result instanceof DeliveryResult.Accepted)) {
             log.warn("Span metrics connector {} emitted {} metric points, with the result {}",
                     provenance.componentId(), payload.itemCount(), result);

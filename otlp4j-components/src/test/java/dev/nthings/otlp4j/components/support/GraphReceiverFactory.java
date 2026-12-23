@@ -33,12 +33,12 @@ public final class GraphReceiverFactory implements ReceiverFactory<ComponentConf
 
     /// Delivers one typed payload into a pipeline head and waits for its acceptance result.
     public <T> DeliveryResult deliver(
-            SignalDescriptor<T> signal, ConsumeContext context, Payload<T> payload) {
+            SignalDescriptor<T> signal, ConsumeContext context, Payload<T> payload) throws InterruptedException {
         var bundle = consumers;
         if (bundle == null) {
             throw new IllegalStateException("receiver not created yet; start the runtime first");
         }
-        return bundle.consumer(signal).consume(context, payload).toCompletableFuture().join();
+        return bundle.consumer(signal).consume(context, payload);
     }
 
     private static final class NoopReceiver implements Receiver {}

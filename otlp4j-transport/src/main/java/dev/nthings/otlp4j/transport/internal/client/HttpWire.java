@@ -30,6 +30,7 @@ import io.netty.handler.timeout.IdleStateHandler;
 import io.netty.util.concurrent.DefaultThreadFactory;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 
@@ -81,13 +82,20 @@ final class HttpWire implements Wire {
     }
 
     @Override
-    public CompletableFuture<Outcome> send(Request request, Duration timeout) {
+    public Outcome send(Request request, Duration timeout) throws InterruptedException {
         var outcome = new CompletableFuture<Outcome>().completeOnTimeout(
                 new Outcome.Failed(
                         RetryRules.Decision.RETRY, "OTLP/HTTP export got no response within " + timeout, null),
                 timeout.toNanos(), TimeUnit.NANOSECONDS);
         dispatch(new HttpExchange(request, message(request), respectHints, outcome));
-        return outcome;
+        try {
+            return outcome.get();
+        } catch (InterruptedException abandoned) {
+            outcome.cancel(false);
+            throw abandoned;
+        } catch (ExecutionException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     /// Sends the request over the next free connection.
