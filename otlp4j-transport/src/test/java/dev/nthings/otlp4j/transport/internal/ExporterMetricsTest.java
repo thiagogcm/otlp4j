@@ -125,7 +125,7 @@ class ExporterMetricsTest {
         var metrics = new QueueEvents(EXPORTER, METRICS, registry);
         var tracesBytes = new AtomicLong(3);
 
-        traces.refused(4, (DeliveryResult.Rejected) DeliveryResult.shuttingDown("stopping", PROV));
+        traces.refused(4, DeliveryResult.shuttingDown("stopping", PROV));
         traces.lost(7, "given up");
         metrics.lost(2, "given up");
         var tracesGauge = traces.size(tracesBytes::get);

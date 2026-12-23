@@ -14,6 +14,7 @@ import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
+import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -194,7 +195,7 @@ class GrpcTransportTest {
         assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-                    assertThat(rejected.downstream()).isTrue();
+                    assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
                     assertThat(rejected.message()).contains("UNAVAILABLE");
                 });
     }
@@ -233,7 +234,7 @@ class GrpcTransportTest {
         assertThat(exporterTo(receiver).export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-                    assertThat(rejected.downstream()).isTrue();
+                    assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
                 });
     }
 

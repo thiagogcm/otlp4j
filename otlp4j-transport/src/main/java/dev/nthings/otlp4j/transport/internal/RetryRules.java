@@ -47,9 +47,9 @@ final class RetryRules {
 
         /// The result of an export whose last attempt failed this way.
         DeliveryResult toResult(String message, @Nullable Throwable cause, Provenance provenance) {
-            return DeliveryResult.downstream(
+            return new DeliveryResult.Rejected(
                     retryable ? Disposition.RETRYABLE : Disposition.PERMANENT,
-                    DeliveryReason.LOCAL_FAILURE, message, cause, serverWait, provenance);
+                    DeliveryReason.DOWNSTREAM, message, cause, serverWait, provenance);
         }
     }
 

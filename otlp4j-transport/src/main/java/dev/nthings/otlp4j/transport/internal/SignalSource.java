@@ -55,7 +55,6 @@ public final class SignalSource<T> {
                         + "; route a consumer to accept it",
                 null,
                 null,
-                false,
                 provenance);
         // Without a registry a dispatch must not pay for the clock or for counting the items.
         this.metrics = telemetry == GatewayMetrics.noop() ? null : new DeliveryMetrics(

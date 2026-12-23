@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.codec;
 
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Disposition;
 import java.time.Duration;
 import java.util.OptionalLong;
 
@@ -13,20 +12,12 @@ public final class DeliveryResultStatuses {
 
     private DeliveryResultStatuses() {}
 
-    /// Whether a whole-payload rejection is retryable (transient).
-    ///
-    /// @param rejected the rejection
-    /// @return true when the disposition is retryable
-    public static boolean isRetryable(DeliveryResult.Rejected rejected) {
-        return rejected.disposition() == Disposition.RETRYABLE;
-    }
-
     /// Whether a whole-payload rejection blames the request's content.
     ///
     /// @param rejected the rejection
     /// @return true when the request is invalid and retrying it cannot help
     public static boolean isInvalidRequest(DeliveryResult.Rejected rejected) {
-        return !isRetryable(rejected) && rejected.reason() == DeliveryReason.PROTOCOL_TRANSLATION;
+        return !rejected.isRetryable() && rejected.reason() == DeliveryReason.PROTOCOL_TRANSLATION;
     }
 
     /// HTTP status for a whole-payload rejection: 503 when retryable, 400 for an invalid request, and
@@ -35,7 +26,7 @@ public final class DeliveryResultStatuses {
     /// @param rejected the rejection
     /// @return the HTTP status code
     public static int httpStatus(DeliveryResult.Rejected rejected) {
-        if (isRetryable(rejected)) {
+        if (rejected.isRetryable()) {
             return 503;
         }
         return isInvalidRequest(rejected) ? 400 : 500;

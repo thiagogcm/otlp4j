@@ -26,7 +26,7 @@ class DeliveryResultStatusesTest {
     @Test
     void retryableRejection() {
         var rejected = reject(DeliveryResult.retryable("backpressure", PROV));
-        assertThat(DeliveryResultStatuses.isRetryable(rejected)).isTrue();
+        assertThat(rejected.isRetryable()).isTrue();
         assertThat(DeliveryResultStatuses.httpStatus(rejected)).isEqualTo(503);
     }
 
@@ -34,7 +34,7 @@ class DeliveryResultStatusesTest {
     @Test
     void permanentRejection() {
         var rejected = reject(DeliveryResult.permanent("validation failed", new IllegalStateException(), PROV));
-        assertThat(DeliveryResultStatuses.isRetryable(rejected)).isFalse();
+        assertThat(rejected.isRetryable()).isFalse();
         assertThat(DeliveryResultStatuses.httpStatus(rejected)).isEqualTo(500);
     }
 
@@ -71,9 +71,9 @@ class DeliveryResultStatusesTest {
     void anUndecodablePayloadIsTheSendersFault() {
         var provenance = new Provenance(
                 ComponentId.parse("batch"), ComponentKind.PROCESSOR, SignalDescriptor.PROFILES);
-        var invalid = (DeliveryResult.Rejected) DeliveryResult.permanentFrom(
+        var invalid = DeliveryResult.permanentFrom(
                 "decode", new UndecodablePayloadException("bad", new IllegalArgumentException()), provenance);
-        var internal = (DeliveryResult.Rejected) DeliveryResult.permanentFrom(
+        var internal = DeliveryResult.permanentFrom(
                 "decode", new IllegalStateException("broken"), provenance);
 
         assertThat(DeliveryResultStatuses.httpStatus(invalid)).isEqualTo(400);

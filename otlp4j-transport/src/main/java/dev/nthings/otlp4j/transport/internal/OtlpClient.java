@@ -201,7 +201,7 @@ public final class OtlpClient implements AutoCloseable {
         }
 
         private DeliveryResult timedOut(@Nullable Throwable cause) {
-            return DeliveryResult.downstream(Disposition.RETRYABLE, DeliveryReason.TIMEOUT,
+            return new DeliveryResult.Rejected(Disposition.RETRYABLE, DeliveryReason.TIMEOUT,
                     "OTLP export exceeded the total deadline", cause, null, provenance);
         }
     }

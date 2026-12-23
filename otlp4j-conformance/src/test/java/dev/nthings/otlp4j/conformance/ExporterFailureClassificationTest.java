@@ -244,7 +244,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(Protocol.HTTP, server.getAddress().getPort(), ONCE)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-        assertThat(rejected.downstream()).isTrue();
+        assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
         assertThat(rejected.message()).contains("HTTP " + status);
     }
 
@@ -257,7 +257,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(Protocol.HTTP, server.getAddress().getPort(), ONCE)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
-        assertThat(rejected.downstream()).isTrue();
+        assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
         assertThat(rejected.retryAfter()).isNull();
     }
 
@@ -329,7 +329,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(Protocol.HTTP, server.getAddress().getPort(), ONCE)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
-        assertThat(rejected.downstream()).isTrue();
+        assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
     }
 
     @Test
@@ -349,7 +349,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(Protocol.HTTP, config)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
-        assertThat(rejected.downstream()).isFalse();
+        assertThat(rejected.reason()).isNotEqualTo(DeliveryReason.DOWNSTREAM);
         assertThat(rejected.message()).contains("maxRequestBytes");
         assertThat(attempts).hasValue(0);
     }
@@ -364,7 +364,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(Protocol.HTTP, config)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
-        assertThat(rejected.downstream()).isTrue();
+        assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
     }
 
     @Test
@@ -395,7 +395,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(protocol, config)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
-        assertThat(rejected.downstream()).isFalse();
+        assertThat(rejected.reason()).isNotEqualTo(DeliveryReason.DOWNSTREAM);
     }
 
     // --- both protocols: transport failures and the deadline -----------------------------------
@@ -407,7 +407,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(protocol, freePort(), ONCE)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-        assertThat(rejected.downstream()).isTrue();
+        assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
     }
 
     @ParameterizedTest
@@ -423,7 +423,6 @@ class ExporterFailureClassificationTest {
 
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.reason()).isEqualTo(DeliveryReason.TIMEOUT);
-            assertThat(rejected.downstream()).isTrue();
         }
     }
 
@@ -452,7 +451,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(Protocol.GRPC, server.getPort(), ONCE)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-        assertThat(rejected.downstream()).isTrue();
+        assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
         assertThat(rejected.retryAfter()).isEqualTo(Duration.ofMillis(250));
     }
 
@@ -476,7 +475,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(Protocol.GRPC, server.getPort(), ONCE)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
-        assertThat(rejected.downstream()).isTrue();
+        assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
     }
 
     @Test
@@ -510,7 +509,7 @@ class ExporterFailureClassificationTest {
         var rejected = rejected(send(exporter(Protocol.GRPC, server.getPort(), ONCE)));
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
-        assertThat(rejected.downstream()).isTrue();
+        assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
     }
 
     @ParameterizedTest

@@ -137,7 +137,7 @@ final class GrpcServer implements WireServer {
         }
 
         private static Status status(DeliveryResult.Rejected rejection) {
-            if (DeliveryResultStatuses.isRetryable(rejection)) {
+            if (rejection.isRetryable()) {
                 return Status.UNAVAILABLE;
             }
             return DeliveryResultStatuses.isInvalidRequest(rejection) ? Status.INVALID_ARGUMENT : Status.INTERNAL;

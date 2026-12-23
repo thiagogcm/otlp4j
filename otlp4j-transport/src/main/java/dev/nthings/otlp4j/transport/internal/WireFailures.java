@@ -24,9 +24,9 @@ final class WireFailures {
     /// @return the rejection to render onto the wire
     static DeliveryResult.Rejected rejection(Throwable failure, Provenance provenance) {
         try {
-            return (DeliveryResult.Rejected) DeliveryResult.fromFailure("dispatch failed", failure, provenance);
+            return DeliveryResult.fromFailure("dispatch failed", failure, provenance);
         } catch (Error fatal) {
-            return (DeliveryResult.Rejected) DeliveryResult.permanent("dispatch failed: " + fatal, fatal, provenance);
+            return DeliveryResult.permanent("dispatch failed: " + fatal, fatal, provenance);
         }
     }
 }

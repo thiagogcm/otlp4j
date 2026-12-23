@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
+import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.testing.TransportFixtures;
@@ -67,7 +68,7 @@ class MutualTlsTest {
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     // A failed handshake never reached an answering server, so it is retryable.
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-                    assertThat(rejected.downstream()).isTrue();
+                    assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
                 });
     }
 
@@ -112,7 +113,7 @@ class MutualTlsTest {
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     // A failed handshake never reached an answering server, so it is retryable.
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-                    assertThat(rejected.downstream()).isTrue();
+                    assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
                 });
     }
 

@@ -105,10 +105,8 @@ public final class EncodingExporter<T> implements Exporter<T> {
         }
     }
 
-    private CompletionStage<DeliveryResult> refused(Payload<T> data, DeliveryResult refusal) {
-        if (refusal instanceof DeliveryResult.Rejected rejected) {
-            observer.refused(data.itemCount(), rejected);
-        }
+    private CompletionStage<DeliveryResult> refused(Payload<T> data, DeliveryResult.Rejected refusal) {
+        observer.refused(data.itemCount(), refusal);
         return CompletableFuture.completedFuture(refusal);
     }
 
