@@ -63,6 +63,7 @@ final class DeliverySupport {
     static final class Measured implements GatewayMetrics {
 
         private final Map<String, AtomicLong> counters = new ConcurrentHashMap<>();
+        private final List<Long> waits = new CopyOnWriteArrayList<>();
         private volatile @Nullable LongSupplier heldBytes;
 
         QueueMetrics metrics() {
@@ -77,6 +78,11 @@ final class DeliverySupport {
             return counters.get("otlp4j.exporter.queue.refused.items").get();
         }
 
+        /// How long the oldest payload of each batch waited, in nanoseconds.
+        List<Long> waits() {
+            return waits;
+        }
+
         /// The size gauge, or null while none is registered.
         @Nullable LongSupplier heldBytes() {
             return heldBytes;
@@ -89,7 +95,7 @@ final class DeliverySupport {
 
         @Override
         public DurationHistogram durationHistogram(String name, String description, Map<String, String> attributes) {
-            return _ -> { };
+            return waits::add;
         }
 
         @Override

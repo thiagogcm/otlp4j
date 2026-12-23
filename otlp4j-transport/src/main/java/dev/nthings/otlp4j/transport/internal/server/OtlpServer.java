@@ -85,7 +85,8 @@ public final class OtlpServer {
 
     private <T> ExportEndpoint<T> endpoint(SignalDescriptor<T> signal, AdmissionControl admission) {
         var consumer = consumers.signals().contains(signal) ? consumers.consumer(signal) : null;
-        return new ExportEndpoint<>(signal, new SignalSource<>(signal, id, consumer, telemetry), admission, clock);
+        return new ExportEndpoint<>(
+                signal, new SignalSource<>(signal, id, consumer, telemetry), admission, clock, telemetry);
     }
 
     /// Lets the main method of an application start a receiver and return. The network threads do not
