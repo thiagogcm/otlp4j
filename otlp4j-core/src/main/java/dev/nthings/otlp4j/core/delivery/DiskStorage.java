@@ -12,6 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -124,7 +125,7 @@ final class DiskStorage<T> implements QueueStorage<T> {
         } else {
             Files.createDirectories(directory);
         }
-        if (fsync && directory.getFileSystem().supportedFileAttributeViews().contains("unix")) {
+        if (fsync && hasUnixView(directory)) {
             forceAncestors();
         }
     }
@@ -138,7 +139,11 @@ final class DiskStorage<T> implements QueueStorage<T> {
         for (var parent = path.getParent();
                 parent != null && Files.getAttribute(parent, "unix:dev").equals(device);
                 parent = parent.getParent()) {
-            forceEntries(parent);
+            try {
+                forceEntries(parent);
+            } catch (AccessDeniedException unreadable) {
+                // No start of this queue created it: those can be read by their owner.
+            }
         }
     }
 
@@ -242,17 +247,19 @@ final class DiskStorage<T> implements QueueStorage<T> {
     }
 
     /// Puts the entries of `parent` on the device, without which a power loss can take a new file or
-    /// directory in it along with everything forced there. Not every platform can open a directory to do so.
+    /// directory in it along with everything forced there. Does nothing on a platform that cannot open a
+    /// directory to do so.
     private static void forceEntries(Path parent) throws IOException {
-        FileChannel channel;
-        try {
-            channel = FileChannel.open(parent, StandardOpenOption.READ);
-        } catch (IOException unsupported) {
+        if (!hasUnixView(parent)) {
             return;
         }
-        try (channel) {
+        try (var channel = FileChannel.open(parent, StandardOpenOption.READ)) {
             channel.force(true);
         }
+    }
+
+    private static boolean hasUnixView(Path path) {
+        return path.getFileSystem().supportedFileAttributeViews().contains("unix");
     }
 
     @Override
