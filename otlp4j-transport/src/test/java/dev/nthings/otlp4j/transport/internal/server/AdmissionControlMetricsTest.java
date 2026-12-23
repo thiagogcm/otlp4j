@@ -25,16 +25,15 @@ class AdmissionControlMetricsTest {
     @Test
     void cappedControlReportsRejectionsAndInFlight() {
         var registry = new RecordingGatewayMetrics();
-        var admission = AdmissionControl.of(
+        var admission = new AdmissionControl(
                 OtlpReceiverConfig.builder().maxInFlightRequests(1).build(), registry, RECEIVER);
 
-        var permit = admission.tryAcquire(() -> 40);
+        var permit = admission.tryAcquire(40);
         assertThat(permit).isNotNull();
         assertThat(registry.gaugeValue(IN_FLIGHT_REQ)).isEqualTo(1);
         assertThat(registry.gaugeValue(IN_FLIGHT_BYTES)).isEqualTo(40);
 
-        assertThat(admission.tryAcquire(() -> 10)).isNull();
-        assertThat(admission.rejectedCount()).isEqualTo(1);
+        assertThat(admission.tryAcquire(10)).isNull();
         assertThat(registry.counterValue(REJECTED, GatewayMetrics.attributes(RECEIVER))).isEqualTo(1);
 
         permit.close();
@@ -46,9 +45,9 @@ class AdmissionControlMetricsTest {
     @Test
     void uncappedWithRegistryStillObserves() {
         var registry = new RecordingGatewayMetrics();
-        var admission = AdmissionControl.of(OtlpReceiverConfig.builder().build(), registry, RECEIVER);
+        var admission = new AdmissionControl(OtlpReceiverConfig.builder().build(), registry, RECEIVER);
 
-        var permit = admission.tryAcquire(() -> 123);
+        var permit = admission.tryAcquire(123);
         assertThat(permit).isNotNull();
         assertThat(registry.gaugeValue(IN_FLIGHT_REQ)).isEqualTo(1);
         assertThat(registry.gaugeValue(IN_FLIGHT_BYTES)).isEqualTo(123);
@@ -62,10 +61,10 @@ class AdmissionControlMetricsTest {
     @Test
     void closeUnregistersGaugesIdempotently() {
         var registry = new RecordingGatewayMetrics();
-        var admission = AdmissionControl.of(
+        var admission = new AdmissionControl(
                 OtlpReceiverConfig.builder().maxInFlightBytes(1000).build(), registry, RECEIVER);
 
-        var permit = admission.tryAcquire(() -> 50);
+        var permit = admission.tryAcquire(50);
         assertThat(permit).isNotNull();
         assertThat(registry.gaugeValue(IN_FLIGHT_BYTES)).isEqualTo(50);
 

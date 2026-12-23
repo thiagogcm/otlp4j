@@ -2,22 +2,15 @@ package dev.nthings.otlp4j.transport;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
-import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.internal.server.OtlpServer;
-import dev.nthings.otlp4j.transport.internal.server.SignalSource;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeoutException;
 
 /** An owned OTLP receiver runtime backed by one server. */
@@ -27,8 +20,9 @@ public final class OtlpReceiver implements AutoCloseable {
 
     private final OtlpServer server;
 
-    private OtlpReceiver(OtlpServer server) {
-        this.server = server;
+    OtlpReceiver(ComponentId id, OtlpReceiverConfig config, SignalConsumers consumers,
+            GatewayMetrics telemetry, Clock clock) {
+        this.server = new OtlpServer(id, config, consumers, telemetry, clock);
     }
 
     /** Returns a receiver builder, serving OTLP/gRPC on localhost port 4317 unless configured otherwise. */
@@ -77,7 +71,7 @@ public final class OtlpReceiver implements AutoCloseable {
     public static final class Builder {
 
         private OtlpReceiverConfig config = OtlpReceiverConfig.defaults();
-        private final Map<SignalDescriptor<?>, SignalConsumer<?>> routes = new LinkedHashMap<>();
+        private final SignalConsumers.Builder routes = SignalConsumers.builder();
         private ComponentId id = ComponentId.parse("otlp");
         private Clock clock = Clock.systemUTC();
         private GatewayMetrics telemetry = GatewayMetrics.noop();
@@ -91,9 +85,7 @@ public final class OtlpReceiver implements AutoCloseable {
         }
 
         public <T> Builder route(SignalDescriptor<T> signal, SignalConsumer<T> consumer) {
-            routes.put(
-                    Objects.requireNonNull(signal, "signal"),
-                    Objects.requireNonNull(consumer, "consumer"));
+            routes.add(signal, consumer);
             return this;
         }
 
@@ -113,25 +105,7 @@ public final class OtlpReceiver implements AutoCloseable {
         }
 
         public OtlpReceiver build() {
-            var sources = new HashMap<SignalDescriptor<?>, SignalSource<?>>();
-            for (var signal : SignalDescriptor.values()) {
-                sources.put(signal, source(signal));
-            }
-            // Constructing the server does not bind a port or start a thread.
-            return new OtlpReceiver(new OtlpServer(
-                    id, config, (context, payload) -> dispatch(sources, context, payload), telemetry, clock));
-        }
-
-        @SuppressWarnings("unchecked")
-        private <T> SignalSource<T> source(SignalDescriptor<T> signal) {
-            return new SignalSource<>(signal, id, (SignalConsumer<T>) routes.get(signal), telemetry);
-        }
-
-        @SuppressWarnings("unchecked")
-        private static <T> CompletionStage<DeliveryResult> dispatch(
-                Map<SignalDescriptor<?>, SignalSource<?>> sources, ConsumeContext context, Payload<T> payload) {
-            Objects.requireNonNull(context, "context");
-            return ((SignalSource<T>) sources.get(payload.signal())).dispatch(context, payload);
+            return new OtlpReceiver(id, config, routes.build(), telemetry, clock);
         }
     }
 }
