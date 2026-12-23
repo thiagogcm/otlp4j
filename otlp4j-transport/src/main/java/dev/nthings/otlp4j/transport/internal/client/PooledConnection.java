@@ -49,12 +49,9 @@ final class PooledConnection extends SimpleChannelInboundHandler<FullHttpRespons
                 sent = true;
             }
         });
-        // An attempt that times out or is cancelled leaves a response nobody waits for, so its connection
-        // cannot be used again.
+        // An attempt that is given up leaves a response nobody waits for, so its connection cannot be used again.
         exchange.outcome().whenComplete((_, _) -> {
-            if (ctx.executor().inEventLoop()) {
-                fail(exchange, new ClosedChannelException());
-            } else {
+            if (exchange.outcome().isCancelled()) {
                 ctx.executor().execute(() -> fail(exchange, new ClosedChannelException()));
             }
         });

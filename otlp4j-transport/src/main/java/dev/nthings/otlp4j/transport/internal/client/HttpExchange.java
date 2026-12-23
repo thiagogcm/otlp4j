@@ -19,8 +19,8 @@ import java.util.concurrent.CompletableFuture;
 /// One attempt over OTLP/HTTP: the message to send, and what the response to it means.
 ///
 /// @param respectHints whether the retry policy honours the waits a server asks for
-/// @param outcome      how the attempt ended, completed once by whichever comes first of the response, a
-///                     failed connection, the time limit, and a caller that gives up
+/// @param outcome      how the attempt ended, completed once by whichever comes first of the response and a
+///                     failed connection, or cancelled by a caller that gives up
 record HttpExchange(Wire.Request request, FullHttpRequest message, boolean respectHints,
         CompletableFuture<Outcome> outcome) {
 
