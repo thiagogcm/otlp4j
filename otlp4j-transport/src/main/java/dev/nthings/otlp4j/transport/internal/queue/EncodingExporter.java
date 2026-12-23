@@ -6,7 +6,7 @@ import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
-import dev.nthings.otlp4j.core.delivery.QueueObserver;
+import dev.nthings.otlp4j.core.delivery.QueuedExporter;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -14,7 +14,6 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.internal.client.ExportHeaders;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /// Encodes each payload before it enters an exporter's queue, on the thread that submits it. The queue then
@@ -27,23 +26,19 @@ import java.util.concurrent.CompletionStage;
 /// not wait in it with the telemetry.
 final class EncodingExporter<T> implements Exporter<T> {
 
-    private final Exporter<T> queue;
+    private final QueuedExporter<T> queue;
     private final Provenance provenance;
     private final Set<String> forwardedHeaders;
     private final long maxRequestBytes;
     private final boolean batches;
-    private final QueueObserver observer;
 
-    /// @param batches  whether the queue batches, and so splits a payload larger than one request
-    /// @param observer told of refusals, like those of the queue itself
-    EncodingExporter(Exporter<T> queue, Provenance provenance, OtlpExporterConfig config, boolean batches,
-            QueueObserver observer) {
+    /// @param batches whether the queue batches, and so splits a payload larger than one request
+    EncodingExporter(QueuedExporter<T> queue, Provenance provenance, OtlpExporterConfig config, boolean batches) {
         this.queue = queue;
         this.provenance = provenance;
         this.forwardedHeaders = config.forwardedHeaders();
         this.maxRequestBytes = config.maxRequestBytes();
         this.batches = batches;
-        this.observer = observer;
     }
 
     @Override
@@ -56,11 +51,12 @@ final class EncodingExporter<T> implements Exporter<T> {
             encoded = ExportRequests.encoded(data);
         } catch (RuntimeException e) {
             // Re-sending the same payload or header cannot change that.
-            return refused(data, DeliveryResult.permanentFrom("failed to prepare the OTLP request", e, provenance));
+            return queue.refuse(
+                    data, DeliveryResult.permanentFrom("failed to prepare the OTLP request", e, provenance));
         }
         var bytes = ExportRequests.size(encoded);
         if (bytes > maxRequestBytes && (!batches || encoded.itemCount() <= 1)) {
-            return refused(data, DeliveryResult.permanent(
+            return queue.refuse(data, DeliveryResult.permanent(
                     "OTLP request of " + bytes + " bytes exceeds maxRequestBytes=" + maxRequestBytes, provenance));
         }
         return queue.consume(queued, encoded);
@@ -83,11 +79,6 @@ final class EncodingExporter<T> implements Exporter<T> {
         public void onCancel(Runnable callback) {
             request.onCancel(callback);
         }
-    }
-
-    private CompletionStage<DeliveryResult> refused(Payload<T> data, DeliveryResult.Rejected refusal) {
-        observer.refused(data.itemCount(), refusal);
-        return CompletableFuture.completedFuture(refusal);
     }
 
     @Override

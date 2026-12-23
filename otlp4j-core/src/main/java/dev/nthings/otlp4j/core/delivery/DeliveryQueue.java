@@ -24,10 +24,12 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// Takes responsibility for payloads, and has a bounded set of workers deliver them. A payload is
-/// acknowledged once it is in the queue. What becomes of it afterwards shows in the [FlushReport] and to
-/// the [QueueObserver].
+/// acknowledged once it is in the queue. What becomes of it afterwards shows in the [FlushReport], the
+/// log, and the metrics.
 ///
 /// This class admits payloads and coordinates the workers. What waits, and in which batches, is the
 /// [Backlog]'s; the [QueueStorage] holds it; [BatchDelivery] and [RequestDelivery] deliver it; and
@@ -55,7 +57,7 @@ import org.jspecify.annotations.Nullable;
 /// finished when the process ended is delivered again.
 final class DeliveryQueue<T> {
 
-    private static final System.Logger LOG = System.getLogger(DeliveryQueue.class.getName());
+    private static final Logger log = LoggerFactory.getLogger(DeliveryQueue.class);
     private static final Duration FULL_QUEUE_RETRY_AFTER = Duration.ofMillis(100);
     private static final String EVICTED = "evicted from a full delivery queue by DROP_OLDEST";
     private static final String DISCARDED = "discarded because the delivery queue is full";
@@ -86,7 +88,7 @@ final class DeliveryQueue<T> {
     /// @param storage     holds the admitted payloads
     /// @param destination every admitted payload is delivered to it
     /// @param provenance  the component identity attached to results
-    /// @param observer    told of every loss after admission
+    /// @param metrics     counts every loss after admission
     DeliveryQueue(
             DeliveryQueuePolicy policy,
             @Nullable RedeliveryPolicy redelivery,
@@ -94,13 +96,13 @@ final class DeliveryQueue<T> {
             QueueStorage<T> storage,
             SignalConsumer<T> destination,
             Provenance provenance,
-            QueueObserver observer) {
+            QueueMetrics metrics) {
         this.policy = policy;
         this.splitter = new PayloadSplitter(policy.batch() == null ? Long.MAX_VALUE : policy.batch().maxBytes(), sizer);
         this.sizer = sizer;
         this.storage = storage;
         this.provenance = provenance;
-        this.losses = new QueueLosses(provenance.componentId(), observer);
+        this.losses = new QueueLosses(provenance, metrics);
         this.backlog = new Backlog<>(policy);
         this.delivery = new BatchDelivery<>(
                 new RequestDelivery<>(
@@ -145,7 +147,8 @@ final class DeliveryQueue<T> {
             lock.unlock();
         }
         var items = recovered.stream().mapToLong(entry -> entry.payload().items()).sum();
-        losses.notify(observer -> observer.recovered(items));
+        log.info("exporter {} ({}) found {} items an earlier run left on disk and is delivering them",
+                provenance.componentId(), provenance.signal(), items);
     }
 
     // --- admission ---
@@ -343,8 +346,8 @@ final class DeliveryQueue<T> {
         if (storage.isDurable()) {
             // A flush must not report that everything was delivered.
             losses.interrupted(fatal);
-            LOG.log(System.Logger.Level.ERROR, "delivery queue " + provenance.componentId()
-                    + " stopped and keeps its payloads for the next start: " + reason);
+            log.error("the queue of exporter {} ({}) stopped and keeps its payloads for the next start: {}",
+                    provenance.componentId(), provenance.signal(), reason);
             finish(takeWaiting());
         } else {
             abandonWaiting(fatal, reason);
@@ -431,7 +434,8 @@ final class DeliveryQueue<T> {
                 workers.forEach(Thread::interrupt);
             }
             if (kept > 0) {
-                losses.notify(observer -> observer.kept(kept));
+                log.info("exporter {} ({}) stopped with {} items undelivered, which stay on disk for its next start",
+                        provenance.componentId(), provenance.signal(), kept);
             }
         }
         return losses.take();

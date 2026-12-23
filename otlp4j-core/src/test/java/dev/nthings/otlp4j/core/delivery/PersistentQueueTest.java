@@ -69,9 +69,7 @@ class PersistentQueueTest {
     Path directory;
 
     private final List<DeliveryQueue<TracesData>> running = new ArrayList<>();
-    private final AtomicLong lost = new AtomicLong();
-    private final AtomicLong recovered = new AtomicLong();
-    private final AtomicLong kept = new AtomicLong();
+    private final DeliverySupport.Measured measured = new DeliverySupport.Measured();
 
     @AfterEach
     void stop() {
@@ -129,22 +127,7 @@ class PersistentQueueTest {
     private DeliveryQueue<TracesData> queue(
             Path directory, DeliveryQueuePolicy policy, long segmentBytes, SignalConsumer<TracesData> next) {
         var queue = new DeliveryQueue<>(policy, PATIENT, SPANS,
-                new DiskStorage<>(directory, true, segmentBytes, NAMES), next, PROV, new QueueObserver() {
-                    @Override
-                    public void lost(long items, String reason) {
-                        lost.addAndGet(items);
-                    }
-
-                    @Override
-                    public void recovered(long items) {
-                        recovered.addAndGet(items);
-                    }
-
-                    @Override
-                    public void kept(long items) {
-                        kept.addAndGet(items);
-                    }
-                });
+                new DiskStorage<>(directory, true, segmentBytes, NAMES), next, PROV, measured.metrics());
         running.add(queue);
         queue.start();
         return queue;
@@ -200,7 +183,6 @@ class PersistentQueueTest {
         assertThat(flushed(restarted).isSuccess()).isTrue();
         // The first payload was being delivered at the crash; the second was waiting behind it.
         assertThat(up.accepted).containsExactly("a", "b", "c");
-        assertThat(recovered).hasValue(3);
     }
 
     @Test
@@ -230,8 +212,7 @@ class PersistentQueueTest {
         assertThat(stopped(queue).isSuccess()).isTrue();
 
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(FIVE_SECONDS);
-        assertThat(kept).hasValue(3);
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
         var up = Destination.up();
         flushed(queue(directory, up));
         assertThat(up.accepted).containsExactly("a", "b", "c");
@@ -259,7 +240,7 @@ class PersistentQueueTest {
         down.up.set(true);
         flushed(next);
         assertThat(down.accepted).containsExactly("hung");
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
     }
 
     @Test
@@ -314,7 +295,7 @@ class PersistentQueueTest {
 
         assertThat(flushed(restarted).isSuccess()).isTrue();
         assertThat(up.accepted).containsExactly("a", "b", "c", "d", "e", "f");
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
     }
 
     @Test
@@ -332,7 +313,7 @@ class PersistentQueueTest {
         accept(queue, "evicted");
         accept(queue, "newer");
         accept(queue, "newest");
-        assertThat(lost).hasValue(2);
+        assertThat(measured.lost()).isEqualTo(2);
 
         var up = Destination.up();
         flushed(queue(crash(), up));
@@ -421,7 +402,7 @@ class PersistentQueueTest {
 
         assertThat(up.accepted).containsExactly("a", "c");
         assertThat(report.rejectedItems()).isEqualTo(2);
-        assertThat(lost).hasValue(2);
+        assertThat(measured.lost()).isEqualTo(2);
     }
 
     @Test
@@ -442,7 +423,7 @@ class PersistentQueueTest {
         accept(queue, "b");
         assertThat(flushed(queue).isSuccess()).isTrue();
         assertThat(destination.accepted).containsExactly("a", "b");
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
     }
 
     @Test
@@ -461,7 +442,7 @@ class PersistentQueueTest {
         destination.up.set(true);
         flushed(queue);
         assertThat(destination.accepted).containsExactly("in-flight", "waiting");
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
     }
 
     @Test
@@ -471,7 +452,7 @@ class PersistentQueueTest {
 
         var second = new DeliveryQueue<>(unbatched(10, OverflowPolicy.FAIL), PATIENT, SPANS,
                 new DiskStorage<>(directory, false, ONE_SEGMENT, NAMES), Destination.up().consumer(), PROV,
-                QueueObserver.NONE);
+                new DeliverySupport.Measured().metrics());
 
         assertThatThrownBy(second::start).isInstanceOf(UncheckedIOException.class)
                 .rootCause().hasMessageContaining("in use");
@@ -490,7 +471,7 @@ class PersistentQueueTest {
         var up = Destination.up();
         flushed(queue(directory, up));
         assertThat(up.accepted).containsExactly("a");
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
     }
 
     @Test
@@ -511,7 +492,7 @@ class PersistentQueueTest {
             assertThat(sender.join(Duration.ofSeconds(30))).isTrue();
         }
         assertThat(stopped(queue).isSuccess()).isTrue();
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
 
         destination.up.set(true);
         var restarted = queue(directory, batching, 4096, destination.consumer());

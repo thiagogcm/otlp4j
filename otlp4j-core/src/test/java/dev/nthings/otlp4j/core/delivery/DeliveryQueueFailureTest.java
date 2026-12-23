@@ -25,7 +25,6 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 
@@ -54,7 +53,7 @@ class DeliveryQueueFailureTest {
             case 2 -> { laterEntered.countDown(); yield later; }
             default -> throw new AssertionError("unexpected delivery");
         };
-        var q = queue(policy(2), next, QueueObserver.NONE);
+        var q = queue(policy(2), next, new DeliverySupport.Measured());
         q.start();
         try {
             q.offer(ANYONE, traces(2));
@@ -87,7 +86,7 @@ class DeliveryQueueFailureTest {
         var gate = new CountDownLatch(1);
         next.gate(gate);
         next.always(DeliveryResult.permanent("late failure", PROV));
-        var q = queue(policy(1), next, QueueObserver.NONE);
+        var q = queue(policy(1), next, new DeliverySupport.Measured());
         q.start();
 
         q.offer(ANYONE, traces(1));
@@ -106,7 +105,7 @@ class DeliveryQueueFailureTest {
 
     @Test
     void aNullDownstreamResultIsAFailedDelivery() {
-        var q = queue(policy(1), (context, payload) -> CompletableFuture.completedFuture(null), QueueObserver.NONE);
+        var q = queue(policy(1), (context, payload) -> CompletableFuture.completedFuture(null), new DeliverySupport.Measured());
         q.start();
 
         q.offer(ANYONE, traces(2));
@@ -122,13 +121,13 @@ class DeliveryQueueFailureTest {
         var fatal = new AssertionError("fatal downstream failure");
         var entered = new CountDownLatch(1);
         var release = new CompletableFuture<Void>();
-        var lost = new AtomicLong();
+        var measured = new DeliverySupport.Measured();
         SignalConsumer<TracesData> next = (context, payload) -> {
             entered.countDown();
             release.join();
             throw fatal;
         };
-        var q = queue(policy(1), next, (items, reason) -> lost.addAndGet(items));
+        var q = queue(policy(1), next, measured);
         q.start();
 
         q.offer(ANYONE, traces(1));
@@ -140,7 +139,7 @@ class DeliveryQueueFailureTest {
         assertThat(report.rejectedItems()).isEqualTo(3);
         assertThat(report.failedBatches()).isEqualTo(2);
         assertThat(report.firstFailure()).isSameAs(fatal);
-        assertThat(lost).hasValue(3);
+        assertThat(measured.lost()).isEqualTo(3);
         assertThat(q.heldBytes()).isZero();
         assertThat(q.offer(ANYONE, traces(1))).isInstanceOfSatisfying(DeliveryResult.Rejected.class, refusal ->
                 assertThat(refusal.reason()).isEqualTo(DeliveryReason.SHUTDOWN));
@@ -155,7 +154,7 @@ class DeliveryQueueFailureTest {
             received.countDown();
             return delivered;
         };
-        var q = queue(policy(1), next, QueueObserver.NONE);
+        var q = queue(policy(1), next, new DeliverySupport.Measured());
         q.start();
         q.offer(ANYONE, traces(1));
         try {

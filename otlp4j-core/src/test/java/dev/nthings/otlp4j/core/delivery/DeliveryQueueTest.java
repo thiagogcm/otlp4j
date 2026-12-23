@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,7 +33,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class DeliveryQueueTest {
 
     private final DeliverySupport.Recording next = new DeliverySupport.Recording();
-    private final AtomicLong lost = new AtomicLong();
+    private final DeliverySupport.Measured measured = new DeliverySupport.Measured();
     private final CountDownLatch gate = new CountDownLatch(1);
     private final List<DeliveryQueue<TracesData>> started = new CopyOnWriteArrayList<>();
 
@@ -46,7 +45,7 @@ class DeliveryQueueTest {
 
     private DeliveryQueue<TracesData> started(long capacity, OverflowPolicy overflow) {
         return started(queue(
-                new DeliveryQueuePolicy(capacity, 1, overflow, null, null), next, (items, reason) -> lost.addAndGet(items)));
+                new DeliveryQueuePolicy(capacity, 1, overflow, null, null), next, measured));
     }
 
     private DeliveryQueue<TracesData> started(DeliveryQueue<TracesData> q) {
@@ -71,19 +70,19 @@ class DeliveryQueueTest {
         var wholeFailure = flushed(q);
         assertThat(wholeFailure.rejectedItems()).isEqualTo(3);
         assertThat(wholeFailure.failedBatches()).isEqualTo(1);
-        assertThat(lost).hasValue(3);
+        assertThat(measured.lost()).isEqualTo(3);
 
         next.always(DeliveryResult.partial(2, "two bad", PROV));
         assertThat(q.offer(ANYONE, traces(5))).isInstanceOf(DeliveryResult.Accepted.class);
         var partialFailure = flushed(q);
         assertThat(partialFailure.rejectedItems()).isEqualTo(2);
         assertThat(partialFailure.failedBatches()).isZero();
-        assertThat(lost).hasValue(5);
+        assertThat(measured.lost()).isEqualTo(5);
 
         next.always(DeliveryResult.partial(0, "warning only", PROV));
         assertThat(q.offer(ANYONE, traces(4))).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(flushed(q).isSuccess()).isTrue();
-        assertThat(lost).hasValue(5);
+        assertThat(measured.lost()).isEqualTo(5);
     }
 
     @ParameterizedTest
@@ -106,19 +105,19 @@ class DeliveryQueueTest {
                     assertThat(refusal.retryAfter()).isNotNull();
                 });
                 assertThat(report.isSuccess()).isTrue();
-                assertThat(lost).hasValue(0);
+                assertThat(measured.lost()).isZero();
                 assertThat(next.totalItems()).isEqualTo(3);
             }
             case DROP_NEWEST -> {
                 assertThat(overflowing).isInstanceOf(DeliveryResult.Accepted.class);
                 assertThat(report.droppedItems()).isEqualTo(1);
-                assertThat(lost).hasValue(1);
+                assertThat(measured.lost()).isEqualTo(1);
                 assertThat(next.totalItems()).isEqualTo(3);
             }
             case DROP_OLDEST -> {
                 assertThat(overflowing).isInstanceOf(DeliveryResult.Accepted.class);
                 assertThat(report.droppedItems()).isEqualTo(2);
-                assertThat(lost).hasValue(2);
+                assertThat(measured.lost()).isEqualTo(2);
                 assertThat(next.totalItems()).isEqualTo(2);
             }
         }
@@ -162,7 +161,7 @@ class DeliveryQueueTest {
                 assertThat(refusal.disposition()).isEqualTo(Disposition.PERMANENT));
 
         assertThat(flushed(q).isSuccess()).isTrue();
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
         assertThat(next.received()).isEmpty();
     }
 
@@ -185,7 +184,7 @@ class DeliveryQueueTest {
     void aPayloadTheSizerCannotWeighIsRefusedForGood(long weight) {
         PayloadSizer unable = payload -> weight;
         var q = started(new DeliveryQueue<>(
-                new DeliveryQueuePolicy(8, 1, OverflowPolicy.FAIL, null, null), null, unable, new MemoryStorage<>(), next, PROV, QueueObserver.NONE));
+                new DeliveryQueuePolicy(8, 1, OverflowPolicy.FAIL, null, null), null, unable, new MemoryStorage<>(), next, PROV, new DeliverySupport.Measured().metrics()));
 
         // Admitting it would hold telemetry the capacity never sees.
         assertThat(q.offer(ANYONE, traces(2))).isInstanceOfSatisfying(DeliveryResult.Rejected.class, refusal ->
@@ -213,6 +212,6 @@ class DeliveryQueueTest {
         });
 
         assertThat(flushed(q).isSuccess()).isTrue();
-        assertThat(lost).hasValue(0);
+        assertThat(measured.lost()).isZero();
     }
 }

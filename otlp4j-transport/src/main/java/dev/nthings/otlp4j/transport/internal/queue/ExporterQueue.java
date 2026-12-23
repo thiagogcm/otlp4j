@@ -25,11 +25,10 @@ public final class ExporterQueue {
     public static <T> Exporter<T> inFrontOf(Exporter<T> exporter, DeliveryQueuePolicy policy, ComponentId id,
             SignalDescriptor<T> signal, OtlpExporterConfig config, GatewayMetrics telemetry) {
         var provenance = new Provenance(id, ComponentKind.EXPORTER, signal);
-        var events = new QueueEvents(id, signal, telemetry);
         var queue = new QueuedExporter<>(
                 exporter, withinOneRequest(policy, config), config.redelivery(), ExportRequests::size,
-                ExportRequests.codec(signal), provenance, events);
-        return new EncodingExporter<>(queue, provenance, config, policy.batch() != null, events);
+                ExportRequests.codec(signal), provenance, telemetry);
+        return new EncodingExporter<>(queue, provenance, config, policy.batch() != null);
     }
 
     /// Limits the batches of `policy` to what one wire request can carry: the largest request of the

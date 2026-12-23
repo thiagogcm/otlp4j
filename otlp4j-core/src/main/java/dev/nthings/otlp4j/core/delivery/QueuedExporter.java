@@ -27,8 +27,8 @@ import org.jspecify.annotations.Nullable;
 /// destination that is down therefore holds up only its own queue, and no sender repeats a payload that other
 /// destinations already have.
 ///
-/// A payload the queue refuses is the sender's to repeat. One it loses after the acknowledgement is reported to the
-/// [QueueObserver], in the flush report, and by the failure [#shutdown] ends with.
+/// A payload the queue refuses is the sender's to repeat. One it loses after the acknowledgement is logged, counted,
+/// and reported by the next flush or the failure [#shutdown] ends with.
 ///
 /// With a [dev.nthings.otlp4j.core.policy.PersistencePolicy] the payloads are on disk, and a shutdown leaves what is
 /// not delivered to the next start. Flush first to deliver everything.
@@ -39,7 +39,7 @@ public final class QueuedExporter<T> implements Exporter<T> {
 
     private final Exporter<T> delegate;
     private final DeliveryQueue<T> queue;
-    private final QueueObserver observer;
+    private final QueueMetrics metrics;
     private final AtomicBoolean stopping = new AtomicBoolean();
     private final Provenance provenance;
 
@@ -50,6 +50,7 @@ public final class QueuedExporter<T> implements Exporter<T> {
     /// @param sizer      weighs payloads against the limits of `policy`
     /// @param codec      encodes payloads for the disk, or null for a queue in memory
     /// @param provenance the exporter and signal the results name, and the name of the queue on disk
+    /// @param metrics    counts what the queue refuses and loses, and reports its size
     public QueuedExporter(
             Exporter<T> delegate,
             DeliveryQueuePolicy policy,
@@ -57,14 +58,14 @@ public final class QueuedExporter<T> implements Exporter<T> {
             PayloadSizer sizer,
             @Nullable PayloadCodec<T> codec,
             Provenance provenance,
-            QueueObserver observer) {
+            GatewayMetrics metrics) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.provenance = Objects.requireNonNull(provenance, "provenance");
-        this.observer = Objects.requireNonNull(observer, "observer");
+        this.metrics = new QueueMetrics(Objects.requireNonNull(metrics, "metrics"), provenance);
         this.queue = new DeliveryQueue<>(
                 Objects.requireNonNull(policy, "policy"), redelivery,
                 Objects.requireNonNull(sizer, "sizer"), storage(policy, codec, provenance),
-                delegate, provenance, observer);
+                delegate, provenance, this.metrics);
     }
 
     private static <T> QueueStorage<T> storage(
@@ -91,17 +92,23 @@ public final class QueuedExporter<T> implements Exporter<T> {
                     DeliveryResult.timedOut("submission deadline elapsed", provenance));
         }
         var result = queue.offer(context.metadata(), data);
-        if (result instanceof DeliveryResult.Rejected refusal) {
-            observer.refused(data.itemCount(), refusal);
-        }
-        return CompletableFuture.completedFuture(result);
+        return result instanceof DeliveryResult.Rejected refusal
+                ? refuse(data, refusal)
+                : CompletableFuture.completedFuture(result);
+    }
+
+    /// Answers a payload with `refusal`, counted like a refusal of the queue. It is for a decorator that finds a
+    /// payload unfit before the queue sees it.
+    public CompletionStage<DeliveryResult> refuse(Payload<T> data, DeliveryResult.Rejected refusal) {
+        metrics.refused(data.itemCount());
+        return CompletableFuture.completedFuture(refusal);
     }
 
     @Override
     public void start() throws Exception {
         delegate.start();
         queue.start();
-        size = observer.size(queue::heldBytes);
+        size = metrics.heldBytes(queue::heldBytes);
     }
 
     @Override
