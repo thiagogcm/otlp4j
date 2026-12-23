@@ -45,8 +45,7 @@
              the grpc-status-details-bin RetryInfo trailer. This artifact is not managed by grpc-bom,
              so keep its version explicit. -->
         <proto-google-common-protos.version>2.85.0</proto-google-common-protos.version>
-        <armeria.version>1.44.0</armeria.version>
-        <!-- Keep all Netty artifacts on one current patch line across Armeria and gRPC. -->
+        <!-- Keep all Netty artifacts on one current patch line across the transport and gRPC. -->
         <netty.version>4.2.22.Final</netty.version>
         <slf4j.version>2.0.20</slf4j.version>
         <logback.version>1.6.10</logback.version>
@@ -157,15 +156,7 @@
                 <artifactId>proto-google-common-protos</artifactId>
                 <version>${proto-google-common-protos.version}</version>
             </dependency>
-            <!-- Imported after protobuf-bom and grpc-bom so the project-level pins remain explicit. -->
-            <dependency>
-                <groupId>com.linecorp.armeria</groupId>
-                <artifactId>armeria-bom</artifactId>
-                <version>${armeria.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-            <!-- Keep Armeria and gRPC on the same Netty patch line wherever they meet. -->
+            <!-- Newer than the Netty that grpc-netty asks for; the transport uses Netty directly as well. -->
             <dependency>
                 <groupId>io.netty</groupId>
                 <artifactId>netty-bom</artifactId>

@@ -20,11 +20,10 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 /// Enforced mutual TLS through the transport-specific [ClientAuth] builder knob. Under
 /// [ClientAuth#REQUIRE] a certless client is rejected at
 /// the TLS handshake and a client presenting the test certificate succeeds; under [ClientAuth#OPTIONAL]
-/// a certless client still succeeds. The neutral config records are untouched: the mode is an
-/// Armeria-builder knob only.
+/// a certless client still succeeds.
 @Timeout(60)
-@DisplayName("Armeria enforced mutual TLS")
-class ArmeriaMutualTlsTest {
+@DisplayName("enforced mutual TLS")
+class MutualTlsTest {
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();

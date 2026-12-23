@@ -7,7 +7,6 @@ import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.linecorp.armeria.client.grpc.GrpcClients;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
@@ -29,9 +28,12 @@ import dev.nthings.otlp4j.testing.TransportFixtures;
 import dev.nthings.otlp4j.transport.Compression;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.grpc.netty.NettyChannelBuilder;
 import io.opentelemetry.proto.collector.profiles.v1development.ProfilesServiceGrpc;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -41,11 +43,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-/// Black-box OTLP/gRPC tests over a real Armeria server on an ephemeral port, driven by the Armeria
-/// gRPC client, asserting the corrected gRPC status mapping.
+/// An OTLP/gRPC exporter and receiver talking to each other over a real connection.
 @Timeout(60)
-@DisplayName("Armeria OTLP/gRPC transport")
-class ArmeriaGrpcTransportTest {
+@DisplayName("OTLP/gRPC transport")
+class GrpcTransportTest {
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
@@ -89,10 +90,11 @@ class ArmeriaGrpcTransportTest {
     void danglingReferenceYieldsInvalidArgument() {
         var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
                 .route(PROFILES, Consumers.record(PROFILES, new AtomicReference<>())));
-        var stub = GrpcClients.newClient(
-                "gproto+http://localhost:" + receiver.port() + "/", ProfilesServiceGrpc.ProfilesServiceBlockingStub.class);
+        var channel = NettyChannelBuilder.forAddress("localhost", receiver.port()).usePlaintext().build();
+        cleanup.client(channel::shutdownNow);
+        var stub = ProfilesServiceGrpc.newBlockingStub(channel);
 
-        assertThatThrownBy(() -> stub.export(ArmeriaHttpWireTest.danglingProfilesRequest()))
+        assertThatThrownBy(() -> stub.export(HttpReceiverWireTest.danglingProfilesRequest()))
                 .isInstanceOfSatisfying(StatusRuntimeException.class, failure ->
                         assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
     }
@@ -194,6 +196,44 @@ class ArmeriaGrpcTransportTest {
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
                     assertThat(rejected.downstream()).isTrue();
                     assertThat(rejected.message()).contains("UNAVAILABLE");
+                });
+    }
+
+    @DisplayName("configured headers reach the consumer alongside the telemetry")
+    @Test
+    void headersReachTheConsumer() {
+        var headers = new AtomicReference<Map<String, List<String>>>();
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
+                .route(TRACES, (context, payload) -> {
+                    headers.set(context.metadata().headers());
+                    return DeliveryResult.acceptedStage(Consumers.PROV);
+                }));
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .endpoint("localhost", receiver.port())
+                        .addHeader("authorization", "Bearer token")
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
+        cleanup.client(exporter);
+
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+                .isInstanceOf(DeliveryResult.Accepted.class);
+        assertThat(headers.get()).containsEntry("authorization", List.of("Bearer token"));
+    }
+
+    @DisplayName("a retryable rejection with a cause surfaces as retryable")
+    @Test
+    void rejectionWithCause() {
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder())
+                .route(TRACES, Consumers.retryableWithCause("downstream flaked", new IllegalStateException("boom"))));
+
+        assertThat(exporterTo(receiver).export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+                .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
+                    assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
+                    assertThat(rejected.downstream()).isTrue();
                 });
     }
 

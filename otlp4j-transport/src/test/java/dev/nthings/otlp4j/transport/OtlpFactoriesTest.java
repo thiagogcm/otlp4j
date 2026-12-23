@@ -21,12 +21,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-/// The Armeria receiver and exporter factories, exercised through a real service graph runtime: a
+/// The receiver and exporter factories, exercised through a real service graph runtime: a
 /// `receiver -> exporter` graph forwarding to a plain recording receiver, with a wire request driven
 /// into the graph receiver end to end.
 @Timeout(60)
-@DisplayName("Armeria graph factories")
-class ArmeriaFactoriesTest {
+@DisplayName("graph factories")
+class OtlpFactoriesTest {
 
     private static final ComponentId R = ComponentId.parse("otlp");
     private static final ComponentId E = ComponentId.parse("otlp");

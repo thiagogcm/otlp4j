@@ -25,8 +25,7 @@ import java.util.concurrent.CompletionException;
 /// waits for the caller stage to settle, tears the exporter down under a bounded grace so any straggler
 /// retry is reclaimed, snapshots the server's recorded arrivals, and returns the neutral observation.
 ///
-/// One instance drives one protocol on the consolidated Armeria transport, the only production
-/// transport. The transport folds gRPC RetryInfo on both protocols and cancels an in-flight retry at
+/// One instance drives one protocol on the bundled transport. The transport folds gRPC RetryInfo on both protocols and cancels an in-flight retry at
 /// the total deadline; the reusable suite asserts those guarantees directly.
 final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
 
@@ -35,15 +34,14 @@ final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
     /// arrive during the snapshot.
     private static final Duration TEARDOWN_GRACE = Duration.ofSeconds(1);
 
-    /// The exporter retry instrument the real wire client feeds from its per-attempt retry listener
-    /// (the Armeria retrying client). Reading it back through the seam's own telemetry registry is what
+    /// The exporter retry instrument the real wire client feeds before each retry. Reading it back through the seam's own telemetry registry is what
     /// pins the client's per-retry to recordRetry wiring end to end, not merely the direct
     /// ExporterMetrics unit test.
     private static final String RETRIES_COUNTER = "otlp4j.exporter.export.retries";
 
     private final Protocol protocol;
 
-    /// Drives the consolidated Armeria transport on the given protocol.
+    /// Drives the bundled transport on the given protocol.
     ///
     /// @param protocol the single transport to drive
     Otlp4jPolicyExporterUnderTest(Protocol protocol) {
@@ -54,8 +52,7 @@ final class Otlp4jPolicyExporterUnderTest implements PolicyExporterUnderTest {
     public ExportObservation runOnce(ExportProgram program) {
         var server = ProgrammedOtlpServer.start(protocol, program.script());
         try {
-            // A real recording registry, so the retry attempts the wire client emits through its
-            // Armeria retrying-client listener land in a counter the observation can read back.
+            // A real recording registry, so the retry attempts the wire client emits land in a counter the observation can read back.
             var telemetry = new RecordingGatewayMetrics();
             var exporter = buildExporter(server.port(), program, telemetry);
             DeliveryResult result = null;

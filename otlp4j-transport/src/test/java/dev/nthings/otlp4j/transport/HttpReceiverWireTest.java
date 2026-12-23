@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.transport;
 
+import static dev.nthings.otlp4j.core.signal.SignalDescriptor.PROFILES;
 import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -7,8 +8,16 @@ import static org.awaitility.Awaitility.await;
 
 import com.google.rpc.Status;
 import dev.nthings.otlp4j.codec.SignalCodec;
+import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.testing.Fixtures;
+import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
+import io.opentelemetry.proto.profiles.v1development.Profile;
+import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
+import io.opentelemetry.proto.profiles.v1development.Sample;
+import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -19,7 +28,11 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -46,7 +59,9 @@ class HttpReceiverWireTest {
                     head("/v1/traces", "Content-Length: 2"), new byte[] {0x0a, 0x7f},
                     head("/v1/traces", "Content-Length: " + TRACE.length), TRACE));
 
-            assertThat(client.receive().status()).isEqualTo(200);
+            var accepted = client.receive();
+            assertThat(accepted.status()).isEqualTo(200);
+            assertThat(accepted.headers()).containsEntry("content-type", "application/x-protobuf");
             assertThat(client.receive().status()).isEqualTo(404);
             assertThat(client.receive().status()).isEqualTo(400);
             assertThat(client.receive().status()).isEqualTo(200);
@@ -114,6 +129,86 @@ class HttpReceiverWireTest {
         }
     }
 
+    @DisplayName("a gzip body that inflates past the limit is refused with 413, and one that is no gzip with 400")
+    @Test
+    void gzipBodies() throws Exception {
+        try (var client = new Client(receiver(OtlpReceiverConfig.builder().maxInboundMessageSizeBytes(64)).port())) {
+            var zeros = gzip(new byte[10_000]);
+            client.send(concat(head("/v1/traces", "Content-Encoding: gzip", "Content-Length: " + zeros.length), zeros));
+            assertThat(client.receive().status()).isEqualTo(413);
+
+            client.send(concat(head("/v1/traces", "Content-Encoding: gzip", "Content-Length: 3"), new byte[] {1, 2, 3}));
+            assertThat(client.receive().status()).isEqualTo(400);
+        }
+    }
+
+    @DisplayName("a request over the admission limit gets 429, without Retry-After when none is configured")
+    @Test
+    void atCapacityWithoutHint() throws Exception {
+        var entered = new CountDownLatch(1);
+        var gate = new CompletableFuture<DeliveryResult>();
+        var port = receiver(OtlpReceiverConfig.builder().maxInFlightRequests(1),
+                TRACES, Consumers.gated(entered::countDown, gate)).port();
+        var request = concat(head("/v1/traces", "Content-Length: " + TRACE.length), TRACE);
+        try (var first = new Client(port); var second = new Client(port)) {
+            first.send(request);
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            second.send(request);
+            var refused = second.receive();
+            assertThat(refused.status()).isEqualTo(429);
+            assertThat(refused.headers()).doesNotContainKey("retry-after");
+
+            gate.complete(DeliveryResult.accepted(Consumers.PROV));
+            assertThat(first.receive().status()).isEqualTo(200);
+        }
+    }
+
+    @DisplayName("a profiles version this receiver cannot read is refused before the body is decoded")
+    @Test
+    void unreadableProfilesVersion() throws Exception {
+        var port = receiver(OtlpReceiverConfig.builder(), PROFILES, Consumers.accepting()).port();
+        try (var client = new Client(port)) {
+            client.send(concat(
+                    head("/v1development/profiles", "OTLP-Profiles-Development-Version: 2", "Content-Length: 2"),
+                    new byte[] {0x0a, 0x7f}));
+
+            var refused = client.receive();
+            assertThat(refused.status()).isEqualTo(400);
+            assertThat(Status.parseFrom(refused.body()).getMessage()).contains("otlp-profiles-development-version");
+        }
+    }
+
+    @DisplayName("a dangling dictionary reference is the sender's error")
+    @Test
+    void danglingReference() throws Exception {
+        var port = receiver(OtlpReceiverConfig.builder(), PROFILES,
+                Consumers.record(PROFILES, new AtomicReference<>())).port();
+        var body = danglingProfilesRequest().toByteArray();
+        try (var client = new Client(port)) {
+            client.send(concat(head("/v1development/profiles", "Content-Length: " + body.length), body));
+
+            assertThat(client.receive().status()).isEqualTo(400);
+        }
+    }
+
+    /// A well-formed request whose only sample refers to a stack its dictionary does not have.
+    static ExportProfilesServiceRequest danglingProfilesRequest() {
+        return ExportProfilesServiceRequest.newBuilder()
+                .addResourceProfiles(ResourceProfiles.newBuilder().addScopeProfiles(ScopeProfiles.newBuilder()
+                        .addProfiles(Profile.newBuilder()
+                                .addSamples(Sample.newBuilder().setStackIndex(9).addValues(1L)))))
+                .build();
+    }
+
+    private static byte[] gzip(byte[] body) throws IOException {
+        var out = new ByteArrayOutputStream();
+        try (var gzip = new GZIPOutputStream(out)) {
+            gzip.write(body);
+        }
+        return out.toByteArray();
+    }
+
     private static boolean refusesConnections(int port) throws IOException {
         try (var ignored = new Socket(InetAddress.getLoopbackAddress(), port)) {
             return false;
@@ -123,9 +218,14 @@ class HttpReceiverWireTest {
     }
 
     private static OtlpReceiver receiver(OtlpReceiverConfig.Builder config) {
+        return receiver(config, TRACES, Consumers.accepting());
+    }
+
+    private static <T> OtlpReceiver receiver(
+            OtlpReceiverConfig.Builder config, SignalDescriptor<T> signal, SignalConsumer<T> consumer) {
         return cleanup.receiver(OtlpReceiver.builder()
                 .config(config.protocol(OtlpProtocol.HTTP_PROTOBUF).ephemeralPort().build())
-                .route(TRACES, Consumers.accepting())
+                .route(signal, consumer)
                 .build()
                 .start());
     }

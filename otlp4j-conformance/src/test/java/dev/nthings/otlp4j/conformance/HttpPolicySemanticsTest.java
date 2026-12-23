@@ -5,15 +5,13 @@ import dev.nthings.otlp4j.testing.policy.PolicyExporterUnderTest;
 import dev.nthings.otlp4j.testing.policy.PolicySemanticsSuite;
 import org.junit.jupiter.api.Tag;
 
-/// Executes the reusable policy semantics suite against a real OTLP/HTTP exporter on the consolidated
-/// Armeria transport, the only production transport, driving a programmed HTTP server. It drives the
-/// retry counts, backoff bounds, deadline behaviour, and `Retry-After` folding against Armeria. This class
-/// supplies the seam and names nothing else.
+/// Runs the reusable policy semantics suite against an OTLP/HTTP exporter of the bundled transport, which
+/// sends to a programmed server.
 ///
 /// Tagged `policy-timing`: the deterministic counts, orderings, and outcomes are not flaky, but the
 /// wall-clock upper bounds carry a fixed tolerance, so CI may grant this class a single automatic retry.
 @Tag("policy-timing")
-final class ArmeriaHttpPolicySemanticsTest extends PolicySemanticsSuite {
+final class HttpPolicySemanticsTest extends PolicySemanticsSuite {
 
     @Override
     protected PolicyExporterUnderTest newSeam() {

@@ -18,17 +18,18 @@ import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.TransportFixtures;
 import dev.nthings.otlp4j.transport.Compression;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-/// Black-box OTLP/HTTP tests over a real Armeria server on an ephemeral port, driven by the Armeria
-/// HTTP client.
+/// An OTLP/HTTP exporter and receiver talking to each other over a real connection.
 @Timeout(60)
-@DisplayName("Armeria OTLP/HTTP transport")
-class ArmeriaHttpTransportTest {
+@DisplayName("OTLP/HTTP transport")
+class HttpTransportTest {
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
@@ -102,6 +103,32 @@ class ArmeriaHttpTransportTest {
         assertThat(exporter.export(TRACES, sent).toCompletableFuture().join())
                 .isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(received.get()).isEqualTo(sent);
+    }
+
+    @DisplayName("configured headers reach the consumer alongside the telemetry")
+    @Test
+    void headersReachTheConsumer() {
+        var headers = new AtomicReference<Map<String, List<String>>>();
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
+                .route(TRACES, (context, payload) -> {
+                    headers.set(context.metadata().headers());
+                    return DeliveryResult.acceptedStage(Consumers.PROV);
+                }));
+        var exporter = OtlpExporter.builder()
+                .config(OtlpExporterConfig.builder()
+                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .endpoint("localhost", receiver.port())
+                        .addHeader("authorization", "Bearer token")
+                        .timeout(Duration.ofSeconds(5))
+                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
+                        .build())
+                .build()
+                .start();
+        cleanup.client(exporter);
+
+        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()).toCompletableFuture().join())
+                .isInstanceOf(DeliveryResult.Accepted.class);
+        assertThat(headers.get()).containsEntry("authorization", List.of("Bearer token"));
     }
 
     private OtlpReceiver startReceiver(OtlpReceiver.Builder builder) {
