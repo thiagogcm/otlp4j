@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
+import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -145,7 +146,7 @@ class RetryRulesTest {
         var retryable = (DeliveryResult.Rejected) asked.toResult("busy", null, provenance);
         assertThat(retryable.disposition()).isEqualTo(Disposition.RETRYABLE);
         assertThat(retryable.retryAfter()).isEqualTo(Duration.ofSeconds(3));
-        assertThat(retryable.downstream()).isTrue();
+        assertThat(retryable.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
         var permanent = (DeliveryResult.Rejected) Decision.PERMANENT.toResult("no", null, provenance);
         assertThat(permanent.disposition()).isEqualTo(Disposition.PERMANENT);
     }

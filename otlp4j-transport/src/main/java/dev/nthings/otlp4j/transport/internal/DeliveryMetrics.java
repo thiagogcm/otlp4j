@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.transport.internal;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import java.util.EnumMap;
@@ -57,7 +56,7 @@ final class DeliveryMetrics {
                 count(rejected, Outcome.PERMANENT);
             }
             case DeliveryResult.Rejected rejected -> record(items, nanos,
-                    rejected.disposition() == Disposition.RETRYABLE ? Outcome.RETRYABLE : Outcome.PERMANENT);
+                    rejected.isRetryable() ? Outcome.RETRYABLE : Outcome.PERMANENT);
         }
     }
 

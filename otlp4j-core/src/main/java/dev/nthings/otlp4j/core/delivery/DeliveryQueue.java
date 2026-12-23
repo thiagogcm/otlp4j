@@ -8,7 +8,6 @@ import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.LossLedger;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -505,7 +504,7 @@ final class DeliveryQueue<T> {
     }
 
     private static boolean retryable(DeliveryResult result) {
-        return result instanceof DeliveryResult.Rejected rejected && rejected.disposition() == Disposition.RETRYABLE;
+        return result instanceof DeliveryResult.Rejected rejected && rejected.isRetryable();
     }
 
     /// The wait before the next attempt: the larger of the jittered exponential backoff and the

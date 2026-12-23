@@ -1,27 +1,21 @@
 package dev.nthings.otlp4j.core.result;
 
-/// The cause of a delivery result, as a reason code. Admission refusal, timeout, and shutdown are
-/// reason codes here rather than distinct result types, which keeps the whole-type taxonomy to
-/// permanent, retryable, and downstream. The downstream concept is carried by the boolean on a
-/// rejection, never duplicated as a reason code, so a downstream refusal and a downstream
-/// unavailability differ only by disposition and retry-after, not by reason.
+/// What kind of failure a rejection reports. [Disposition] says whether sending the payload again can help.
 public enum DeliveryReason {
 
-    /// A failure local to the producing component (a policy fault, a validation error, an
-    /// unreachable local resource).
+    /// The producing component failed or had no room for the payload.
     LOCAL_FAILURE,
 
-    /// The receiver refused admission because it is at capacity; retryable, often with a hint.
-    ADMISSION_REFUSED,
+    /// The destination rejected the payload or could not be reached.
+    DOWNSTREAM,
 
-    /// The operation did not complete within its deadline.
+    /// The operation did not complete in time.
     TIMEOUT,
 
-    /// The gateway is shutting down and cannot accept the payload.
+    /// The producing component is shutting down.
     SHUTDOWN,
 
-    /// A failure translating between protocol representations: the content received cannot be
-    /// understood, so the sender is at fault.
+    /// The payload could not be decoded.
     PROTOCOL_TRANSLATION,
 
     /// No consumer is wired for the payload's signal.

@@ -10,7 +10,6 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.LossLedger;
 import dev.nthings.otlp4j.core.result.Provenance;
@@ -199,8 +198,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
             }
             return;
         }
-        var retryable = result instanceof DeliveryResult.Rejected rejected
-                && rejected.disposition() == Disposition.RETRYABLE;
+        var retryable = result instanceof DeliveryResult.Rejected rejected && rejected.isRetryable();
         if (retryable) {
             synchronized (series) {
                 series.restore(emission);
