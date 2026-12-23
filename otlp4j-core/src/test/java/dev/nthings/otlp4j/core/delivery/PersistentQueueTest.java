@@ -157,6 +157,11 @@ class PersistentQueueTest {
         return new DeliveryQueuePolicy(capacity, 1, overflow, null, null);
     }
 
+    private static DeliveryQueuePolicy batchedUpTo(long maxBytes) {
+        return new DeliveryQueuePolicy(1000, 1, OverflowPolicy.FAIL,
+                new BatchPolicy(maxBytes, maxBytes, Duration.ofHours(1), List.of()), null);
+    }
+
     private static void accept(DeliveryQueue<TracesData> queue, String... names) {
         assertThat(queue.offer(ANYONE, named(names))).isInstanceOf(DeliveryResult.Accepted.class);
     }
@@ -292,6 +297,23 @@ class PersistentQueueTest {
         accept(restarted, "e", "f");
         flushed(restarted);
         assertThat(destination.accepted).containsExactly("a", "b", "c", "d", "e", "f");
+    }
+
+    @Test
+    void aBacklogStoredUnderALargerRequestLimitIsDeliveredWithinTheNewOne() throws Exception {
+        var queue = queue(directory, batchedUpTo(1000), ONE_SEGMENT, new Destination().consumer());
+        accept(queue, "a", "b", "c", "d", "e");
+        accept(queue, "f");
+
+        // The destination takes no more than two spans, which is why the limit was lowered.
+        var up = Destination.up();
+        var restarted = queue(crash(), batchedUpTo(2), ONE_SEGMENT, (context, payload) -> payload.itemCount() > 2
+                ? CompletableFuture.completedFuture(DeliveryResult.permanent("too large", PROV))
+                : up.consumer().consume(context, payload));
+
+        assertThat(flushed(restarted).isSuccess()).isTrue();
+        assertThat(up.accepted).containsExactly("a", "b", "c", "d", "e", "f");
+        assertThat(lost).hasValue(0);
     }
 
     @Test
