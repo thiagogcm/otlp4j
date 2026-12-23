@@ -91,6 +91,8 @@ The exception counts as a [retryable failure](delivery.md#submission-results), s
 
 **Context.** Pass the `ConsumeContext` on until you take ownership of the payload. `consume` runs on a virtual thread and blocks until it has a result. When the client goes away or the time limit passes, the receiver interrupts that thread: let the `InterruptedException` through. Do not share a `FileChannel` between requests, because an interruption during an operation closes it for all of them. See [Request context and ownership](delivery.md#request-context-and-ownership).
 
+**Fan-out.** A payload that goes to several components reaches those that wait for a destination on threads of their own. A consumer that only stores the payload, as a queue does, returns true from `answersAtOnce()` and runs on the caller's thread, which costs less. `QueuedExporter` does this for you.
+
 **Shared resources.** An exporter that carries several signals is created once per signal. To share one connection between them, keep it in `ctx.sharedComponents()`.
 
 **Metrics and logs.** Report through `ctx.base().metrics()`, and read the time from `ctx.base().clock()`. Name the component id in each log message. A `LogThrottle` keeps a warning that every request can repeat from filling the log.

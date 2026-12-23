@@ -378,7 +378,7 @@ final class SdkExportersTest {
         }).isSuccess()).isFalse();
 
         taken.complete(other.onlyBatch());
-        assertThat(export.get(5, TimeUnit.SECONDS).isSuccess()).isTrue();
+        assertThat(export.get(5, TimeUnit.SECONDS).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(shutdown.join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(input.flushCalls).isEqualTo(1);
     }

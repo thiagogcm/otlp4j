@@ -91,6 +91,11 @@ public final class QueuedExporter<T> implements Exporter<T> {
                 : result;
     }
 
+    @Override
+    public boolean answersAtOnce() {
+        return true;
+    }
+
     /// Answers a payload with `refusal`, counted like a refusal of the queue. It is for a decorator that finds a
     /// payload unfit before the queue sees it.
     public DeliveryResult refuse(Payload<T> data, DeliveryResult.Rejected refusal) {
