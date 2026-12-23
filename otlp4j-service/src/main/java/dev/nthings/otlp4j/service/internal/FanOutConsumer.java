@@ -11,34 +11,61 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /// Delivers one payload to every peer and merges their results. The peers are guarded consumers, so a peer
 /// that fails answers with a rejection.
-///
-/// @param peers the downstream consumers, at least one
-public record FanOutConsumer<T>(List<SignalConsumer<T>> peers) implements SignalConsumer<T> {
+public final class FanOutConsumer<T> implements SignalConsumer<T> {
 
-    /// Copies the peers.
-    public FanOutConsumer {
-        peers = List.copyOf(peers);
+    private final List<SignalConsumer<T>> peers;
+
+    /// The peers that run on the caller's thread: those that answer at once, then one that may not.
+    private final List<SignalConsumer<T>> here;
+
+    /// The other peers, which get a thread each so that a slow one does not delay the rest.
+    private final List<SignalConsumer<T>> elsewhere;
+
+    /// @param peers the downstream consumers, at least one
+    public FanOutConsumer(List<SignalConsumer<T>> peers) {
+        this.peers = List.copyOf(peers);
+        var waiting = this.peers.stream().filter(peer -> !peer.answersAtOnce()).toList();
+        elsewhere = waiting.stream().skip(1).toList();
+        here = Stream.concat(
+                this.peers.stream().filter(SignalConsumer::answersAtOnce), waiting.stream().limit(1)).toList();
+    }
+
+    public List<SignalConsumer<T>> peers() {
+        return peers;
     }
 
     @Override
     public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
-        var deliveries = peers.stream()
-                .<Callable<DeliveryResult>>map(peer -> () -> peer.consume(context, data))
-                .toList();
-        // A thread per peer, so that a slow one does not delay the others. An interruption reaches all of them.
-        try (var threads = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("otlp4j-fan-out").factory())) {
-            var results = new ArrayList<DeliveryResult>(peers.size());
-            for (var delivery : threads.invokeAll(deliveries)) {
-                results.add(delivery.get());
+        var results = new ArrayList<DeliveryResult>(peers.size());
+        if (elsewhere.isEmpty()) {
+            for (var peer : here) {
+                results.add(peer.consume(context, data));
             }
             return merge(results);
+        }
+        try (var threads = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("otlp4j-fan-out").factory())) {
+            try {
+                var deliveries = elsewhere.stream()
+                        .map(peer -> threads.submit(() -> peer.consume(context, data)))
+                        .toList();
+                for (var peer : here) {
+                    results.add(peer.consume(context, data));
+                }
+                for (var delivery : deliveries) {
+                    results.add(delivery.get());
+                }
+                return merge(results);
+            } catch (InterruptedException abandoned) {
+                threads.shutdownNow();
+                throw abandoned;
+            }
         } catch (ExecutionException failure) {
             // The peers are guarded, so only a fatal error gets here.
             if (failure.getCause() instanceof Error fatal) {

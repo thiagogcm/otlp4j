@@ -20,4 +20,9 @@ record GuardedConsumer<T>(SignalConsumer<T> delegate, Provenance provenance) imp
             return DeliveryResult.fromFailure("consume threw", failure, provenance);
         }
     }
+
+    @Override
+    public boolean answersAtOnce() {
+        return delegate.answersAtOnce();
+    }
 }

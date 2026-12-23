@@ -14,6 +14,12 @@ public interface SignalConsumer<T> {
     /// @throws InterruptedException when the thread was interrupted before there was an answer
     DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException;
 
+    /// Whether `consume` answers without waiting for a destination, as a queue does. A payload that goes to several
+    /// consumers reaches those on the caller's thread, while each of the others may need a thread of its own.
+    default boolean answersAtOnce() {
+        return false;
+    }
+
     /// A consumer that answers with a result whatever `delegate` does, unless it is interrupted. An exception becomes
     /// the rejection [DeliveryResult#fromFailure] makes of it, and a null a permanent rejection. An [Error] is not
     /// caught.

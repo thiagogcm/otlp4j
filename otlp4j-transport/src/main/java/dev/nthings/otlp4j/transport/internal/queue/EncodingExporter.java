@@ -62,6 +62,11 @@ final class EncodingExporter<T> implements Exporter<T> {
     }
 
     @Override
+    public boolean answersAtOnce() {
+        return true;
+    }
+
+    @Override
     public void start() throws Exception {
         queue.start();
     }
