@@ -7,8 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/// An immutable, insertion-ordered collection of OpenTelemetry attributes (string keys to
-/// [AttributeValue]s), decoupled from the wire `repeated KeyValue` representation.
+/// Attributes by key, immutable and in insertion order.
 public final class Attributes {
 
     private static final Attributes EMPTY = new Attributes(Collections.emptyMap());
@@ -23,7 +22,6 @@ public final class Attributes {
         return EMPTY;
     }
 
-    /// Wraps a copy of the given map, preserving its iteration order.
     public static Attributes of(Map<String, AttributeValue> values) {
         Objects.requireNonNull(values, "values");
         if (values.isEmpty()) {
@@ -36,12 +34,11 @@ public final class Attributes {
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         return new Builder().putAll(this);
     }
 
-    /// Returns a copy with `key` added or replaced, preserving insertion order.
+    /// A copy in which `key` has this value.
     public Attributes with(String key, AttributeValue value) {
         var copy = new LinkedHashMap<>(values);
         copy.put(key, value);
@@ -64,12 +61,11 @@ public final class Attributes {
         return with(key, AttributeValue.of(value));
     }
 
-    /// Returns the value for `key`, or `null` if absent.
     public @Nullable AttributeValue get(String key) {
         return values.get(key);
     }
 
-    /// Returns the string value of `key`, or `null` if absent or not a string.
+    /// The value of `key` if it is a string, otherwise null.
     public @Nullable String getString(String key) {
         return values.get(key) instanceof AttributeValue.StringValue s ? s.value() : null;
     }
@@ -82,7 +78,7 @@ public final class Attributes {
         return values.keySet();
     }
 
-    /// The attributes as an unmodifiable, insertion-ordered map.
+    /// An unmodifiable view, in insertion order.
     public Map<String, AttributeValue> asMap() {
         return values;
     }
@@ -136,13 +132,11 @@ public final class Attributes {
             return put(key, AttributeValue.of(value));
         }
 
-        /// Copies every entry from `other`, overwriting existing keys.
         public Builder putAll(Attributes other) {
             values.putAll(other.values);
             return this;
         }
 
-        /// Copies every entry from `map`, overwriting existing keys.
         public Builder putAll(Map<String, AttributeValue> map) {
             values.putAll(map);
             return this;

@@ -6,8 +6,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Verifies that `toBuilder().build()` round-trips every builder-backed record without changing
-/// equality, for both fully-populated values and the nullable/empty edge cases.
 @DisplayName("toBuilder round-trips")
 class ToBuilderRoundTripTest {
 

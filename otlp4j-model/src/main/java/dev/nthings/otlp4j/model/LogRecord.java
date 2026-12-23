@@ -2,10 +2,6 @@ package dev.nthings.otlp4j.model;
 
 import java.util.Objects;
 
-/// A single log record. Mirrors the [LogRecord] proto message.
-///
-/// `body` is an arbitrary [AttributeValue]. Trace and span identifiers are lowercase-hex strings
-/// when present. Prefer [#builder()] over the positional constructor.
 public record LogRecord(
         long epochNanos,
         long observedEpochNanos,
@@ -20,7 +16,6 @@ public record LogRecord(
         String eventName) {
 
     public LogRecord {
-        // Validate at construction, not on the export thread.
         Objects.requireNonNull(severity, "severity");
         Objects.requireNonNull(severityText, "severityText");
         Objects.requireNonNull(body, "body");
@@ -35,7 +30,6 @@ public record LogRecord(
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         return new Builder()
                 .epochNanos(epochNanos)
@@ -51,7 +45,6 @@ public record LogRecord(
                 .eventName(eventName);
     }
 
-    /// Normalized severity level, per the OpenTelemetry log data model.
     public enum Severity {
         UNSPECIFIED(0),
         TRACE(1),
@@ -85,15 +78,14 @@ public record LogRecord(
             this.number = number;
         }
 
-        /// The numeric severity as defined by the protocol (0-24).
         public int number() {
             return number;
         }
 
-        // Cached to avoid values()'s per-call array clone on the decode hot path.
+        // values() clones its array on every call, and decoding calls this for every item.
         private static final Severity[] VALUES = values();
 
-        /// Resolves a severity from its protocol number, falling back to [#UNSPECIFIED].
+        /// Resolves a severity from its protocol number, or [#UNSPECIFIED] for an unknown one.
         public static Severity fromNumber(int number) {
             for (var value : VALUES) {
                 if (value.number == number) {
@@ -104,7 +96,6 @@ public record LogRecord(
         }
     }
 
-    /// Fluent builder for [LogRecord]. Every field defaults to its empty/zero value.
     public static final class Builder {
 
         private long epochNanos;

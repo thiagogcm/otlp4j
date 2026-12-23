@@ -11,7 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/// Seeded round trips expose telemetry loss and make failures reproducible.
 @DisplayName("LogsMapper property round-trips")
 class LogsCodecPropertyTest {
 

@@ -2,8 +2,7 @@ package dev.nthings.otlp4j.model;
 
 import java.util.Objects;
 
-/// The entity producing telemetry (e.g. a service, host, or container), described by its
-/// [Attributes]. Mirrors the [Resource] proto message.
+/// The entity that produced the telemetry, such as a service, a host or a container.
 public record Resource(Attributes attributes, int droppedAttributesCount) {
 
     public Resource {
@@ -12,12 +11,11 @@ public record Resource(Attributes attributes, int droppedAttributesCount) {
 
     public static final Resource EMPTY = new Resource(Attributes.empty(), 0);
 
-    /// A resource carrying `attributes` and no dropped-attribute count.
     public static Resource of(Attributes attributes) {
         return new Resource(attributes, 0);
     }
 
-    /// Returns a copy of this resource with `key` added to (or replacing it in) its attributes.
+    /// A copy whose attribute `key` has this value.
     public Resource withAttribute(String key, AttributeValue value) {
         return new Resource(attributes.with(key, value), droppedAttributesCount);
     }

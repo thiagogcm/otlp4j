@@ -4,8 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/// A data point for a [Metric.Summary]: a set of quantile values. Mirrors
-/// the `Summary` proto message.
 public record SummaryPoint(
         Attributes attributes,
         long startEpochNanos,
@@ -20,7 +18,6 @@ public record SummaryPoint(
         quantileValues = List.copyOf(quantileValues);
     }
 
-    /// A summary point with no flags set.
     public static SummaryPoint of(
             Attributes attributes,
             long startEpochNanos,
@@ -35,7 +32,6 @@ public record SummaryPoint(
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         return new Builder()
                 .attributes(attributes)
@@ -47,7 +43,6 @@ public record SummaryPoint(
                 .flags(flags);
     }
 
-    /// Fluent builder for [SummaryPoint]. Fields default to empty/zero.
     public static final class Builder {
 
         private Attributes attributes = Attributes.empty();

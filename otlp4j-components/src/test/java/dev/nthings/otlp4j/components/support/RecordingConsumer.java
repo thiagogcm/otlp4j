@@ -17,8 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
-/// A programmable downstream consumer test double. It records received payloads, optionally gates
-/// deliveries on a latch, and returns a programmable result.
+/// A consumer that records what it receives and answers as the test says.
 public final class RecordingConsumer<T> implements SignalConsumer<T> {
 
     private final Provenance provenance =

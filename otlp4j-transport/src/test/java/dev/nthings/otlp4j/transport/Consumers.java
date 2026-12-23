@@ -13,7 +13,6 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
-/** Test-only typed consumer factories. */
 final class Consumers {
 
     static final Provenance PROV =

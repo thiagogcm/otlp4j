@@ -9,8 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/// The server table of the OTLP Profiles development version. The wire suites cover how each protocol
-/// reports a refusal.
+/// Which versions of the profiles protocol a receiver accepts.
 @DisplayName("Profiles development version")
 class ProfilesDevelopmentVersionTest {
 

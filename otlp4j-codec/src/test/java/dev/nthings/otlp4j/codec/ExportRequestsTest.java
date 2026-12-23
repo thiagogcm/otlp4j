@@ -13,7 +13,6 @@ import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Forwarding preserves wire extensions alongside modeled telemetry.
 @DisplayName("Export requests")
 class ExportRequestsTest {
 

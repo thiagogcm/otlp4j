@@ -14,14 +14,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/// Mapper-unit round-trip coverage for [LogsMapper]: log records with different body variants
-/// and trace/span ids present and empty.
 @DisplayName("LogsMapper round-trips")
 class LogsMapperRoundTripTest {
 
     static Stream<LogRecord> logRecordVariants() {
         return Stream.of(
-                // string body, ids present
                 LogRecord.builder()
                         .epochNanos(1_700_000_000_000_000_000L)
                         .observedEpochNanos(1_700_000_000_000_000_001L)
@@ -35,19 +32,16 @@ class LogsMapperRoundTripTest {
                         .spanId("0102030405060708")
                         .eventName("evt")
                         .build(),
-                // structured map body, ids empty
                 LogRecord.builder()
                         .epochNanos(1L)
                         .severity(LogRecord.Severity.INFO)
                         .body(AttributeValue.of(Map.of(
                                 "nested", AttributeValue.of(List.of(AttributeValue.of(true))))))
                         .build(),
-                // empty body
                 LogRecord.builder()
                         .severity(LogRecord.Severity.UNSPECIFIED)
                         .body(AttributeValue.empty())
                         .build(),
-                // long body
                 LogRecord.builder()
                         .severity(LogRecord.Severity.DEBUG)
                         .body(AttributeValue.of(99L))

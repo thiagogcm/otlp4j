@@ -6,10 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// A typed OpenTelemetry attribute value, decoupled from the wire (`AnyValue`) representation.
-///
-/// An attribute value is one of: a string, boolean, signed 64-bit integer, double, byte string,
-/// a heterogeneous array, a nested key/value map, or [Empty] (no value set).
+/// The value of an attribute, or the body of a log record.
 public sealed interface AttributeValue {
 
     record StringValue(String value) implements AttributeValue {}
@@ -20,7 +17,7 @@ public sealed interface AttributeValue {
 
     record DoubleValue(double value) implements AttributeValue {}
 
-    /// A byte string. The wrapped array is defensively copied on construction and access.
+    /// Copies the array on the way in and on the way out.
     record BytesValue(byte[] value) implements AttributeValue {
         public BytesValue {
             value = value.clone();
@@ -47,21 +44,19 @@ public sealed interface AttributeValue {
         }
     }
 
-    /// A heterogeneous array, defensively copied on construction.
     record ArrayValue(List<AttributeValue> values) implements AttributeValue {
         public ArrayValue {
             values = List.copyOf(values);
         }
     }
 
-    /// A nested key/value map, defensively copied on construction (iteration order preserved).
     record KeyValueListValue(Map<String, AttributeValue> values) implements AttributeValue {
         public KeyValueListValue {
             values = Collections.unmodifiableMap(new LinkedHashMap<>(values));
         }
     }
 
-    /// The "empty" value: an attribute value with none of its variants set.
+    /// The value of a key that was sent without one.
     record Empty() implements AttributeValue {
         private static final Empty INSTANCE = new Empty();
     }
@@ -90,7 +85,6 @@ public sealed interface AttributeValue {
         return new ArrayValue(values);
     }
 
-    /// Wraps a copy of the map, preserving iteration order.
     static AttributeValue of(Map<String, AttributeValue> values) {
         return new KeyValueListValue(values);
     }

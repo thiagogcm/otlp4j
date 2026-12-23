@@ -22,7 +22,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Merge and split behavior that preserves telemetry and its resource associations.
 class SignalDescriptorTest {
 
     @Test

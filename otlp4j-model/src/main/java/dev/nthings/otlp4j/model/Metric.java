@@ -18,7 +18,6 @@ public record Metric(String name, String description, String unit, Data data, At
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         return new Builder()
                 .name(name)
@@ -28,42 +27,35 @@ public record Metric(String name, String description, String unit, Data data, At
                 .metadata(metadata);
     }
 
-    /// A [Gauge] payload over the given points. For a `List`, use `new Gauge(points)`.
     public static Gauge gauge(NumberPoint... points) {
         return new Gauge(List.of(points));
     }
 
-    /// A [Sum] payload with the given temporality and monotonicity.
     public static Sum sum(AggregationTemporality temporality, boolean monotonic, NumberPoint... points) {
         return new Sum(List.of(points), temporality, monotonic);
     }
 
-    /// A [Histogram] payload with the given temporality.
     public static Histogram histogram(AggregationTemporality temporality, HistogramPoint... points) {
         return new Histogram(List.of(points), temporality);
     }
 
-    /// An [ExponentialHistogram] payload with the given temporality.
     public static ExponentialHistogram exponentialHistogram(
             AggregationTemporality temporality, ExponentialHistogramPoint... points) {
         return new ExponentialHistogram(List.of(points), temporality);
     }
 
-    /// A [Summary] payload over the given points. For a `List`, use `new Summary(points)`.
     public static Summary summary(SummaryPoint... points) {
         return new Summary(List.of(points));
     }
 
-    /// The data of a metric that has none.
     public static NoData noData() {
         return NoData.INSTANCE;
     }
 
-    /// The aggregation kind of a metric and its data points.
+    /// The points of a metric, by the kind of aggregation.
     public sealed interface Data
             permits Gauge, Sum, Histogram, ExponentialHistogram, Summary, NoData {
 
-        /// The data points, whose type depends on the kind.
         List<?> points();
     }
 
@@ -114,7 +106,7 @@ public record Metric(String name, String description, String unit, Data data, At
         }
     }
 
-    /// How a metric aggregator reports values relative to time.
+    /// Whether each point covers the time since the previous one (delta) or since the start (cumulative).
     public enum AggregationTemporality {
         UNSPECIFIED(0),
         DELTA(1),
@@ -126,15 +118,14 @@ public record Metric(String name, String description, String unit, Data data, At
             this.number = number;
         }
 
-        /// The numeric aggregation temporality as defined by the protocol.
         public int number() {
             return number;
         }
 
-        // Cached to avoid values()'s per-call array clone on the decode hot path.
+        // values() clones its array on every call, and decoding calls this for every item.
         private static final AggregationTemporality[] VALUES = values();
 
-        /// Resolves a temporality from its protocol number, falling back to [#UNSPECIFIED].
+        /// Resolves a temporality from its protocol number, or [#UNSPECIFIED] for an unknown one.
         public static AggregationTemporality fromNumber(int number) {
             for (var value : VALUES) {
                 if (value.number == number) {
@@ -145,7 +136,6 @@ public record Metric(String name, String description, String unit, Data data, At
         }
     }
 
-    /// Fluent builder for [Metric]. Fields default to empty, and `data` to [NoData].
     public static final class Builder {
 
         private String name = "";

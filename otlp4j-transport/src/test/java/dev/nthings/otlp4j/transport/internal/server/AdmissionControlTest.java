@@ -69,7 +69,6 @@ class AdmissionControlTest {
         assertThat(oversized).isNotNull();
         assertThat(admission.inFlightBytes()).isEqualTo(10_000);
 
-        // While the oversized request is in flight, further requests are rejected.
         assertThat(admission.tryAcquire(1)).isNull();
 
         oversized.close();

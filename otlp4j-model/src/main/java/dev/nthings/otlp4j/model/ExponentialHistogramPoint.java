@@ -5,10 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.OptionalDouble;
 
-/// A data point for a [Metric.ExponentialHistogram]: a base-2 exponential bucket
-/// distribution. Mirrors the `ExponentialHistogram` proto message.
-///
-/// Prefer [#builder()] over the positional constructor.
+/// A data point of a [Metric.ExponentialHistogram], whose bucket bounds follow from `scale`.
 public record ExponentialHistogramPoint(
         Attributes attributes,
         long startEpochNanos,
@@ -34,7 +31,6 @@ public record ExponentialHistogramPoint(
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         Builder builder = new Builder()
                 .attributes(attributes)
@@ -48,14 +44,13 @@ public record ExponentialHistogramPoint(
                 .zeroThreshold(zeroThreshold)
                 .flags(flags)
                 .exemplars(exemplars);
-        // Empty OptionalDoubles map to "unset"; the builder defaults to empty for each.
         sum.ifPresent(builder::sum);
         min.ifPresent(builder::min);
         max.ifPresent(builder::max);
         return builder;
     }
 
-    /// A contiguous run of exponential bucket counts starting at `offset`.
+    /// The counts of consecutive buckets, the first of which has the index `offset`.
     public record Buckets(int offset, List<Long> bucketCounts) {
 
         public static final Buckets EMPTY = new Buckets(0, List.of());
@@ -65,8 +60,6 @@ public record ExponentialHistogramPoint(
         }
     }
 
-    /// Fluent builder for [ExponentialHistogramPoint]. Fields default to empty/zero;
-    /// `positive`/`negative` default to [Buckets#EMPTY].
     public static final class Builder {
 
         private Attributes attributes = Attributes.empty();

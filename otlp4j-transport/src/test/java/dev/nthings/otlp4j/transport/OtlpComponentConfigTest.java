@@ -10,7 +10,6 @@ import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Configs keep explicit settings through copies and derive the ones left unset.
 @DisplayName("OTLP component configs")
 class OtlpComponentConfigTest {
 

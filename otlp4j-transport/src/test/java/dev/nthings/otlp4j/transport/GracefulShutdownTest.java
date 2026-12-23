@@ -21,9 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-/// A receiver's shutdown, on both protocols: a request in flight when `shutdown(Duration)` is called
-/// still gets its real result, so a rolling restart loses no telemetry, and the port then refuses
-/// connections.
+/// A request in flight when a receiver shuts down still gets its result, and then the port refuses connections.
 @Timeout(60)
 @DisplayName("graceful shutdown")
 class GracefulShutdownTest {
@@ -60,7 +58,6 @@ class GracefulShutdownTest {
         var port = receiver.port();
         var batch = Fixtures.traceData(Fixtures.span("graceful", Span.Kind.SERVER));
 
-        // A served request completes normally before shutdown begins.
         var exporter = exporterTo(grpc, port);
         assertThat(exporter.export(TRACES, batch).toCompletableFuture().join())
                 .isInstanceOf(DeliveryResult.Accepted.class);
@@ -78,16 +75,13 @@ class GracefulShutdownTest {
         var batch = Fixtures.traceData(Fixtures.span("drain", Span.Kind.SERVER));
         var exporter = exporterTo(grpc, port);
 
-        // Send a request that blocks in the consumer, so it is genuinely in-flight when shutdown begins.
         var inflight = exporter.export(TRACES, batch).toCompletableFuture();
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
 
-        // Begin the graceful shutdown while the request is still held, then release it.
         var shutdown = Background.run(() -> receiver.shutdown(Duration.ofSeconds(20)));
         await().until(() -> !receiver.isStarted());
         gate.complete(DeliveryResult.accepted(Consumers.PROV));
 
-        // The held request drains to its real Accepted result within the deadline, and shutdown settles.
         assertThat(inflight.get(20, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Accepted.class);
         shutdown.get(20, TimeUnit.SECONDS);
     }

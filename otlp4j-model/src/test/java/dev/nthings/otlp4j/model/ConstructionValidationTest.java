@@ -10,7 +10,6 @@ import java.util.OptionalDouble;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Reject malformed identifiers and inconsistent histograms, and isolate source collections.
 @DisplayName("Model construction validation")
 class ConstructionValidationTest {
 

@@ -8,25 +8,21 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
-/// The identity-preserving list rewrites behind every batch's `map…` and `filter…` operations. Each
-/// returns the `source` list itself when no element changed, so a group or batch whose contents are
-/// untouched can be returned as the same instance rather than a copy.
+/// The list operations behind the `map…` and `filter…` methods of the batches. Each returns `source` itself when no
+/// element changed, so that a batch that stays the same is not copied.
 final class Rewrites {
 
     private Rewrites() {}
 
-    /// Replaces every element with `mapper`'s result, which must be non-null.
     static <E> List<E> map(List<E> source, UnaryOperator<E> mapper) {
         return rewrite(source, element -> Objects.requireNonNull(mapper.apply(element), "mapper returned null"));
     }
 
-    /// Keeps the elements `keep` accepts.
     static <E> List<E> filter(List<E> source, Predicate<? super E> keep) {
         return rewrite(source, element -> keep.test(element) ? element : null);
     }
 
-    /// Rewrites every group and removes a group that the rewrite changed and left `empty`. A group the
-    /// rewrite returns unchanged stays, even when it was already empty.
+    /// Rewrites every group, and removes a group that this left `empty`. One that was already empty stays.
     static <G> List<G> prune(List<G> source, UnaryOperator<G> rewrite, Predicate<G> empty) {
         return rewrite(source, group -> {
             var rewritten = rewrite.apply(group);
@@ -34,8 +30,7 @@ final class Rewrites {
         });
     }
 
-    /// Applies `step` to every element in order: the same instance keeps the element, another instance
-    /// replaces it, and `null` removes it.
+    /// Replaces each element with the result of `step`, or removes it when that is null.
     private static <E> List<E> rewrite(List<E> source, Function<E, @Nullable E> step) {
         List<E> changed = null;
         for (var i = 0; i < source.size(); i++) {

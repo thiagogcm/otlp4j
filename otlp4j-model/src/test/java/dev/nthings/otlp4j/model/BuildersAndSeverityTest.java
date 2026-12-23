@@ -6,7 +6,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Builder list replacement and out-of-range severity numbers.
 @DisplayName("Builders and LogRecord.Severity")
 class BuildersAndSeverityTest {
 

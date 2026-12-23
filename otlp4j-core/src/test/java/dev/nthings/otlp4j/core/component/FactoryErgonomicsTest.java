@@ -21,7 +21,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Tests the typed processor and exporter factory ergonomics.
 class FactoryErgonomicsTest {
 
     private static final ComponentId ID = ComponentId.parse("fn");

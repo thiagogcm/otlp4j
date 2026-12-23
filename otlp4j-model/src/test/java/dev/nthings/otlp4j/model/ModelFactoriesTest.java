@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Attribute enrichment retains source metadata without mutating the original values.
 @DisplayName("Resource and scope enrichment")
 class ModelFactoriesTest {
 

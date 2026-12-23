@@ -38,12 +38,8 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Warmup;
 
-/// End-to-end receive-forward-export benchmark over the service graph runtime.
-///
-/// One measured operation exports a traces batch from a client exporter to a gateway receiver, whose
-/// single-pipeline graph forwards it through an OTLP exporter to a backend receiver, and blocks until
-/// the backend has acknowledged. The path exercises decode on receive, graph dispatch, and encode on
-/// export across two real OTLP hops. Protocol and immutable domain batch size are the only parameters.
+/// Sends a batch from a client through a gateway to a backend, over two real OTLP hops, and waits for the backend's
+/// answer.
 @State(Scope.Benchmark)
 @BenchmarkMode({Mode.Throughput, Mode.AverageTime})
 @OutputTimeUnit(TimeUnit.MILLISECONDS)
@@ -56,11 +52,9 @@ public class ReceiveForwardExportBenchmark {
     private static final ComponentId SINK = ComponentId.parse("out");
     private static final ComponentId CLIENT = ComponentId.parse("client");
 
-    /// The wire protocol both hops use.
     @Param({"GRPC", "HTTP"})
     public String protocol;
 
-    /// The payload size label; see [BenchmarkPayloads#itemCount(String)].
     @Param({"small", "large"})
     public String size;
 
@@ -71,10 +65,6 @@ public class ReceiveForwardExportBenchmark {
     private Exporter<TracesData> client;
     private Payload<TracesData> payload;
 
-    /// Stands up the backend graph (a receiver feeding an accepting exporter), the gateway graph (a
-    /// receiver forwarding through an OTLP exporter to the backend), and a standalone client exporter
-    /// pointed at the gateway on an ephemeral loopback port, then pre-builds the immutable payload
-    /// for the chosen size.
     @Setup(Level.Trial)
     public void setUp() throws Exception {
         base = ComponentContext.defaults();
@@ -93,16 +83,11 @@ public class ReceiveForwardExportBenchmark {
         client.start();
     }
 
-    /// Exports one batch end-to-end and blocks until the backend acknowledges.
-    ///
-    /// @return the client-observed delivery result
     @Benchmark
     public DeliveryResult receiveForwardExport() {
         return client.consume(context, payload).toCompletableFuture().join();
     }
 
-    /// Closes the client, the gateway, and the backend built in [#setUp()], releasing ports and
-    /// threads.
     @TearDown(Level.Trial)
     public void tearDown() throws Exception {
         if (client != null) {
@@ -116,13 +101,9 @@ public class ReceiveForwardExportBenchmark {
         }
     }
 
-    // ---- graph assembly --------------------------------------------------------------------------
-
     private static GatewayRuntime buildBackend(String protocol) {
         var gw = Gateway.builder();
         var in = gw.receiver(RECV, new OtlpReceiverFactory(), ephemeralReceiver(protocol));
-        // The backend's terminal exporter accepts every batch immediately, standing in for a backend
-        // store while keeping the forwarding path fully exercised.
         var out = gw.exporter(SINK,
                 ExporterFactory.of("accept", (ctx, data, provenance) -> DeliveryResult.acceptedStage(provenance)));
         gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
@@ -150,8 +131,7 @@ public class ReceiveForwardExportBenchmark {
         };
     }
 
-    /// An exporter config speaking the chosen wire protocol to localhost `port`. Without a queue each
-    /// hop answers only once the next one has, which is what makes an operation end to end.
+    /// Without a queue, each hop answers only after the next one has.
     private static OtlpExporterConfig exporterConfig(String protocol, int port) {
         return OtlpExporterConfig.builder()
                 .protocol(otlp(protocol))
@@ -160,8 +140,6 @@ public class ReceiveForwardExportBenchmark {
                 .build();
     }
 
-    /// The chosen factory's default config carries the conventional port for the protocol and is
-    /// rebound to an ephemeral one for the benchmark.
     private static OtlpReceiverConfig ephemeralReceiver(String protocol) {
         return OtlpReceiverConfig.builder().protocol(otlp(protocol)).ephemeralPort().build();
     }

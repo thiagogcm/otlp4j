@@ -25,8 +25,7 @@ import org.junit.jupiter.params.provider.EnumSource.Mode;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/// Which failures are worth a retry and which wait applies. `PolicySemanticsSuite` covers the same rules
-/// over a real connection.
+/// Which failures are worth a retry, and which wait applies.
 @DisplayName("RetryRules")
 class RetryRulesTest {
 

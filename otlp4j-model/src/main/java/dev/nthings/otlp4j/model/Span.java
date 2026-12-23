@@ -4,14 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/// A single operation within a trace. Mirrors the [Span] proto message.
+/// An operation within a trace.
 ///
-/// Trace and span identifiers are lowercase-hex strings. Prefer [#builder()] over the positional
-/// constructor.
-///
-/// `type` names the semantic convention definition the span follows, such as `http.client.request`. It
-/// is low-cardinality, unlike `name`, and empty when the instrumentation does not set it. OTLP marks the
-/// field as in development, so it may still change.
+/// `type` names the semantic convention that the span follows, such as `http.client.request`, and is empty when the
+/// instrumentation does not set it. It is still in development in OTLP, so it may change.
 public record Span(
         String traceId,
         String spanId,
@@ -32,7 +28,6 @@ public record Span(
         Status status) {
 
     public Span {
-        // Validate at construction, not on the export thread.
         traceId = Ids.traceId(traceId);
         spanId = Ids.spanId(spanId);
         parentSpanId = Ids.parentSpanId(parentSpanId);
@@ -51,7 +46,6 @@ public record Span(
         return new Builder();
     }
 
-    /// Returns a pre-populated [Builder] for copy-modify transforms.
     public Builder toBuilder() {
         return new Builder()
                 .traceId(traceId)
@@ -73,7 +67,6 @@ public record Span(
                 .status(status);
     }
 
-    /// Explicit OTLP wire numbers decouple the encoding from declaration order.
     public enum Kind {
         UNSPECIFIED(0),
         INTERNAL(1),
@@ -88,15 +81,14 @@ public record Span(
             this.number = number;
         }
 
-        /// The numeric span kind as defined by the protocol.
         public int number() {
             return number;
         }
 
-        // Cached to avoid values()'s per-call array clone on the decode hot path.
+        // values() clones its array on every call, and decoding calls this for every item.
         private static final Kind[] VALUES = values();
 
-        /// Resolves a kind from its protocol number, falling back to [#UNSPECIFIED].
+        /// Resolves a kind from its protocol number, or [#UNSPECIFIED] for an unknown one.
         public static Kind fromNumber(int number) {
             for (var value : VALUES) {
                 if (value.number == number) {
@@ -107,10 +99,9 @@ public record Span(
         }
     }
 
-    /// A timestamped annotation on a span.
     public record Event(long epochNanos, String name, Attributes attributes, int droppedAttributesCount) {}
 
-    /// A pointer from this span to a related span, possibly in another trace.
+    /// A reference to a related span, which may be in another trace.
     public record Link(
             String traceId,
             String spanId,
@@ -120,14 +111,12 @@ public record Span(
             long flags) {
 
         public Link {
-            // Same construction-time guarantees as Span: ids and flags are wire-valid.
             traceId = Ids.traceId(traceId);
             spanId = Ids.spanId(spanId);
             flags = Ids.flags(flags);
         }
     }
 
-    /// The span's final status.
     public record Status(Code code, String message) {
 
         public static final Status UNSET = new Status(Code.UNSET, "");
@@ -143,15 +132,14 @@ public record Span(
                 this.number = number;
             }
 
-            /// The numeric status code as defined by the protocol.
             public int number() {
                 return number;
             }
 
-            // Cached to avoid values()'s per-call array clone on the decode hot path.
+            // values() clones its array on every call, and decoding calls this for every item.
             private static final Code[] VALUES = values();
 
-            /// Resolves a status code from its protocol number, falling back to [#UNSET].
+            /// Resolves a status code from its protocol number, or [#UNSET] for an unknown one.
             public static Code fromNumber(int number) {
                 for (var value : VALUES) {
                     if (value.number == number) {
@@ -163,7 +151,6 @@ public record Span(
         }
     }
 
-    /// Fluent builder for [Span]. Every field defaults to its empty/zero value.
     public static final class Builder {
 
         private String traceId = "";

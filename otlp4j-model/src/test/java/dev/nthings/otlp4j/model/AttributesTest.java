@@ -7,7 +7,6 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Attribute updates and immutable snapshots of source maps.
 @DisplayName("Attributes")
 class AttributesTest {
 

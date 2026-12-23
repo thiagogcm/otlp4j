@@ -32,7 +32,6 @@ public class CodecMarshallingBenchmark {
     @Param({"TRACES", "METRICS", "LOGS"})
     public String signal;
 
-    /// The payload size label; see [BenchmarkPayloads#itemCount(String)].
     @Param({"small", "large"})
     public String size;
 

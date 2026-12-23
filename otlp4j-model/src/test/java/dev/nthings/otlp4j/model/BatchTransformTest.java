@@ -9,10 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-/// Tests for the item-level and resource-level `map…` and `filter…` operations on each signal batch.
-/// The traces cases cover the shared rewrite rules: order, pruning of emptied groups, retention of
-/// untouched groups, and the same-instance result for a rewrite that changes nothing. The other
-/// signals check that their operations address the right level and carry their own group metadata.
 @DisplayName("Batch map and filter operations")
 class BatchTransformTest {
 

@@ -6,10 +6,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
-/// A batch of trace telemetry: the domain equivalent of an OTLP `ExportTraceServiceRequest`.
-///
-/// The hierarchy mirrors the protocol - `TracesData → ResourceSpans → ScopeSpans → Span` -
-/// but every type here is a plain typed record with no dependency on the generated proto classes.
+/// A batch of spans, grouped by [Resource] and then by [InstrumentationScope].
 public record TracesData(List<ResourceSpans> resourceSpans) {
 
     public TracesData {
@@ -21,9 +18,7 @@ public record TracesData(List<ResourceSpans> resourceSpans) {
         return new TracesData(List.of(new ResourceSpans(resource, "", List.of(new ScopeSpans(scope, "", spans)))));
     }
 
-    /// All spans across every resource and scope, flattened for convenient consumption.
-    ///
-    /// Allocates a fresh list on every call; on a hot path prefer [#forEachSpan] or [#spanCount].
+    /// All spans in the batch, as a new list. [#forEachSpan] visits them without allocating one.
     public List<Span> spans() {
         return resourceSpans.stream()
                 .flatMap(rs -> rs.scopeSpans().stream())
@@ -31,8 +26,6 @@ public record TracesData(List<ResourceSpans> resourceSpans) {
                 .toList();
     }
 
-    /// Applies `action` to every span across every resource and scope, in [#spans] order without
-    /// allocating the flattened list.
     public void forEachSpan(Consumer<? super Span> action) {
         Objects.requireNonNull(action, "action");
         for (var resource : resourceSpans) {
@@ -44,8 +37,6 @@ public record TracesData(List<ResourceSpans> resourceSpans) {
         }
     }
 
-    /// The total number of spans across every resource and scope, counted without allocating the
-    /// list [#spans] builds.
     public int spanCount() {
         var count = 0;
         for (var resource : resourceSpans) {
@@ -56,25 +47,20 @@ public record TracesData(List<ResourceSpans> resourceSpans) {
         return count;
     }
 
-    /// Returns this batch with every resource replaced by `mapper`'s result. Schema URLs, scopes, and
-    /// spans are retained. Returns this instance when `mapper` returns each resource unchanged.
+    /// Replaces every resource with `mapper`'s result, which must be non-null.
     public TracesData mapResources(UnaryOperator<Resource> mapper) {
         Objects.requireNonNull(mapper, "mapper");
         return withResourceSpans(Rewrites.map(resourceSpans, group -> group.withResource(
                 Objects.requireNonNull(mapper.apply(group.resource()), "mapper returned null"))));
     }
 
-    /// Returns this batch with only the resource groups whose resource `keep` accepts. A rejected
-    /// group is removed together with its spans. Returns this instance when `keep` accepts every
-    /// resource.
+    /// Keeps only the groups whose resource `keep` accepts. The spans of a rejected resource go with it.
     public TracesData filterResources(Predicate<? super Resource> keep) {
         Objects.requireNonNull(keep, "keep");
         return withResourceSpans(Rewrites.filter(resourceSpans, group -> keep.test(group.resource())));
     }
 
-    /// Returns this batch with every span replaced by `mapper`'s result, which must be non-null.
-    /// Resource and scope grouping is retained. Returns this instance when `mapper` returns each
-    /// span unchanged.
+    /// Replaces every span with `mapper`'s result, which must be non-null.
     public TracesData mapSpans(UnaryOperator<Span> mapper) {
         Objects.requireNonNull(mapper, "mapper");
         return withResourceSpans(Rewrites.map(resourceSpans, resource -> resource.withScopeSpans(
@@ -82,10 +68,7 @@ public record TracesData(List<ResourceSpans> resourceSpans) {
                         Rewrites.map(scope.spans(), mapper))))));
     }
 
-    /// Returns this batch with only the spans `keep` accepts, in their original order and grouping. A
-    /// scope or resource that loses all its spans is removed, together with any empty scopes it held;
-    /// groups that lose nothing are kept as they are. Returns this instance when `keep` accepts every
-    /// span.
+    /// Keeps only the spans that `keep` accepts, and removes the groups that this leaves empty.
     public TracesData filterSpans(Predicate<? super Span> keep) {
         Objects.requireNonNull(keep, "keep");
         return withResourceSpans(Rewrites.prune(
@@ -101,7 +84,7 @@ public record TracesData(List<ResourceSpans> resourceSpans) {
         return replacement == resourceSpans ? this : new TracesData(replacement);
     }
 
-    /// Spans from one [Resource], grouped by instrumentation scope.
+    /// The spans of one resource.
     public record ResourceSpans(Resource resource, String schemaUrl, List<ScopeSpans> scopeSpans) {
         public ResourceSpans {
             scopeSpans = List.copyOf(scopeSpans);
@@ -116,7 +99,7 @@ public record TracesData(List<ResourceSpans> resourceSpans) {
         }
     }
 
-    /// Spans produced by a single [InstrumentationScope].
+    /// The spans of one instrumentation scope.
     public record ScopeSpans(InstrumentationScope scope, String schemaUrl, List<Span> spans) {
         public ScopeSpans {
             spans = List.copyOf(spans);

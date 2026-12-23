@@ -8,8 +8,6 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/// Covers what [Profile] promises beyond a plain record: the invariants the proto states as MUSTs, the
-/// value semantics of its payload bytes, and copy-modify through the builders.
 @DisplayName("Profile")
 class ProfileTest {
 
