@@ -2,6 +2,8 @@
 
 A gateway can report how much telemetry it receives, exports, holds, and loses, and how long each step takes. Use this guide to send those metrics to your monitoring backend and to read them. Reporting is off until you install a metrics implementation.
 
+Metrics tell you that something is wrong and since when. To find out why, follow a request in the [traces](tracing.md) or read the [logs](logs.md).
+
 ## Report through OpenTelemetry
 
 Add `otlp4j-opentelemetry` and build the gateway with `OpenTelemetryGatewayMetrics`. It reports to any OpenTelemetry `MeterProvider`. If your application already configures OpenTelemetry, use its provider:
@@ -9,14 +11,13 @@ Add `otlp4j-opentelemetry` and build the gateway with `OpenTelemetryGatewayMetri
 ```java
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.opentelemetry.OpenTelemetryGatewayMetrics;
-import java.time.Clock;
 
 // builder is your GatewayBuilder, and openTelemetry your application's OpenTelemetry instance.
 var metrics = OpenTelemetryGatewayMetrics.create(openTelemetry.getMeterProvider());
-var gateway = builder.build(new ComponentContext(metrics, Clock.systemUTC()));
+var gateway = builder.build(ComponentContext.defaults().withMetrics(metrics));
 ```
 
-A receiver or exporter that you own without a gateway takes the same object through its builder's `.telemetry(metrics)`.
+A receiver or exporter that you own without a gateway takes the same object through its builder's `.metrics(metrics)`.
 
 If the application has no OpenTelemetry setup, a pipeline can carry the metrics to an OTLP destination. This example exports them every minute to localhost port 4317:
 
@@ -31,7 +32,6 @@ import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpExporterFactory;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
 import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
-import java.time.Clock;
 
 try (var ownMetrics = Pipeline.builder(METRICS)
         .to(new OtlpExporterFactory(), OtlpExporterConfig.defaults())
@@ -40,8 +40,8 @@ try (var ownMetrics = Pipeline.builder(METRICS)
     try (var meterProvider = SdkMeterProvider.builder()
                     .registerMetricReader(PeriodicMetricReader.create(SdkExporters.metrics(ownMetrics)))
                     .build();
-            var gateway = builder.build(new ComponentContext(
-                    OpenTelemetryGatewayMetrics.create(meterProvider), Clock.systemUTC()))) {
+            var gateway = builder.build(ComponentContext.defaults()
+                    .withMetrics(OpenTelemetryGatewayMetrics.create(meterProvider)))) {
         gateway.start();
         // Run until the application stops.
     }

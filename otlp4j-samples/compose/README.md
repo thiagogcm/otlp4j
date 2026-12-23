@@ -12,7 +12,7 @@ flowchart LR
     Collector --> ClickHouse[(ClickHouse)]
 ```
 
-[CollectorDemo](../src/main/java/dev/nthings/otlp4j/samples/CollectorDemo.java) holds both the simulated shop and the gateway. The gateway drops the spans of `synthetic-monitor`, masks `enduser.id`, adds `deployment.environment.name` to every resource, and derives [metrics from the spans](../../docs/components.md#span-metrics). It also reports [its own metrics](../../docs/metrics.md) as the service `otlp4j-gateway`.
+[CollectorDemo](../src/main/java/dev/nthings/otlp4j/samples/CollectorDemo.java) holds both the simulated shop and the gateway. The gateway drops the spans of `synthetic-monitor`, masks `enduser.id`, adds `deployment.environment.name` to every resource, and derives [metrics from the spans](../../docs/components.md#span-metrics). It also reports [its own metrics](../../docs/metrics.md) and [spans](../../docs/tracing.md) as the service `otlp4j-gateway`.
 
 ## Run it
 
@@ -78,6 +78,27 @@ GROUP BY ServiceName, operation, kind
 ORDER BY ServiceName, operation, kind;
 ```
 
+Find the slowest exports of the gateway, and how long the requests in each of them took to receive:
+
+```sql
+SELECT
+    export.Timestamp, export.items, export.ms,
+    count() AS requests,
+    round(max(request.Duration) / 1e6, 1) AS slowest_request_ms
+FROM (
+    SELECT
+        Timestamp, SpanId, round(Duration / 1e6, 1) AS ms,
+        SpanAttributes['otlp4j.items'] AS items,
+        arrayJoin(Links.SpanId) AS request_id
+    FROM otel_traces
+    WHERE ServiceName = 'otlp4j-gateway' AND SpanName = 'export traces'
+) AS export
+JOIN otel_traces AS request ON request.SpanId = export.request_id
+GROUP BY export.SpanId, export.Timestamp, export.items, export.ms
+ORDER BY export.ms DESC
+LIMIT 10;
+```
+
 Compare what the gateway exported with what ClickHouse stored. The gateway reports every ten seconds, so the first number trails the second while the demo runs:
 
 ```sql
@@ -86,14 +107,14 @@ SELECT
      WHERE MetricName = 'otlp4j.exporter.export.items'
        AND Attributes['otlp4j.signal'] = 'traces'
        AND Attributes['otlp4j.outcome'] = 'accepted') AS exported_spans,
-    (SELECT count() FROM otel_traces) AS stored_spans;
+    (SELECT count() FROM otel_traces WHERE ServiceName != 'otlp4j-gateway') AS stored_spans;
 ```
 
 The comparison holds for one run of the demo container, because its counters start again at zero with the container.
 
 ## Stop it
 
-Stop the demo first to see the gateway deliver what it holds. Its last log line has the number of orders, and `otel_traces` then has four spans for each of them.
+Stop the demo first to see the gateway deliver what it holds. Its last log line has the number of orders, and `otel_traces` then has four spans of the shop for each of them.
 
 ```sh
 docker compose -f otlp4j-samples/compose/compose.yaml stop demo

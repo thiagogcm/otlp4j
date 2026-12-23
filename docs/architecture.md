@@ -45,7 +45,7 @@ flowchart TD
     Codec --> Model
 ```
 
-The model and core have no protobuf, network, service, or official SDK dependency. The service depends only on core.
+The model and core have no protobuf, network, service, or official SDK dependency. The service depends only on core. Every module that runs components logs through SLF4J, the one third-party library that core and service need at run time.
 
 Transport uses grpc-java for OTLP/gRPC and Netty for OTLP/HTTP. Both protocols share the code around the wire: the exporter's request preparation, retries, and time budgets, and the receiver's admission, decoding, and dispatch. Virtual threads run received requests, lifecycle waits, and delivery workers, so a consumer may block without stalling a connection. These implementation dependencies are outside the public configuration and consumer contracts.
 
@@ -92,6 +92,6 @@ Some implementation dependencies are automatic modules, including dependencies o
 
 New receiver, processor, exporter, and connector factories implement the core contracts. The gateway builder assembles them without requiring a transport-specific implementation. Configuration belongs to the component and uses `ComponentConfig`; delivery outcomes use core result types.
 
-An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Delivery](delivery.md#exporter-queues). The owner supplies a sizer that weighs payloads, a codec that encodes them for the disk, and an observer that receives losses, which keeps core free of protobuf, logging, and metrics dependencies.
+An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Delivery](delivery.md#exporter-queues). The owner supplies a sizer that weighs payloads and a codec that encodes them for the disk, which keeps core free of protobuf.
 
-`GatewayMetrics` lets components report on themselves without choosing a monitoring backend, and does nothing by default. The `otlp4j-opentelemetry` module implements it with the OpenTelemetry API, so core and transport do not depend on it. See [Gateway metrics](metrics.md).
+`GatewayMetrics` and `GatewayTracing` let components report on themselves without choosing a monitoring backend, and do nothing by default. The `otlp4j-opentelemetry` module implements both with the OpenTelemetry API, so core and transport do not depend on it. A `TraceContext` travels in the `ConsumeContext` and through the queue, which is how the span of an export finds the requests it carries. See [Gateway metrics](metrics.md) and [Gateway tracing](tracing.md).
