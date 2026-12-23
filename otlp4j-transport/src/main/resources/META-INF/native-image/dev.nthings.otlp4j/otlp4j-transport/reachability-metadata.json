@@ -1,0 +1,6 @@
+{
+  "reflection": [
+    { "type": "com.google.protobuf.Duration", "allPublicMethods": true },
+    { "type": "com.google.protobuf.Duration$Builder", "allPublicMethods": true }
+  ]
+}

@@ -1,50 +1,77 @@
 package dev.nthings.otlp4j.transport.internal;
 
+import com.google.protobuf.Any;
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.rpc.RetryInfo;
 import io.grpc.Metadata;
 import io.grpc.Status;
 import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 
-/// gRPC retry-pushback wire encoding shared by the Armeria client (reads the `grpc-retry-pushback-ms`
-/// trailer to fold server backpressure into its retry intervals) and the Armeria gRPC service (emits
-/// it for a throttled or admission rejection). The standard trailer lets clients and servers
-/// interoperate across both OTLP protocols.
+/// The trailers in which a gRPC server tells a client how long to wait before it retries. The receiver
+/// writes both forms, so that a client that reads only one still honours the wait, and the exporter
+/// reads both:
 ///
-/// The service also attaches the spec-compliant `grpc-status-details-bin` `RetryInfo` detail encoding
-/// the same delay, so a spec-compliant client that reads only `RetryInfo` (and not otlp4j's pushback
-/// trailer) still honours the backoff.
+/// - `grpc-status-details-bin` carries a [com.google.rpc.Status] whose details may hold a [RetryInfo].
+///   The OTLP specification defines this one.
+/// - `grpc-retry-pushback-ms` carries milliseconds. A negative value means "do not retry".
 final class GrpcPushback {
 
-    /// Trailer carrying the server's requested retry delay in milliseconds; a negative value tells
-    /// the client not to retry at all.
     static final Metadata.Key<String> PUSHBACK_MS =
             Metadata.Key.of("grpc-retry-pushback-ms", Metadata.ASCII_STRING_MARSHALLER);
 
-    /// Binary trailer carrying a protobuf status whose details may include a `RetryInfo`. The
-    /// `-bin` suffix marks it binary; gRPC base64-encodes it on the wire.
-    static final Metadata.Key<byte[]> STATUS_DETAILS_BIN =
+    static final Metadata.Key<byte[]> STATUS_DETAILS =
             Metadata.Key.of("grpc-status-details-bin", Metadata.BINARY_BYTE_MARSHALLER);
-
-    /// The numeric gRPC `UNAVAILABLE` status the throttle detail wraps (both admission refusal and a
-    /// retryable rejection map to `UNAVAILABLE`).
-    private static final int UNAVAILABLE = Status.Code.UNAVAILABLE.value();
 
     private GrpcPushback() {}
 
-    /// Trailers carrying `hint` both as the `grpc-retry-pushback-ms` pushback delay and as a
-    /// spec-compliant `RetryInfo` detail in `grpc-status-details-bin`, or null (no trailers) when there
-    /// is no hint.
-    ///
-    /// @param hint the requested retry delay, or null for none
-    /// @return the throttle trailers, or null when there is no hint
-    static @Nullable Metadata pushbackTrailers(@Nullable Duration hint) {
-        if (hint == null) {
+    /// The trailers of an `UNAVAILABLE` answer that asks for a wait of `hint`, empty without a hint.
+    static Metadata trailers(@Nullable Duration hint) {
+        var trailers = new Metadata();
+        if (hint != null) {
+            var retryInfo = RetryInfo.newBuilder()
+                    .setRetryDelay(com.google.protobuf.Duration.newBuilder()
+                            .setSeconds(hint.getSeconds())
+                            .setNanos(hint.getNano()))
+                    .build();
+            trailers.put(PUSHBACK_MS, Long.toString(hint.toMillis()));
+            trailers.put(STATUS_DETAILS, com.google.rpc.Status.newBuilder()
+                    .setCode(Status.Code.UNAVAILABLE.value())
+                    .setMessage("retry after " + hint.toMillis() + " ms")
+                    .addDetails(Any.pack(retryInfo))
+                    .build()
+                    .toByteArray());
+        }
+        return trailers;
+    }
+
+    /// The `grpc-retry-pushback-ms` value, or null when it is absent or not a number.
+    static @Nullable Long pushbackMillis(Metadata trailers) {
+        var value = trailers.get(PUSHBACK_MS);
+        try {
+            return value == null ? null : Long.valueOf(value.strip());
+        } catch (NumberFormatException e) {
             return null;
         }
-        var trailers = new Metadata();
-        trailers.put(PUSHBACK_MS, Long.toString(hint.toMillis()));
-        trailers.put(STATUS_DETAILS_BIN,
-                RetryInfoCodec.encodeRetryInfo(UNAVAILABLE, "retry after " + hint.toMillis() + " ms", hint));
-        return trailers;
+    }
+
+    /// The positive wait a [RetryInfo] in `grpc-status-details-bin` asks for, or null without one.
+    static @Nullable Duration retryDelay(Metadata trailers) {
+        var details = trailers.get(STATUS_DETAILS);
+        if (details == null) {
+            return null;
+        }
+        try {
+            for (var detail : com.google.rpc.Status.parseFrom(details).getDetailsList()) {
+                if (detail.is(RetryInfo.class)) {
+                    var delay = detail.unpack(RetryInfo.class).getRetryDelay();
+                    var wait = Duration.ofSeconds(delay.getSeconds(), delay.getNanos());
+                    return wait.isPositive() ? wait : null;
+                }
+            }
+        } catch (InvalidProtocolBufferException e) {
+            // A trailer nobody can read asks for nothing.
+        }
+        return null;
     }
 }

@@ -7,7 +7,7 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import dev.nthings.otlp4j.transport.internal.ArmeriaOtlpServer;
+import dev.nthings.otlp4j.transport.internal.OtlpServer;
 import dev.nthings.otlp4j.transport.internal.SignalSource;
 import java.io.IOException;
 import java.time.Clock;
@@ -18,14 +18,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletionStage;
 
-/** An owned OTLP receiver runtime backed by one Armeria server. */
+/** An owned OTLP receiver runtime backed by one server. */
 public final class OtlpReceiver implements AutoCloseable {
 
     private static final Duration DEFAULT_CLOSE_TIMEOUT = Duration.ofSeconds(10);
 
-    private final ArmeriaOtlpServer server;
+    private final OtlpServer server;
 
-    private OtlpReceiver(ArmeriaOtlpServer server) {
+    private OtlpReceiver(OtlpServer server) {
         this.server = server;
     }
 
@@ -109,8 +109,8 @@ public final class OtlpReceiver implements AutoCloseable {
             for (var signal : SignalDescriptor.values()) {
                 sources.put(signal, source(signal));
             }
-            // Constructing the Armeria server does not bind or allocate a client/server event loop.
-            return new OtlpReceiver(new ArmeriaOtlpServer(
+            // Constructing the server does not bind a port or start a thread.
+            return new OtlpReceiver(new OtlpServer(
                     id, config, (context, payload) -> dispatch(sources, context, payload), telemetry, clock));
         }
 

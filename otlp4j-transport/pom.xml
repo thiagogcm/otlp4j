@@ -14,8 +14,8 @@
     <name>otlp4j-transport</name>
     <description>The OTLP transport: OtlpExporter and OtlpReceiver (standalone entry points) and the
         OtlpExporterFactory / OtlpReceiverFactory graph factories, serving and speaking OTLP/gRPC and
-        OTLP/HTTP from one Armeria and Netty runtime. JPMS module dev.nthings.otlp4j.transport; the
-        Armeria, Netty, and proto internals stay confined to the unexported internal package.</description>
+        OTLP/HTTP on grpc-java and Netty. JPMS module dev.nthings.otlp4j.transport; the gRPC, Netty,
+        and proto internals stay confined to the unexported internal package.</description>
 
     <dependencies>
         <!-- The domain batch records the receiver tap and the exporter convenience export carry. -->
@@ -35,24 +35,15 @@
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-codec</artifactId>
         </dependency>
-        <!-- Generated OTLP proto message and service stub types the wire client and server marshal. -->
+        <!-- The names of the OTLP/gRPC services, from the generated code. -->
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-proto</artifactId>
         </dependency>
-        <!-- The service handlers size decoded requests (MessageLite.getSerializedSize) for admission. -->
+        <!-- Encodes the com.google.rpc messages of the error responses. -->
         <dependency>
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java</artifactId>
-        </dependency>
-        <!-- Status and Metadata for the gRPC status mapping and the generated stubs. -->
-        <dependency>
-            <groupId>io.grpc</groupId>
-            <artifactId>grpc-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.grpc</groupId>
-            <artifactId>grpc-stub</artifactId>
         </dependency>
         <!-- com.google.rpc.Status / RetryInfo for the grpc-status-details-bin RetryInfo trailer. Arrives
              transitively through grpc-protobuf, declared directly because the code names it. -->
@@ -60,35 +51,60 @@
             <groupId>com.google.api.grpc</groupId>
             <artifactId>proto-google-common-protos</artifactId>
         </dependency>
-        <!-- The consolidated transport runtime: one Armeria server and client for both protocols. -->
+        <!-- OTLP/gRPC: the calls themselves, and the server and channel that carry them. -->
         <dependency>
-            <groupId>com.linecorp.armeria</groupId>
-            <artifactId>armeria</artifactId>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.linecorp.armeria</groupId>
-            <artifactId>armeria-grpc</artifactId>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-netty</artifactId>
         </dependency>
-        <!-- ArmeriaStatusException: how Armeria's gRPC client reports its own message-size limit. -->
+        <!-- OTLP/HTTP: a server and a client written directly on Netty. -->
         <dependency>
-            <groupId>com.linecorp.armeria</groupId>
-            <artifactId>armeria-grpc-protocol</artifactId>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-buffer</artifactId>
         </dependency>
-        <!-- Netty ClientAuth / SslContextBuilder for the TLS mapping. -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec-base</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec-compression</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec-http</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-common</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-handler</artifactId>
         </dependency>
-        <!-- Netty EventLoopGroup for the server's accept loop. -->
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-transport</artifactId>
         </dependency>
-        <!-- Annotations for the native-image substitution, read only by the native-image builder. -->
+        <!-- Named only by grpc-netty, which asks for an older Netty. Declaring them gives applications
+             that do not import a Netty BOM one version of all of Netty. -->
         <dependency>
-            <groupId>org.graalvm.sdk</groupId>
-            <artifactId>nativeimage</artifactId>
-            <scope>provided</scope>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec-http2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-handler-proxy</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-unix-common</artifactId>
+            <scope>runtime</scope>
         </dependency>
         <!-- Logging facade only; no backend bound here. -->
         <dependency>
@@ -100,6 +116,17 @@
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The HTTP and gRPC peers some of the tests run against. -->
+        <dependency>
+            <groupId>com.linecorp.armeria</groupId>
+            <artifactId>armeria</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.linecorp.armeria</groupId>
+            <artifactId>armeria-grpc</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- The receiver and exporter factories are tested through a real service graph runtime. -->

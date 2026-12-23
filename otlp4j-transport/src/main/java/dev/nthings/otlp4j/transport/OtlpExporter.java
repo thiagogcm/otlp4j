@@ -16,7 +16,7 @@ import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import dev.nthings.otlp4j.transport.internal.ArmeriaOtlpClient;
+import dev.nthings.otlp4j.transport.internal.OtlpClient;
 import dev.nthings.otlp4j.transport.internal.EncodingExporter;
 import dev.nthings.otlp4j.transport.internal.ExporterMetrics;
 import dev.nthings.otlp4j.transport.internal.QueueEvents;
@@ -51,7 +51,7 @@ public final class OtlpExporter implements AutoCloseable {
     private final ComponentId id;
     private final GatewayMetrics telemetry;
     private final ExporterMetrics metrics;
-    private final ArmeriaOtlpClient client;
+    private final OtlpClient client;
     // One wire owner can be represented by several per-signal graph facets. The owner is released
     // only after the last facet has been shut down, so reverse graph traversal cannot stop a shared
     // client while another signal still has buffered data downstream.
@@ -62,7 +62,7 @@ public final class OtlpExporter implements AutoCloseable {
         this.id = id;
         this.telemetry = telemetry;
         this.metrics = ExporterMetrics.from(telemetry, id);
-        this.client = new ArmeriaOtlpClient(config, metrics);
+        this.client = new OtlpClient(config, metrics);
     }
 
     /** Returns an exporter builder, for OTLP/gRPC on localhost port 4317 unless configured otherwise. */

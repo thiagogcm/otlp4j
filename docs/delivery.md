@@ -227,11 +227,12 @@ These are the bundled receiver's mappings. HTTP admission refusal refers to refu
 | Accepted | `200`, OTLP response | `OK`, OTLP response |
 | Partial | `200`, OTLP partial-success response | `OK`, OTLP partial-success response |
 | Retryable whole-payload rejection | `503` | `UNAVAILABLE` |
-| Request content a component cannot decode | `400` | `INVALID_ARGUMENT` |
+| Malformed request, or content a component cannot decode | `400` | `INVALID_ARGUMENT` |
 | Other permanent whole-payload rejection | `500` | `INTERNAL` |
 | Dispatcher failure no component classified | `503` | `UNAVAILABLE` |
 | Receiver at capacity | `429` | `UNAVAILABLE` |
 | Request exceeds decoded-message cap | `413` | `RESOURCE_EXHAUSTED` |
+| Request outlasts its [time limit](transport.md#receiver-time-limits) | `503` | `DEADLINE_EXCEEDED` |
 
 What an upstream sender sees of a downstream failure depends on the exporter:
 

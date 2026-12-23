@@ -24,10 +24,10 @@ module dev.nthings.otlp4j.proto {
     exports io.opentelemetry.proto.metrics.v1 to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport;
     exports io.opentelemetry.proto.logs.v1 to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport;
     exports io.opentelemetry.proto.profiles.v1development to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport;
-    exports io.opentelemetry.proto.collector.trace.v1 to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport, com.linecorp.armeria.grpc;
-    exports io.opentelemetry.proto.collector.metrics.v1 to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport, com.linecorp.armeria.grpc;
-    exports io.opentelemetry.proto.collector.logs.v1 to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport, com.linecorp.armeria.grpc;
-    exports io.opentelemetry.proto.collector.profiles.v1development to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport, com.linecorp.armeria.grpc;
+    exports io.opentelemetry.proto.collector.trace.v1 to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport;
+    exports io.opentelemetry.proto.collector.metrics.v1 to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport;
+    exports io.opentelemetry.proto.collector.logs.v1 to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport;
+    exports io.opentelemetry.proto.collector.profiles.v1development to dev.nthings.otlp4j.codec, dev.nthings.otlp4j.transport;
 
     // processcontext.v1development is generated but intentionally not exported: ProcessContext is a
     // non-OTLP memory-mapped sidecar, so the transport has no mapper for it.

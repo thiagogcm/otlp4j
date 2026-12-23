@@ -23,10 +23,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/// Lifecycle contract for [ArmeriaOtlpServer] in isolation, on each protocol.
+/// Lifecycle contract for [OtlpServer] in isolation, on each protocol.
 @Timeout(60)
-@DisplayName("ArmeriaOtlpServer lifecycle")
-class ArmeriaOtlpServerLifecycleTest {
+@DisplayName("OtlpServer lifecycle")
+class OtlpServerLifecycleTest {
 
     private static final Provenance PROV =
             new Provenance(ComponentId.parse("sink"), ComponentKind.EXPORTER, SignalDescriptor.TRACES);
@@ -38,8 +38,8 @@ class ArmeriaOtlpServerLifecycleTest {
         }
     };
 
-    private static ArmeriaOtlpServer server(OtlpReceiverConfig.Builder config) {
-        return new ArmeriaOtlpServer(ComponentId.parse("otlp"), config.ephemeralPort().build(), NO_OP,
+    private static OtlpServer server(OtlpReceiverConfig.Builder config) {
+        return new OtlpServer(ComponentId.parse("otlp"), config.ephemeralPort().build(), NO_OP,
                 GatewayMetrics.noop(), Clock.systemUTC());
     }
 
