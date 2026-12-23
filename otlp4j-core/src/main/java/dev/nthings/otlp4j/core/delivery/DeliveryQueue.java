@@ -59,10 +59,11 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A [QueueStorage] holds the payloads from admission until they are finished: delivered, lost, or
 /// discarded. When it is durable, a payload is stored before it is acknowledged, a payload that cannot be
-/// stored is refused retryably, and [#start] first queues what an earlier run left. Shutdown then loses
-/// nothing it does not have to: it lets the attempts already running end and leaves everything else to
-/// the next start, whose redelivery budget starts afresh. A request that was delivered but not yet
-/// finished when the process died is delivered again.
+/// stored is refused retryably, and [#start] first queues what an earlier run left. A payload from a run
+/// with a larger size cap is split when it is delivered. Shutdown then loses nothing it does not have to:
+/// it lets the attempts already running end and leaves everything else to the next start, whose
+/// redelivery budget starts afresh. A request that was delivered but not yet finished when the process
+/// died is delivered again.
 ///
 /// ## Losses
 ///
@@ -358,12 +359,12 @@ final class DeliveryQueue<T> {
             }
             while (!groups.isEmpty() && !leavesTheRest()) {
                 var group = groups.element();
-                var request = merge(group);
-                if (request == null) {
+                var requests = requests(group);
+                if (requests.isEmpty()) {
                     groups.pop();
                     groups.push(group.subList(group.size() / 2, group.size()));
                     groups.push(group.subList(0, group.size() / 2));
-                } else if (settle(request, context)) {
+                } else if (requests.stream().allMatch(request -> settle(request, context))) {
                     storage.remove(group.stream().map(Loaded::stored).toList());
                     groups.pop();
                 }
@@ -400,20 +401,36 @@ final class DeliveryQueue<T> {
         return loaded;
     }
 
-    /// Merges `group` into one request, or returns null when it must be delivered in smaller groups.
-    private @Nullable Payload<T> merge(List<Loaded<T>> group) {
-        var first = group.getFirst().payload();
+    /// The requests that deliver `group`: its payloads merged into one, or none when it must be delivered
+    /// in smaller groups. Only a payload on its own can take several.
+    private List<Payload<T>> requests(List<Loaded<T>> group) {
         if (group.size() == 1) {
-            return first;
+            return withinLimit(group.getFirst());
         }
         try {
-            var merged = first.mergedWith(group.stream().skip(1).map(Loaded::payload).toList());
-            return sizer.sizeOf(merged) <= maxRequestBytes ? merged : null;
+            var merged = group.getFirst().payload()
+                    .mergedWith(group.stream().skip(1).map(Loaded::payload).toList());
+            return sizer.sizeOf(merged) <= maxRequestBytes ? List.of(merged) : List.of();
         } catch (RuntimeException unmergeable) {
             LOG.log(System.Logger.Level.DEBUG,
                     () -> "delivery queue " + provenance.componentId() + " could not merge " + group.size()
                             + " payloads and will deliver them in smaller groups", unmergeable);
-            return null;
+            return List.of();
+        }
+    }
+
+    /// Splits a payload that an earlier run admitted under a larger request limit. The payload is finished
+    /// once all its parts are, so a restart in between delivers all of them again.
+    private List<Payload<T>> withinLimit(Loaded<T> loaded) {
+        var whole = new WeighedPayload<>(loaded.payload(), loaded.stored().bytes());
+        try {
+            return new PayloadSplitter(maxRequestBytes, sizer).split(whole).stream()
+                    .map(WeighedPayload::payload).toList();
+        } catch (RuntimeException indivisible) {
+            LOG.log(System.Logger.Level.DEBUG,
+                    () -> "delivery queue " + provenance.componentId()
+                            + " could not split a payload and will deliver it as it is", indivisible);
+            return List.of(loaded.payload());
         }
     }
 

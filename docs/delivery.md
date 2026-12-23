@@ -185,7 +185,7 @@ The disk replaces the memory queue; it is not an overflow area behind it. Batchi
 
 **Duplicates.** Delivery is at least once. A request that the destination accepted just before a crash, or whose answer had not arrived when the shutdown budget ended, is delivered again.
 
-**Restart.** Recovered telemetry is queued in the order it arrived, ahead of new submissions. It counts against the capacity and has a new redelivery budget. It is found again only under the same directory, exporter id, and signal. A `Pipeline` numbers its exporters in the order you add them (`otlp/0`, `otlp/1`), so changing that order gives each queue another exporter's telemetry. Use a [gateway](gateways.md) to name exporters.
+**Restart.** Recovered telemetry is queued in the order it arrived, ahead of new submissions. It counts against the capacity and has a new redelivery budget. If you lowered the request size limit, stored payloads above it are split, unless batching is off. It is found again only under the same directory, exporter id, and signal. A `Pipeline` numbers its exporters in the order you add them (`otlp/0`, `otlp/1`), so changing that order gives each queue another exporter's telemetry. Use a [gateway](gateways.md) to name exporters.
 
 **One owner.** One running exporter can use a queue's directory. A second one, in the same process or another, fails to start. Give each replica of an application its own directory.
 
