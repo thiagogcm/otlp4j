@@ -57,7 +57,7 @@ class GatewayBuiltinsBootTest {
         var gw = Gateway.builder();
         var in = gw.receiver(RECV, recv);
         var memlimit = gw.processor(MEMLIMIT, new MemoryLimiterProcessorFactory(),
-                new MemoryLimiterConfig(Duration.ofSeconds(1), Long.MAX_VALUE, 0, Duration.ofSeconds(1)));
+                new MemoryLimiterConfig(Duration.ofSeconds(1), Long.MAX_VALUE, Duration.ofSeconds(1)));
         var keepCheckout = gw.processor(KEEP_CHECKOUT, new FilterProcessorFactory(), keepService("checkout"));
         var keepBilling = gw.processor(KEEP_BILLING, new FilterProcessorFactory(), keepService("billing"));
         var checkoutOut = gw.exporter(EXP_CHECKOUT, capturingInto(checkoutReceived));

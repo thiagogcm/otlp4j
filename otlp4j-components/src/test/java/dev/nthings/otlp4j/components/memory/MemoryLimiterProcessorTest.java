@@ -3,7 +3,6 @@ package dev.nthings.otlp4j.components.memory;
 import static dev.nthings.otlp4j.components.support.TestPayloads.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.components.internal.MemoryLimiter;
 import dev.nthings.otlp4j.components.support.RecordingConsumer;
 import dev.nthings.otlp4j.components.support.TestConsumeContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
@@ -16,114 +15,68 @@ import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class MemoryLimiterProcessorTest {
 
     private static final ConsumeContext CTX = new TestConsumeContext();
     private static final TimeBudget SHUTDOWN = TimeBudget.of(Duration.ofSeconds(5));
-    private static final Duration CHECK_INTERVAL = Duration.ofSeconds(1);
     private static final Duration RETRY_AFTER = Duration.ofSeconds(2);
 
     private final AtomicLong used = new AtomicLong();
-    private final AtomicLong nanos = new AtomicLong(1_000);
-    private final AtomicLong collects = new AtomicLong();
-    private final MemoryLimiter limiter = new MemoryLimiter(used::get, 100, 200);
     private final RecordingConsumer<TracesData> next = new RecordingConsumer<>();
     private final MemoryLimiterProcessor<TracesData> processor = new MemoryLimiterProcessor<>(
-            ComponentId.parse("memory_limiter"),
-            SignalDescriptor.TRACES,
-            limiter,
-            CHECK_INTERVAL,
-            RETRY_AFTER,
-            next,
-            nanos::get,
-            collects::incrementAndGet);
+            ComponentId.parse("memory_limiter"), SignalDescriptor.TRACES,
+            new MemoryLimiterConfig(Duration.ofSeconds(1), 200, RETRY_AFTER), used::get, next);
 
-    @Test
-    void normalStateForwardsWithoutCollecting() {
-        used.set(50);
-        limiter.refresh();
-
-        var result = consume();
-
-        assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(next.received()).hasSize(1);
-        assertThat(collects.get()).isZero();
+    @AfterEach
+    void shutdown() {
+        processor.shutdown(SHUTDOWN);
     }
 
     @Test
-    void hardStateRefusesWithARetryableThrottledResultAndForwardsNothing() {
-        used.set(250);
-        limiter.refresh();
+    void refusesRetryablyFromTheLimitOnAndForwardsNothing() {
+        used.set(200);
+        processor.measure();
 
-        var result = consume();
-
-        assertThat(result).isInstanceOf(DeliveryResult.Rejected.class);
-        var rejected = (DeliveryResult.Rejected) result;
-        assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-        assertThat(rejected.retryAfter()).isEqualTo(RETRY_AFTER);
-        assertThat(rejected.message()).contains("hard limit");
+        assertThat(consume()).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
+            assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
+            assertThat(rejected.retryAfter()).isEqualTo(RETRY_AFTER);
+            assertThat(rejected.message()).contains("memory limit");
+        });
         assertThat(next.received()).isEmpty();
     }
 
     @Test
-    void softStateForwardsAndCollectsAtMostOncePerCheckInterval() {
-        used.set(150);
-        limiter.refresh();
-
-        consume();
-        consume();
-        // Two consumes inside the same interval collect once.
-        assertThat(collects.get()).isEqualTo(1);
-
-        // Advancing past the interval admits a second collection.
-        nanos.addAndGet(CHECK_INTERVAL.toNanos());
-        consume();
-        assertThat(collects.get()).isEqualTo(2);
-
-        assertThat(next.received()).hasSize(3);
-    }
-
-    @Test
-    void recoversAndAdmitsAgainOnceUsedMemoryDropsBackUnderSoft() {
-        used.set(250);
-        limiter.refresh();
+    void admitsAgainOnceTheMemoryIsBelowTheLimit() {
+        used.set(200);
+        processor.measure();
         assertThat(consume()).isInstanceOf(DeliveryResult.Rejected.class);
 
-        used.set(50);
-        limiter.refresh();
+        used.set(199);
+        processor.measure();
         assertThat(consume()).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(next.received()).hasSize(1);
     }
 
     @Test
-    void startPerformsAnInitialSampleSoTheFirstPayloadSeesTheCurrentState() {
-        used.set(250);
+    void measuresBeforeTheFirstPayload() {
+        used.set(200);
         processor.start();
 
         assertThat(consume()).isInstanceOf(DeliveryResult.Rejected.class);
-
-        processor.shutdown(SHUTDOWN);
     }
 
     @Test
-    void refusesAfterShutdownWithARetryableShuttingDownResult() {
+    void refusesRetryablyAfterShutdown() {
         processor.shutdown(SHUTDOWN);
 
-        var result = consume();
-
-        assertThat(result).isInstanceOf(DeliveryResult.Rejected.class);
-        var rejected = (DeliveryResult.Rejected) result;
-        assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-        assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN);
+        assertThat(consume()).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
+            assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
+            assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN);
+        });
         assertThat(next.received()).isEmpty();
-    }
-
-    @Test
-    void shutdownIsIdempotent() {
-        processor.shutdown(SHUTDOWN);
-        processor.shutdown(SHUTDOWN);
     }
 
     private DeliveryResult consume() {

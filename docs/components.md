@@ -10,22 +10,20 @@ Add `otlp4j-components` for reusable processors and the span metrics connector. 
 
 ## Memory limiting
 
-The memory limiter samples the heap that survived the last garbage collection, so garbage waiting to be collected does not count as pressure. Below the hard threshold it forwards payloads; at the hard threshold it refuses ingress retryably with a retry-after hint. It resumes admission when a later sample falls below that threshold. The soft state provides an internal collection hook, but the built-in factory leaves it as a no-op and does not call `System.gc()`.
+The memory limiter measures the heap that survived the last garbage collection, so garbage waiting to be collected does not count as pressure. Below its limit it forwards payloads. From the limit on it refuses them retryably, with a hint of how long to wait, and it resumes once a later measurement is below the limit.
 
-| Setting                                         | Default                 |
-| ----------------------------------------------- | ----------------------- |
-| Check interval                                  | 1 second                |
-| Hard threshold (`limitBytes`)                   | 80% of the maximum heap |
-| Spike band (`spikeLimitBytes`)                  | A quarter of the limit  |
-| Soft threshold (`limitBytes - spikeLimitBytes`) | 60% of the maximum heap |
-| Refusal retry-after hint                        | 1 second                |
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `checkInterval` | 1 second | How often the heap is measured |
+| `limitBytes` | 80% of the maximum heap | The retained heap from which payloads are refused |
+| `retryAfter` | 1 second | The wait asked of a refused client |
 
-The sample changes only when the JVM collects, which has two consequences:
+The measurement changes only when the JVM collects, which has two consequences:
 
 - **Set the limit as a share of the heap.** The JVM may let a large heap fill well past a small fixed limit before it collects, so such a limit is noticed late and can stay exceeded long after the memory was released.
 - **Refusal ends at a collection.** A busy application collects on its own. For one that goes idle under G1, set the JVM option `-XX:G1PeriodicGCInterval` to bound the wait.
 
-Choose thresholds for the host application's heap, not just telemetry payload size. Put the limiter first in the pipeline, so that it refuses incoming work before an exporter queue accepts ownership. A sampled limiter is not a reservation system or a hard upper bound on process memory.
+Choose the limit for the host application's heap, not just telemetry payload size. Put the limiter first in the pipeline, so that it refuses incoming work before an exporter queue accepts ownership. The limiter is not a reservation system or a hard upper bound on process memory.
 
 ## Filtering and routing
 
