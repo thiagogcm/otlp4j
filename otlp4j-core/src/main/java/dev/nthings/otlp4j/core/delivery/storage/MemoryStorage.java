@@ -1,10 +1,10 @@
-package dev.nthings.otlp4j.core.delivery;
+package dev.nthings.otlp4j.core.delivery.storage;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import java.util.List;
 
 /// Keeps payloads as the objects they are. They are gone when the process ends.
-final class MemoryStorage<T> implements QueueStorage<T> {
+public final class MemoryStorage<T> implements QueueStorage<T> {
 
     @Override
     public boolean isDurable() {
@@ -26,6 +26,11 @@ final class MemoryStorage<T> implements QueueStorage<T> {
 
     @Override
     public void remove(List<? extends StoredPayload<T>> finished) {}
+
+    @Override
+    public boolean isClosed() {
+        return false;
+    }
 
     @Override
     public long close() {
