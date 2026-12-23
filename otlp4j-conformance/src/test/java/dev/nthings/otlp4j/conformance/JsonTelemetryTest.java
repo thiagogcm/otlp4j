@@ -80,7 +80,7 @@ class JsonTelemetryTest {
     @BeforeAll
     static void startReceiver() {
         receiver = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).ephemeralPort().build())
+                .config(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP).ephemeralPort().build())
                 .route(SignalDescriptor.TRACES, recorder(SignalDescriptor.TRACES))
                 .route(SignalDescriptor.METRICS, recorder(SignalDescriptor.METRICS))
                 .route(SignalDescriptor.LOGS, recorder(SignalDescriptor.LOGS))

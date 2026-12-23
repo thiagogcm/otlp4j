@@ -271,7 +271,7 @@ class OwnedExporterLifecycleTest {
     void expiredDeadlineIsRejectedBeforeRequestPreparation(boolean grpc) {
         var preparations = new AtomicInteger();
         var config = OtlpExporterConfig.builder()
-                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF).headers(() -> {
+                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP).headers(() -> {
             preparations.incrementAndGet();
             return Map.of();
         }).build();
@@ -285,7 +285,7 @@ class OwnedExporterLifecycleTest {
     }
 
     private static OtlpProtocol protocol(boolean grpc) {
-        return grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF;
+        return grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP;
     }
 
     private static OtlpReceiver.Builder receiver(boolean grpc) {

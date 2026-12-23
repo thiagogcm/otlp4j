@@ -89,7 +89,7 @@ final class MutualTlsRequiredTest {
     @DisplayName("HTTP REQUIRE: a client presenting its certificate is accepted")
     @Test
     void httpClientCertificateAccepted() {
-        var baseUri = URI.create("https://127.0.0.1:" + requireReceiver(OtlpProtocol.HTTP_PROTOBUF).port());
+        var baseUri = URI.create("https://127.0.0.1:" + requireReceiver(OtlpProtocol.HTTP).port());
         try (var client = new HttpWireClient(baseUri, TlsMode.MUTUAL, TlsTestMaterial.caPem())) {
             assertThat(client.export(ConformanceSignal.TRACES).httpStatus()).hasValue(200);
         }
@@ -98,7 +98,7 @@ final class MutualTlsRequiredTest {
     @DisplayName("HTTP REQUIRE: a certless client is rejected at the handshake")
     @Test
     void httpCertlessClientRejected() {
-        var baseUri = URI.create("https://127.0.0.1:" + requireReceiver(OtlpProtocol.HTTP_PROTOBUF).port());
+        var baseUri = URI.create("https://127.0.0.1:" + requireReceiver(OtlpProtocol.HTTP).port());
         try (var client = new HttpWireClient(baseUri, TlsMode.SERVER_AUTH, TlsTestMaterial.caPem())) {
             assertThatThrownBy(() -> client.export(ConformanceSignal.TRACES))
                     .isInstanceOf(RuntimeException.class);

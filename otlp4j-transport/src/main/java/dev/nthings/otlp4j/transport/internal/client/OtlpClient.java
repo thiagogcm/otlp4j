@@ -59,7 +59,7 @@ public final class OtlpClient {
         if (wire == null) {
             wire = switch (config.protocol()) {
                 case GRPC -> new GrpcWire(config);
-                case HTTP_PROTOBUF -> new HttpWire(config);
+                case HTTP -> new HttpWire(config);
             };
         }
     }

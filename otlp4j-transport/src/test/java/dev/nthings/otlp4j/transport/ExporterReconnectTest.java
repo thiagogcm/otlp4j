@@ -62,7 +62,7 @@ class ExporterReconnectTest {
     @Test
     void httpConnectionReuse() throws Exception {
         try (var endpoint = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
-            var exporter = exporter(OtlpProtocol.HTTP_PROTOBUF, endpoint.getLocalPort(), 2);
+            var exporter = exporter(OtlpProtocol.HTTP, endpoint.getLocalPort(), 2);
             var served = CompletableFuture.supplyAsync(() -> {
                 try (var first = endpoint.accept()) {
                     answer(first);

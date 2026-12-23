@@ -109,7 +109,7 @@ class GracefulShutdownTest {
     }
 
     private static OtlpProtocol protocol(boolean grpc) {
-        return grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF;
+        return grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP;
     }
 
     private OtlpExporter exporterTo(boolean grpc, int port) {

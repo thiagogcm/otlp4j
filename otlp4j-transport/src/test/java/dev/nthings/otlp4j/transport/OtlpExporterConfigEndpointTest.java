@@ -22,7 +22,7 @@ class OtlpExporterConfigEndpointTest {
     })
     void urlDecidesPort(String url, int expected) {
         assertThat(OtlpExporterConfig.builder().endpoint(url).build().port()).isEqualTo(expected);
-        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).endpoint(url).build().port()).isEqualTo(expected);
+        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).endpoint(url).build().port()).isEqualTo(expected);
     }
 
     @DisplayName("a portless URL marks the port explicit, so a later environment URL cannot move it")
@@ -40,7 +40,7 @@ class OtlpExporterConfigEndpointTest {
     @DisplayName("a portless URL keeps its path and unwraps an IPv6 host")
     @Test
     void portlessUrlParts() {
-        var cfg = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).endpoint("https://[::1]/otlp").build();
+        var cfg = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).endpoint("https://[::1]/otlp").build();
 
         assertThat(cfg.host()).isEqualTo("::1");
         assertThat(cfg.port()).isEqualTo(443);

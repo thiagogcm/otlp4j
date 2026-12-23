@@ -6,7 +6,7 @@ Add `otlp4j-transport` for OTLP receivers and exporters. It serves and speaks OT
 
 | Use              | gRPC                | HTTP                                     |
 | ---------------- | ------------------- | ---------------------------------------- |
-| `OtlpProtocol`   | `GRPC`, the default | `HTTP_PROTOBUF`                          |
+| `OtlpProtocol`   | `GRPC`, the default | `HTTP`                          |
 | Default port     | 4317                | 4318                                     |
 | Exporter sends   | Binary protobuf     | Binary protobuf                          |
 | Receiver accepts | Binary protobuf     | Binary protobuf and [JSON](#otlpjson)    |
@@ -27,7 +27,7 @@ import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 var receivers = new OtlpReceiverFactory();
 var grpc = graph.receiver(ComponentId.parse("grpc"), receivers, OtlpReceiverConfig.defaults());
 var http = graph.receiver(ComponentId.parse("http"), receivers,
-        OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build());
+        OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP).build());
 graph.pipeline(PipelineId.of(TRACES), path -> path.from(grpc, http).to(output));
 ```
 
@@ -94,7 +94,7 @@ import dev.nthings.otlp4j.transport.OtlpProtocol;
 import java.time.Duration;
 
 var config = OtlpExporterConfig.builder()
-        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+        .protocol(OtlpProtocol.HTTP)
         .endpoint("https://telemetry.example.com:4318/otlp")
         .compression(Compression.GZIP)
         .timeout(Duration.ofSeconds(3))

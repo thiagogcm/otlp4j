@@ -9,7 +9,7 @@ public enum OtlpProtocol {
 
     /// OTLP/HTTP, by default on port 4318 (`http/protobuf`). An exporter sends binary protobuf. A receiver
     /// also accepts OTLP/JSON, on the same port.
-    HTTP_PROTOBUF(4318);
+    HTTP(4318);
 
     private final int defaultPort;
 

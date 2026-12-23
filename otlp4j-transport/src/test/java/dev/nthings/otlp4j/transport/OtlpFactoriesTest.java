@@ -80,7 +80,7 @@ class OtlpFactoriesTest {
         var captured = new AtomicReference<TracesData>();
         var sink = cleanup.receiver(OtlpReceiver.builder()
                 .config(OtlpReceiverConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .ephemeralPort()
                         .build())
                 .route(TRACES, Consumers.record(TRACES, captured))
@@ -89,9 +89,9 @@ class OtlpFactoriesTest {
 
         var gw = Gateway.builder();
         var in = gw.receiver(R, new OtlpReceiverFactory(),
-                OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build().withEphemeralPort());
+                OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP).build().withEphemeralPort());
         var out = gw.exporter(E, new OtlpExporterFactory(),
-                OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build()
+                OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).build()
                         .toBuilder().endpoint("localhost", sink.port()).build());
         gw.pipeline(TRACES_PIPE, p -> p.from(in).to(out));
         var runtime = cleanup.runtime(gw.build());
@@ -102,7 +102,7 @@ class OtlpFactoriesTest {
         var wireClient = cleanup.client(
                 OtlpExporter.builder()
                         .config(OtlpExporterConfig.builder()
-                                .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                                .protocol(OtlpProtocol.HTTP)
                                 .endpoint("localhost", graphPort)
                                 .build())
                         .build()

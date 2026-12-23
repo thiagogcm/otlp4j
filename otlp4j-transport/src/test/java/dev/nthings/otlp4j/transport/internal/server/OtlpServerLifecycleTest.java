@@ -63,7 +63,7 @@ class OtlpServerLifecycleTest {
     @Test
     void incompleteInlineRejected() {
         var server = server(OtlpReceiverConfig.builder()
-                .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                .protocol(OtlpProtocol.HTTP)
                 .tls(Tls.custom(new byte[] {1, 2, 3}, (byte[]) null, null)));
         assertThatThrownBy(server::start)
                 .isInstanceOf(IllegalArgumentException.class)

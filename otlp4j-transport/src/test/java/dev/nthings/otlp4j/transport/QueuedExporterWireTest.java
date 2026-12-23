@@ -94,7 +94,7 @@ class QueuedExporterWireTest {
         Destination(boolean grpc, Mode mode) {
             this.mode = mode;
             var config = OtlpReceiverConfig.builder()
-                    .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
+                    .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP)
                     .ephemeralPort()
                     .build();
             this.receiver = cleanup.receiver(OtlpReceiver.builder().config(config).route(TRACES, this).build().start());
@@ -139,7 +139,7 @@ class QueuedExporterWireTest {
 
     private static OtlpExporterConfig.Builder toward(boolean grpc, Destination destination) {
         return OtlpExporterConfig.builder()
-                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
+                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP)
                 .endpoint("127.0.0.1", destination.port())
                 .retryPolicy(SHORT_WIRE_RETRY)
                 .queue(unbatched(DeliveryQueuePolicy.defaults().capacityBytes(), 10))
@@ -161,7 +161,7 @@ class QueuedExporterWireTest {
         var exporterFactory = new OtlpExporterFactory();
         var gw = Gateway.builder();
         var in = gw.receiver(
-                IN, receiverFactory, OtlpReceiverConfig.builder().protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF).ephemeralPort().build());
+                IN, receiverFactory, OtlpReceiverConfig.builder().protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP).ephemeralPort().build());
         var outs = new ArrayList<ExporterHandle>();
         for (var i = 0; i < exporters.size(); i++) {
             var id = exporters.size() == 1 ? OUT : ComponentId.parse("out" + i);
@@ -176,7 +176,7 @@ class QueuedExporterWireTest {
     private static OtlpExporter sender(boolean grpc, GatewayRuntime runtime) {
         var port = runtime.boundPort(IN).getAsInt();
         var config = OtlpExporterConfig.builder()
-                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP_PROTOBUF)
+                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP)
                 .endpoint("127.0.0.1", port)
                 .retryPolicy(NO_WIRE_RETRY)
                 .build();

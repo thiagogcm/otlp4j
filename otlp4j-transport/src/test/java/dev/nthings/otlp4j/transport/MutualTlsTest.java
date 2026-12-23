@@ -75,10 +75,10 @@ class MutualTlsTest {
     @DisplayName("HTTP REQUIRE: a client presenting its certificate is accepted")
     @Test
     void httpRequireAcceptsClientCert() {
-        var receiver = requireReceiver(OtlpProtocol.HTTP_PROTOBUF);
+        var receiver = requireReceiver(OtlpProtocol.HTTP);
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .endpoint("localhost", receiver.port())
                         .tls(Tls.custom(TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(),
                         TlsTestMaterial.caPem()))
@@ -96,10 +96,10 @@ class MutualTlsTest {
     @DisplayName("HTTP REQUIRE: a certless client is rejected at the handshake")
     @Test
     void httpRequireRejectsCertlessClient() {
-        var receiver = requireReceiver(OtlpProtocol.HTTP_PROTOBUF);
+        var receiver = requireReceiver(OtlpProtocol.HTTP);
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .endpoint("localhost", receiver.port())
                         .tls(Tls.trust(TlsTestMaterial.caPem()))
                         .timeout(Duration.ofSeconds(5))

@@ -98,7 +98,7 @@ record OtlpEnv(
     private static OtlpProtocol parseProtocol(String raw) {
         return switch (raw.strip().toLowerCase(Locale.ROOT)) {
             case "grpc" -> OtlpProtocol.GRPC;
-            case "http/protobuf" -> OtlpProtocol.HTTP_PROTOBUF;
+            case "http/protobuf" -> OtlpProtocol.HTTP;
             case "http/json" -> throw new IllegalArgumentException(
                     PROTOCOL + "=http/json is not supported; the exporter sends binary protobuf only");
             default -> throw new IllegalArgumentException(

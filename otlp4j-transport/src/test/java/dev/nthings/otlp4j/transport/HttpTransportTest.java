@@ -41,7 +41,7 @@ class HttpTransportTest {
         var metrics = new AtomicReference<MetricsData>();
         var logs = new AtomicReference<LogsData>();
         var profiles = new AtomicReference<ProfilesData>();
-        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP))
                 .route(TRACES, Consumers.record(TRACES, traces))
                 .route(METRICS, Consumers.record(METRICS, metrics))
                 .route(LOGS, Consumers.record(LOGS, logs))
@@ -71,7 +71,7 @@ class HttpTransportTest {
     @DisplayName("propagates partial success")
     @Test
     void propagatesPartialSuccess() {
-        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP))
                 .route(TRACES, Consumers.partial(1L, "one span rejected")));
         var result = exporterTo(receiver)
                 .export(TRACES, Fixtures.traceData(Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)))
@@ -85,11 +85,11 @@ class HttpTransportTest {
     @Test
     void gzipRoundTrips() {
         var received = new AtomicReference<TracesData>();
-        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP))
                 .route(TRACES, Consumers.record(TRACES, received)));
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .endpoint("localhost", receiver.port())
                         .compression(Compression.GZIP)
                         .timeout(Duration.ofSeconds(5))
@@ -109,14 +109,14 @@ class HttpTransportTest {
     @Test
     void headersReachTheConsumer() {
         var headers = new AtomicReference<Map<String, List<String>>>();
-        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF))
+        var receiver = startReceiver(receiver(OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP))
                 .route(TRACES, (context, payload) -> {
                     headers.set(context.metadata().headers());
                     return DeliveryResult.acceptedStage(Consumers.PROV);
                 }));
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .endpoint("localhost", receiver.port())
                         .addHeader("authorization", "Bearer token")
                         .timeout(Duration.ofSeconds(5))
@@ -140,7 +140,7 @@ class HttpTransportTest {
     private OtlpExporter exporterTo(OtlpReceiver receiver) {
         var exporter = OtlpExporter.builder()
                 .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP_PROTOBUF)
+                        .protocol(OtlpProtocol.HTTP)
                         .endpoint("localhost", receiver.port())
                         .timeout(Duration.ofSeconds(5))
                         .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))

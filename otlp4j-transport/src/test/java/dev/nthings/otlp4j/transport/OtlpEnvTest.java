@@ -49,7 +49,7 @@ class OtlpEnvTest {
     void endpointPortFollowsScheme(String url, int expected) {
         assertThat(OtlpExporterConfig.builder().fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
                 .build().port()).isEqualTo(expected);
-        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
+        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).fromEnvironment(Map.of(OtlpEnv.ENDPOINT, url)::get)
                 .build().port()).isEqualTo(expected);
     }
 
@@ -88,7 +88,7 @@ class OtlpEnvTest {
     void noEndpointKeepsSeedPort() {
         assertThat(OtlpExporterConfig.builder().fromEnvironment(Map.<String, String>of()::get).build().port())
                 .isEqualTo(4317);
-        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).fromEnvironment(Map.of(OtlpEnv.INSECURE, "true")::get)
+        assertThat(OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).fromEnvironment(Map.of(OtlpEnv.INSECURE, "true")::get)
                 .build().port()).isEqualTo(4318);
     }
 
@@ -309,7 +309,7 @@ class OtlpEnvTest {
     @DisplayName("PROTOCOL=http/protobuf selects OTLP/HTTP on port 4318, case-insensitively")
     @Test
     void protocolHttpProtobufSelectsHttp() {
-        var expected = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP_PROTOBUF).build();
+        var expected = OtlpExporterConfig.builder().protocol(OtlpProtocol.HTTP).build();
 
         assertThat(fromEnv(Map.of(OtlpEnv.PROTOCOL, "http/protobuf"))).isEqualTo(expected);
         assertThat(fromEnv(Map.of(OtlpEnv.PROTOCOL, "HTTP/PROTOBUF"))).isEqualTo(expected);
@@ -324,7 +324,7 @@ class OtlpEnvTest {
         var fromEnvOnly = fromEnv(env);
         var explicit = OtlpExporterConfig.builder().protocol(OtlpProtocol.GRPC).fromEnvironment(env::get).build();
 
-        assertThat(fromEnvOnly.protocol()).isEqualTo(OtlpProtocol.HTTP_PROTOBUF);
+        assertThat(fromEnvOnly.protocol()).isEqualTo(OtlpProtocol.HTTP);
         assertThat(fromEnvOnly.port()).isEqualTo(9000);
         assertThat(explicit.protocol()).isEqualTo(OtlpProtocol.GRPC);
     }
