@@ -34,7 +34,7 @@ class DomainRequestPayloadTest {
         assertThat(payload.signal()).isEqualTo(SignalDescriptor.TRACES);
         assertThat(payload.data()).isEqualTo(batch);
         assertThat(payload.itemCount()).isEqualTo(2L);
-        assertThat(payload.routingMetadata().resources())
+        assertThat(payload.resourceAttributes())
                 .extracting(resource -> resource.getString("service.name"))
                 .containsExactly("checkout");
     }

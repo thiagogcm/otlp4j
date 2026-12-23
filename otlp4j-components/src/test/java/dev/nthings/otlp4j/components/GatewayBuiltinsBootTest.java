@@ -98,7 +98,7 @@ class GatewayBuiltinsBootTest {
     }
 
     private static List<String> services(Payload<?> payload) {
-        return payload.routingMetadata().resources().stream()
+        return payload.resourceAttributes().stream()
                 .map(attributes -> attributes.getString("service.name"))
                 .toList();
     }

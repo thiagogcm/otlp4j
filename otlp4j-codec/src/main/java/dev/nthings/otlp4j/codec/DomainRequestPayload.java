@@ -2,8 +2,9 @@ package dev.nthings.otlp4j.codec;
 
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.RoutingMetadata;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.model.Attributes;
+import java.util.List;
 import java.util.Objects;
 
 /// A codec-backed domain payload. The export request is encoded lazily and the bytes are kept, so the
@@ -12,13 +13,13 @@ final class DomainRequestPayload<T, REQ extends MessageLite, RESP extends Messag
 
     private final SignalCodec<T, REQ, RESP> codec;
     private final T data;
-    private final RoutingMetadata routingMetadata;
+    private final List<Attributes> resourceAttributes;
     private volatile EncodedRequestPayload<T, REQ, RESP> encoded;
 
     DomainRequestPayload(SignalCodec<T, REQ, RESP> codec, T data) {
         this.codec = Objects.requireNonNull(codec, "codec");
         this.data = Objects.requireNonNull(data, "data");
-        this.routingMetadata = codec.routingMetadata(data);
+        this.resourceAttributes = codec.descriptor().resourceAttributes(data);
     }
 
     @Override
@@ -37,8 +38,8 @@ final class DomainRequestPayload<T, REQ extends MessageLite, RESP extends Messag
     }
 
     @Override
-    public RoutingMetadata routingMetadata() {
-        return routingMetadata;
+    public List<Attributes> resourceAttributes() {
+        return resourceAttributes;
     }
 
     @Override

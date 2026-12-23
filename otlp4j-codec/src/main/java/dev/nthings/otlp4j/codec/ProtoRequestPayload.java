@@ -2,9 +2,10 @@ package dev.nthings.otlp4j.codec;
 
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.RoutingMetadata;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
+import dev.nthings.otlp4j.model.Attributes;
+import java.util.List;
 import java.util.Objects;
 
 /// A pass-through payload carrying a decoded OTLP request. Its domain representation is decoded lazily
@@ -14,14 +15,14 @@ final class ProtoRequestPayload<T, REQ extends MessageLite, RESP extends Message
 
     private final SignalCodec<T, REQ, RESP> codec;
     private final REQ request;
-    private final RoutingMetadata routingMetadata;
+    private final List<Attributes> resourceAttributes;
     private volatile T data;
     private volatile EncodedRequestPayload<T, REQ, RESP> encoded;
 
     ProtoRequestPayload(SignalCodec<T, REQ, RESP> codec, REQ request) {
         this.codec = Objects.requireNonNull(codec, "codec");
         this.request = Objects.requireNonNull(request, "request");
-        this.routingMetadata = codec.protoRoutingMetadata(request);
+        this.resourceAttributes = codec.resourceAttributes(request);
     }
 
     @Override
@@ -59,8 +60,8 @@ final class ProtoRequestPayload<T, REQ extends MessageLite, RESP extends Message
     }
 
     @Override
-    public RoutingMetadata routingMetadata() {
-        return routingMetadata;
+    public List<Attributes> resourceAttributes() {
+        return resourceAttributes;
     }
 
     @Override

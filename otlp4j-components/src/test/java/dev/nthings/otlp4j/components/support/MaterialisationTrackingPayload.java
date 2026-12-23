@@ -1,8 +1,9 @@
 package dev.nthings.otlp4j.components.support;
 
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.RoutingMetadata;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.model.Attributes;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /// A payload decorator that records whether a routing rule requested the materialised domain.
@@ -36,8 +37,8 @@ public final class MaterialisationTrackingPayload<T> implements Payload<T> {
     }
 
     @Override
-    public RoutingMetadata routingMetadata() {
-        return delegate.routingMetadata();
+    public List<Attributes> resourceAttributes() {
+        return delegate.resourceAttributes();
     }
 
     @Override

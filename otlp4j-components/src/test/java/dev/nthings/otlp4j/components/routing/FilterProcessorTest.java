@@ -126,7 +126,7 @@ class FilterProcessorTest {
                     .containsExactly("billing");
             assertThat(forwarded.data().spans()).extracting(Span::name).containsExactly("c");
             assertThat(forwarded.itemCount()).isEqualTo(1);
-            assertThat(forwarded.routingMetadata().resources()).hasSize(1);
+            assertThat(forwarded.resourceAttributes()).hasSize(1);
         });
     }
 

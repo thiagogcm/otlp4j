@@ -18,8 +18,8 @@ import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadSizer;
-import dev.nthings.otlp4j.core.signal.RoutingMetadata;
 import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
@@ -217,7 +217,7 @@ class DeliveryQueueBatchingTest {
         }
 
         @Override
-        public RoutingMetadata routingMetadata() {
+        public List<Attributes> resourceAttributes() {
             throw new UnsupportedOperationException();
         }
 

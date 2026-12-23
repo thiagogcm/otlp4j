@@ -1,12 +1,13 @@
 package dev.nthings.otlp4j.core.signal;
 
+import dev.nthings.otlp4j.model.Attributes;
 import java.util.ArrayList;
 import java.util.List;
 
 /// One immutable batch of telemetry on its way through a pipeline.
 ///
-/// A payload that arrived over the wire decodes its batch only when [#data()] is called. Its item count and
-/// routing metadata do not need that.
+/// A payload that arrived over the wire decodes its batch only when [#data()] is called. Counting its items and
+/// reading its resources do not need that.
 ///
 /// @param <T> the signal's domain batch type
 public interface Payload<T> {
@@ -24,8 +25,8 @@ public interface Payload<T> {
     /// The number of spans, data points, log records or profiles. It does not decode [#data()].
     long itemCount();
 
-    /// What routing and filtering read of the resources. It does not decode [#data()].
-    RoutingMetadata routingMetadata();
+    /// The attributes of the resource of each resource group, in order. It does not decode [#data()].
+    List<Attributes> resourceAttributes();
 
     /// A payload of the same signal that carries `replacement`, which may be this one when nothing changed.
     Payload<T> withData(T replacement);
