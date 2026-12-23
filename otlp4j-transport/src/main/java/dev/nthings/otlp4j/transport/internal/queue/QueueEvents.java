@@ -10,11 +10,8 @@ import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/// The exporter's side of a [dev.nthings.otlp4j.core.delivery.QueuedExporter]: the queue lives in the
-/// contracts module and cannot log or count, so this logs each loss at WARN with the component id, item
-/// count and reason, and writes the queue's loss, refusal and size instruments, attributed to the
-/// exporter and the signal the queue carries.
-public final class QueueEvents implements QueueObserver {
+/// Logs and counts what an exporter's queue loses, refuses and recovers, because core cannot log.
+final class QueueEvents implements QueueObserver {
 
     private static final Logger LOG = LoggerFactory.getLogger(QueueEvents.class);
 
@@ -25,12 +22,7 @@ public final class QueueEvents implements QueueObserver {
     private final GatewayMetrics.LongCounter refused;
     private final GatewayMetrics.LongCounter lost;
 
-    /// Observes the queue of exporter `id` for `signal`.
-    ///
-    /// @param id        the exporter's component id
-    /// @param signal    the signal the queue carries
-    /// @param telemetry the registry the queue's instruments report to
-    public QueueEvents(ComponentId id, SignalDescriptor<?> signal, GatewayMetrics telemetry) {
+    QueueEvents(ComponentId id, SignalDescriptor<?> signal, GatewayMetrics telemetry) {
         this.id = id;
         this.signal = signal;
         this.telemetry = telemetry;
@@ -54,7 +46,8 @@ public final class QueueEvents implements QueueObserver {
 
     @Override
     public void recovered(long items) {
-        LOG.info("exporter {} ({}) found {} items an earlier run left on disk and is delivering them", id, signal, items);
+        LOG.info("exporter {} ({}) found {} items an earlier run left on disk and is delivering them",
+                id, signal, items);
     }
 
     @Override
