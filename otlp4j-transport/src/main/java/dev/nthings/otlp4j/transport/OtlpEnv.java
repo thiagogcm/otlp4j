@@ -1,39 +1,29 @@
 package dev.nthings.otlp4j.transport;
 
-import java.io.ByteArrayOutputStream;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
-/// Applies the standard general OTLP exporter environment variables onto a
-/// [OtlpExporterConfig.Builder]. Package-private (reached only through
-/// [OtlpExporterConfig.Builder#fromEnvironment()]), so it stays out of the exported `spi`
-/// surface. Only general (non-signal-specific) variables are read, only when present. Applied at
-/// build time, environment values are lowest precedence: each field is assigned only where the
-/// caller did not set it explicitly, so call order does not matter. Present variables are always
-/// parsed, so malformed values fail fast even when the field is set explicitly.
+/// What the `OTEL_EXPORTER_OTLP_*` variables of the environment say. A setting is null when its variables are
+/// unset or empty.
 ///
-/// TLS follows the endpoint scheme when set; otherwise `OTEL_EXPORTER_OTLP_INSECURE` and the
-/// certificate variables apply as independent inputs. An HTTP path prefix is taken from the URL.
-///
-/// **Implemented subset.** Recognized: `OTEL_EXPORTER_OTLP_ENDPOINT`, `_HEADERS`, `_TIMEOUT`,
-/// `_COMPRESSION`, `_CERTIFICATE`, `_CLIENT_CERTIFICATE`, `_CLIENT_KEY`, `_INSECURE`, and
-/// `_PROTOCOL`. Deliberately NOT implemented: the per-signal
-/// `OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_*` endpoint/header/timeout overrides, because this
-/// gateway is one endpoint, one channel, four signal routes (one [OtlpExporterConfig]), while the
-/// per-signal variables exist to route different signals to different endpoints, which this
-/// single-client model does not support; and any server-side (receiver) environment configuration.
-/// Both gaps are intentional and documented here rather than silently ignored.
-///
-/// `OTEL_EXPORTER_OTLP_PROTOCOL` selects the [OtlpProtocol] unless the caller set one: `grpc` or
-/// `http/protobuf`. `http/json` and any other value are rejected with [IllegalArgumentException]. An
-/// endpoint that the variables leave without a port uses the selected protocol's default port.
-final class OtlpEnv {
+/// The variables for a single signal, such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, are not read, because an
+/// exporter sends every signal to one endpoint.
+record OtlpEnv(
+        @Nullable Endpoint endpoint,
+        @Nullable Tls tls,
+        @Nullable OtlpProtocol protocol,
+        @Nullable Compression compression,
+        @Nullable Duration timeout,
+        Map<String, String> headers) {
 
     static final String ENDPOINT = "OTEL_EXPORTER_OTLP_ENDPOINT";
     static final String HEADERS = "OTEL_EXPORTER_OTLP_HEADERS";
@@ -45,42 +35,64 @@ final class OtlpEnv {
     static final String INSECURE = "OTEL_EXPORTER_OTLP_INSECURE";
     static final String PROTOCOL = "OTEL_EXPORTER_OTLP_PROTOCOL";
 
-    private OtlpEnv() {}
+    static final OtlpEnv EMPTY = read(_ -> null);
 
-    static void applyTo(OtlpExporterConfig.Builder builder, UnaryOperator<String> env) {
-        var endpoint = value(env, ENDPOINT);
+    /// Reads and checks every variable, whether or not the caller has set the same thing itself.
+    ///
+    /// @throws IllegalArgumentException when a variable is malformed
+    static OtlpEnv read(UnaryOperator<String> env) {
+        var endpoint = parse(env, ENDPOINT, Endpoint::parse);
+        return new OtlpEnv(
+                endpoint,
+                tls(env, endpoint),
+                parse(env, PROTOCOL, OtlpEnv::parseProtocol),
+                parse(env, COMPRESSION, OtlpEnv::parseCompression),
+                parse(env, TIMEOUT, OtlpEnv::parseTimeout),
+                Objects.requireNonNullElse(parse(env, HEADERS, OtlpEnv::parseHeaders), Map.of()));
+    }
+
+    private static <V> @Nullable V parse(UnaryOperator<String> env, String name, Function<String, V> parser) {
+        var raw = value(env, name);
+        return raw == null ? null : parser.apply(raw);
+    }
+
+    private static @Nullable String value(UnaryOperator<String> env, String name) {
+        var raw = env.apply(name);
+        return raw == null || raw.isEmpty() ? null : raw;
+    }
+
+    /// The scheme of the endpoint decides whether to use TLS. Without an endpoint,
+    /// `OTEL_EXPORTER_OTLP_INSECURE` does, and then whether there is a certificate.
+    private static @Nullable Tls tls(UnaryOperator<String> env, @Nullable Endpoint endpoint) {
+        var certificates = certificates(env);
+        var insecure = parse(env, INSECURE, OtlpEnv::parseInsecure);
         if (endpoint != null) {
-            // The endpoint scheme decides TLS; INSECURE applies only when no endpoint is set.
-            applyEndpoint(builder, endpoint, env);
-        } else {
-            applyTlsWithoutEndpoint(builder, env);
+            return endpoint.secure()
+                    ? Objects.requireNonNullElse(certificates, Tls.systemTrust())
+                    : Tls.disabled();
         }
-        var timeout = value(env, TIMEOUT);
-        if (timeout != null) {
-            var parsed = parseTimeout(timeout);
-            if (!builder.hasTimeout()) {
-                builder.timeout(parsed);
-            }
+        return Boolean.TRUE.equals(insecure) ? Tls.disabled() : certificates;
+    }
+
+    private static @Nullable Tls certificates(UnaryOperator<String> env) {
+        var trusted = parse(env, CERTIFICATE, Path::of);
+        var clientCertificate = parse(env, CLIENT_CERTIFICATE, Path::of);
+        var clientKey = parse(env, CLIENT_KEY, Path::of);
+        if ((clientCertificate == null) != (clientKey == null)) {
+            throw new IllegalArgumentException(CLIENT_CERTIFICATE + " and " + CLIENT_KEY + " must be set together");
         }
-        var headers = value(env, HEADERS);
-        if (headers != null) {
-            // Env fills only keys not already set explicitly, so explicit headers win per key.
-            parseHeaders(headers).forEach(builder::addHeaderIfAbsent);
+        if (clientCertificate != null) {
+            return Tls.custom(clientCertificate, clientKey, trusted);
         }
-        var compression = value(env, COMPRESSION);
-        if (compression != null) {
-            var parsed = parseCompression(compression);
-            if (!builder.hasCompression()) {
-                builder.compression(parsed);
-            }
-        }
-        var protocol = value(env, PROTOCOL);
-        if (protocol != null) {
-            var parsed = parseProtocol(protocol);
-            if (!builder.hasProtocol()) {
-                builder.protocol(parsed);
-            }
-        }
+        return trusted == null ? null : Tls.trust(trusted);
+    }
+
+    private static boolean parseInsecure(String raw) {
+        return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException(INSECURE + " must be 'true' or 'false': " + raw);
+        };
     }
 
     private static OtlpProtocol parseProtocol(String raw) {
@@ -92,89 +104,6 @@ final class OtlpEnv {
             default -> throw new IllegalArgumentException(
                     PROTOCOL + " must be 'grpc' or 'http/protobuf': " + raw);
         };
-    }
-
-    /// The variable's value, or null when unset. Per the OTEL spec an empty value is treated as
-    /// unset; a non-empty value is returned verbatim (individual parsers strip and validate it).
-    private static @Nullable String value(UnaryOperator<String> env, String key) {
-        var raw = env.apply(key);
-        return (raw == null || raw.isEmpty()) ? null : raw;
-    }
-
-    private static void applyEndpoint(
-            OtlpExporterConfig.Builder builder, String raw, UnaryOperator<String> env) {
-        var endpoint = OtlpExporterConfig.parseEndpoint(raw);
-        // Resolve TLS eagerly so malformed cert vars fail fast even when TLS was set explicitly.
-        var tls = endpoint.secure() ? resolveTls(env) : Tls.disabled();
-        if (!builder.hasHost()) {
-            builder.host(endpoint.host());
-        }
-        if (!builder.hasPort()) {
-            builder.port(endpoint.port());
-        }
-        if (!builder.hasPath()) {
-            builder.path(endpoint.path());
-        }
-        if (!builder.hasTls()) {
-            builder.tls(tls);
-        }
-    }
-
-    /// TLS when no endpoint dictates the scheme: `INSECURE=true` forces plaintext, else the
-    /// certificate variables turn TLS on when present. Otherwise the default is left intact.
-    private static void applyTlsWithoutEndpoint(OtlpExporterConfig.Builder builder, UnaryOperator<String> env) {
-        // Parse/validate eagerly (fail fast) even when TLS was set explicitly; assign only if not.
-        var insecure = insecureRequested(env);
-        @Nullable Tls resolved = null;
-        if (!insecure) {
-            var hasCertVars = value(env, CERTIFICATE) != null
-                    || value(env, CLIENT_CERTIFICATE) != null
-                    || value(env, CLIENT_KEY) != null;
-            if (hasCertVars) {
-                resolved = resolveTls(env);
-            }
-        }
-        if (builder.hasTls()) {
-            return;
-        }
-        if (insecure) {
-            builder.tls(Tls.disabled());
-        } else if (resolved != null) {
-            builder.tls(resolved);
-        }
-    }
-
-    /// Whether `OTEL_EXPORTER_OTLP_INSECURE` is `true`; a malformed value fails fast.
-    private static boolean insecureRequested(UnaryOperator<String> env) {
-        var raw = value(env, INSECURE);
-        if (raw == null) {
-            return false;
-        }
-        return switch (raw.strip().toLowerCase(Locale.ROOT)) {
-            case "true" -> true;
-            case "false" -> false;
-            default -> throw new IllegalArgumentException(INSECURE + " must be 'true' or 'false': " + raw);
-        };
-    }
-
-    private static Tls resolveTls(UnaryOperator<String> env) {
-        var clientCert = value(env, CLIENT_CERTIFICATE);
-        var clientKey = value(env, CLIENT_KEY);
-        var certificate = value(env, CERTIFICATE);
-        if (clientCert != null || clientKey != null) {
-            if (clientCert == null || clientKey == null) {
-                throw new IllegalArgumentException(
-                        CLIENT_CERTIFICATE + " and " + CLIENT_KEY + " must be set together");
-            }
-            return Tls.custom(
-                    Path.of(clientCert),
-                    Path.of(clientKey),
-                    certificate == null ? null : Path.of(certificate));
-        }
-        if (certificate != null) {
-            return Tls.trust(Path.of(certificate));
-        }
-        return Tls.systemTrust();
     }
 
     private static Duration parseTimeout(String raw) {
@@ -200,8 +129,9 @@ final class OtlpEnv {
         };
     }
 
+    /// The failures do not repeat what is malformed, because headers carry credentials.
     private static Map<String, String> parseHeaders(String raw) {
-        var headers = new LinkedHashMap<String, String>();
+        var headers = new HashMap<String, String>();
         for (var pair : raw.split(",")) {
             var entry = pair.strip();
             if (entry.isEmpty()) {
@@ -209,42 +139,24 @@ final class OtlpEnv {
             }
             var eq = entry.indexOf('=');
             if (eq < 0) {
-                throw new IllegalArgumentException(HEADERS + " entry is missing '=': " + pair);
+                throw new IllegalArgumentException(HEADERS + " has an entry without '='");
             }
             var key = entry.substring(0, eq).strip();
             if (key.isEmpty()) {
-                throw new IllegalArgumentException(HEADERS + " entry has an empty key: " + pair);
+                throw new IllegalArgumentException(HEADERS + " has an entry with an empty key");
             }
-            headers.put(key, percentDecode(entry.substring(eq + 1).strip()));
+            headers.put(key, decoded(key, entry.substring(eq + 1).strip()));
         }
         return headers;
     }
 
-    /// Decodes W3C-baggage `%XX` octets in a header value. Unlike `URLDecoder`, `+` is left literal.
-    private static String percentDecode(String value) {
-        if (value.indexOf('%') < 0) {
-            return value;
+    /// Decodes the `%XX` escapes of W3C baggage, where, unlike in a URL, `+` stands for itself.
+    private static String decoded(String key, String value) {
+        try {
+            return URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    HEADERS + " has an invalid percent-escape in the value of '" + key + "'");
         }
-        var bytes = new ByteArrayOutputStream(value.length());
-        for (var i = 0; i < value.length(); i++) {
-            var c = value.charAt(i);
-            if (c != '%') {
-                bytes.write(c);
-                continue;
-            }
-            if (i + 2 >= value.length()) {
-                throw new IllegalArgumentException(
-                        HEADERS + " has a truncated percent-escape: " + value);
-            }
-            var hi = Character.digit(value.charAt(i + 1), 16);
-            var lo = Character.digit(value.charAt(i + 2), 16);
-            if (hi < 0 || lo < 0) {
-                throw new IllegalArgumentException(
-                        HEADERS + " has an invalid percent-escape: " + value);
-            }
-            bytes.write((hi << 4) + lo);
-            i += 2;
-        }
-        return bytes.toString(StandardCharsets.UTF_8);
     }
 }

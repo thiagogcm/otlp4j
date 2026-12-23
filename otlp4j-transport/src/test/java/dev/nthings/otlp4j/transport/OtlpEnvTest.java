@@ -233,13 +233,12 @@ class OtlpEnvTest {
                 .isEmpty();
     }
 
-    @DisplayName("headers parse in order and percent-decode values, leaving '+' literal")
+    @DisplayName("header values are percent-decoded, leaving '+' literal")
     @Test
     void headers() {
         var cfg = fromEnv(Map.of(OtlpEnv.HEADERS, " authorization=Bearer%20xyz , x-tenant=a+b "));
 
-        assertThat(cfg.headers())
-                .containsExactly(Map.entry("authorization", "Bearer xyz"), Map.entry("x-tenant", "a+b"));
+        assertThat(cfg.headers()).isEqualTo(Map.of("authorization", "Bearer xyz", "x-tenant", "a+b"));
     }
 
     @DisplayName("env headers fill unset keys but never override explicit ones")
