@@ -36,10 +36,10 @@
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-core</artifactId>
         </dependency>
-        <!-- The JSON parser of OTLP/JSON. grpc-core needs it at run time already. -->
+        <!-- Reads and writes the JSON of OTLP/JSON. -->
         <dependency>
-            <groupId>com.google.code.gson</groupId>
-            <artifactId>gson</artifactId>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
         </dependency>
 
         <!-- Protobuf's own JSON printer writes the requests that the OTLP/JSON tests read. -->
