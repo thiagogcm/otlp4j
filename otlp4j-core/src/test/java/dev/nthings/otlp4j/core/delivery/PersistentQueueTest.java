@@ -429,6 +429,25 @@ class PersistentQueueTest {
     }
 
     @Test
+    void aSubmissionThatCannotBeWrittenEvictsNothing() throws Exception {
+        var destination = new Destination();
+        var queue = queue(directory, unbatched(2, OverflowPolicy.DROP_OLDEST), 1, destination.consumer());
+        accept(queue, "in-flight");
+        await().until(() -> destination.attempts.get() > 0);
+        accept(queue, "waiting");
+
+        var away = directory.resolveSibling("away");
+        Files.move(directory, away);
+        assertThat(queue.offer(ANYONE, named("new"))).isInstanceOf(DeliveryResult.Rejected.class);
+        Files.move(away, directory);
+
+        destination.up.set(true);
+        flushed(queue);
+        assertThat(destination.accepted).containsExactly("in-flight", "waiting");
+        assertThat(lost).hasValue(0);
+    }
+
+    @Test
     void aSecondQueueCannotDeliverTheSameDirectory() {
         var queue = queue(directory, new Destination());
         accept(queue, "a");

@@ -5,6 +5,7 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
+import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
@@ -231,23 +232,22 @@ final class DeliveryQueue<T> {
             if (!accepting) {
                 return DeliveryResult.shuttingDown("delivery queue is shutting down", provenance);
             }
-            if (!backlog.hasRoomFor(bytes)) {
-                switch (policy.overflow()) {
-                    case FAIL -> {
-                        return DeliveryResult.throttled(FULL_QUEUE_RETRY_AFTER, "delivery queue full", provenance);
-                    }
-                    case DROP_NEWEST -> { }
-                    case DROP_OLDEST -> {
-                        // Recorded before the barrier moves, so a flush the eviction completes reports it.
-                        var evicted = backlog.makeRoomFor(bytes);
-                        evictedItems = dropped(evicted, EVICTED);
-                        storage.remove(evicted);
-                        progress.signalAll();
-                    }
-                }
+            var fits = policy.overflow() == OverflowPolicy.DROP_OLDEST
+                    ? backlog.canMakeRoomFor(bytes)
+                    : backlog.hasRoomFor(bytes);
+            if (!fits && policy.overflow() == OverflowPolicy.FAIL) {
+                return DeliveryResult.throttled(FULL_QUEUE_RETRY_AFTER, "delivery queue full", provenance);
             }
-            if (backlog.hasRoomFor(bytes)) {
+            if (fits) {
+                // Before the eviction, so that a payload that cannot be stored costs no other its place.
                 stored = prepared.store();
+                var evicted = backlog.makeRoomFor(bytes);
+                if (!evicted.isEmpty()) {
+                    // Recorded before the barrier moves, so a flush the eviction completes reports it.
+                    evictedItems = dropped(evicted, EVICTED);
+                    storage.remove(evicted);
+                    progress.signalAll();
+                }
                 var now = System.nanoTime();
                 for (var part : stored) {
                     if (backlog.add(part, partition, now)) {
