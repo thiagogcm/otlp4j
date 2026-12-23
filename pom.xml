@@ -47,8 +47,7 @@
         <proto-google-common-protos.version>2.85.0</proto-google-common-protos.version>
         <!-- Keep all Netty artifacts on one current patch line across the transport and gRPC. -->
         <netty.version>4.2.22.Final</netty.version>
-        <!-- Reads the JSON of OTLP/JSON. grpc-core brings it as well, so this pins the one version of both. -->
-        <gson.version>2.15.0</gson.version>
+        <jackson.version>3.3.1</jackson.version>
         <slf4j.version>2.0.20</slf4j.version>
         <logback.version>1.6.10</logback.version>
         <jspecify.version>1.0.1</jspecify.version>
@@ -159,9 +158,9 @@
                 <version>${proto-google-common-protos.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.google.code.gson</groupId>
-                <artifactId>gson</artifactId>
-                <version>${gson.version}</version>
+                <groupId>tools.jackson.core</groupId>
+                <artifactId>jackson-core</artifactId>
+                <version>${jackson.version}</version>
             </dependency>
             <!-- Newer than the Netty that grpc-netty asks for; the transport uses Netty directly as well. -->
             <dependency>

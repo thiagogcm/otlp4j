@@ -11,7 +11,7 @@ module dev.nthings.otlp4j.codec {
     requires dev.nthings.otlp4j.core;
     requires com.google.protobuf;
     // Reads and writes the JSON of OTLP/JSON.
-    requires com.google.gson;
+    requires tools.jackson.core;
 
     exports dev.nthings.otlp4j.codec to dev.nthings.otlp4j.transport;
 }

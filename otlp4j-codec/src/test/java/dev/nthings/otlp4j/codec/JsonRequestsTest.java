@@ -3,9 +3,6 @@ package dev.nthings.otlp4j.codec;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonParser;
-import com.google.gson.JsonPrimitive;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.DynamicMessage;
@@ -20,9 +17,9 @@ import io.opentelemetry.proto.trace.v1.Span;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.random.RandomGenerator;
+import java.util.regex.Pattern;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -37,7 +34,7 @@ class JsonRequestsTest {
 
     private static final long BASE_SEED = 900_000L;
     private static final int CASE_COUNT = 100;
-    private static final Set<String> IDS = Set.of("traceId", "spanId", "parentSpanId", "profileId");
+    private static final Pattern IDS = Pattern.compile("(?<=\"(traceId|spanId|parentSpanId|profileId)\": \")[^\"]*");
 
     static Stream<ModelGen.Case<Message>> requests() {
         return Stream.<Function<RandomGenerator, Message>>of(
@@ -76,7 +73,7 @@ class JsonRequestsTest {
 
     @DisplayName("a double can be written as a string, which is the only way to write the ones JSON lacks")
     @ParameterizedTest
-    @CsvSource({"1.5, 1.5", "7, 7", "'\"1.5\"', 1.5", "'\"NaN\"', NaN", "'\"-Infinity\"', -Infinity"})
+    @CsvSource({"1.5, 1.5", "7, 7", "-0, -0.0", "'\"1.5\"', 1.5", "'\"NaN\"', NaN", "'\"-Infinity\"', -Infinity"})
     void doubles(String written, Double expected) throws Exception {
         assertThat(NumberDataPoint.parseFrom(protobuf("{\"asDouble\": " + written + "}", NumberDataPoint.getDescriptor()))
                 .getAsDouble()).isEqualTo(expected);
@@ -138,29 +135,30 @@ class JsonRequestsTest {
                 .getStringValue()).isEqualTo("ok ?");
     }
 
-    @DisplayName("a body that is not the message is refused, saying where")
+    @DisplayName("a body that is not the message is refused, saying why and where")
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
-            "``                                       | $",
-            "{\"spans\": [{\"name\": \"a\"}           | $.spans[1]",
-            "{} {}                                    | $",
-            "[]                                       | $",
-            "{\"spans\": {}}                          | $.spans",
-            "{\"spans\": [{\"name\": 1}]}             | $.spans[0].name",
-            "{\"spans\": [{\"traceId\": \"xyz\"}]}    | $.spans[0].traceId",
-            "{\"spans\": [{\"kind\": \"SPAN_KIND_SERVER\"}]} | $.spans[0].kind",
-            "{\"spans\": [{\"kind\": 2147483648}]}    | $.spans[0].kind",
-            "{\"spans\": [{\"flags\": -1}]}           | $.spans[0].flags",
-            "{\"spans\": [{\"flags\": 4294967296}]}   | $.spans[0].flags",
-            "{\"spans\": [{\"endTimeUnixNano\": 1.5}]}          | $.spans[0].endTimeUnixNano",
-            "{\"spans\": [{\"endTimeUnixNano\": 1e999999999}]}  | $.spans[0].endTimeUnixNano",
-            "{\"spans\": [{\"endTimeUnixNano\": 1e-999999999}]} | $.spans[0].endTimeUnixNano",
-            "{\"spans\": [{\"endTimeUnixNano\": \"18446744073709551616\"}]} | $.spans[0].endTimeUnixNano",
+            "``                                                             | expected an object",
+            "[]                                                             | expected an object",
+            "{} {}                                                          | expected the end of the document",
+            "{\"spans\": [{\"name\": \"a\"}                                 | invalid JSON at line 1, column 25",
+            "{\"spans\": {}}                                                | expected an array at /spans",
+            "{\"spans\": [{\"name\": 1}]}                                   | expected a string at /spans/0/name",
+            "{\"spans\": [{\"traceId\": \"xyz\"}]}                          | expected a hexadecimal string at /spans/0/traceId",
+            "{\"spans\": [{\"kind\": \"SPAN_KIND_SERVER\"}]}                | expected a signed 32-bit integer at /spans/0/kind",
+            "{\"spans\": [{\"kind\": 2147483648}]}                          | expected a signed 32-bit integer at /spans/0/kind",
+            "{\"spans\": [{\"flags\": -1}]}                                 | expected an unsigned 32-bit integer at /spans/0/flags",
+            "{\"spans\": [{\"flags\": 4294967296}]}                         | expected an unsigned 32-bit integer at /spans/0/flags",
+            "{\"spans\": [{\"endTimeUnixNano\": 1.5}]}                      | expected an unsigned 64-bit integer at /spans/0/endTimeUnixNano",
+            "{\"spans\": [{\"endTimeUnixNano\": 1e999999999}]}              | expected an unsigned 64-bit integer at /spans/0/endTimeUnixNano",
+            "{\"spans\": [{\"endTimeUnixNano\": 1e-999999999}]}             | expected an unsigned 64-bit integer at /spans/0/endTimeUnixNano",
+            "{\"spans\": [{\"endTimeUnixNano\": 100e2147483647}]}           | expected an unsigned 64-bit integer at /spans/0/endTimeUnixNano",
+            "{\"spans\": [{\"endTimeUnixNano\": \"18446744073709551616\"}]} | expected an unsigned 64-bit integer at /spans/0/endTimeUnixNano",
     })
-    void refused(String json, String path) {
+    void refused(String json, String problem) {
         assertThatThrownBy(() -> protobuf(json, io.opentelemetry.proto.trace.v1.ScopeSpans.getDescriptor()))
                 .isInstanceOf(InvalidProtocolBufferException.class)
-                .hasMessageEndingWith("path " + path);
+                .hasMessage(problem);
     }
 
     @DisplayName("nesting without end is refused, in a known field and in an unknown one")
@@ -184,23 +182,7 @@ class JsonRequestsTest {
     private static String json(Message message) throws InvalidProtocolBufferException {
         var printed = JsonFormat.printer().printingEnumsAsInts()
                 .print(DynamicMessage.parseFrom(message.getDescriptorForType(), message.toByteString()));
-        var json = JsonParser.parseString(printed);
-        hexIds(json);
-        return json.toString();
-    }
-
-    private static void hexIds(JsonElement json) {
-        if (json.isJsonArray()) {
-            json.getAsJsonArray().forEach(JsonRequestsTest::hexIds);
-        } else if (json.isJsonObject()) {
-            json.getAsJsonObject().entrySet().forEach(field -> {
-                if (IDS.contains(field.getKey())) {
-                    var id = Base64.getDecoder().decode(field.getValue().getAsString());
-                    field.setValue(new JsonPrimitive(HexFormat.of().formatHex(id)));
-                } else {
-                    hexIds(field.getValue());
-                }
-            });
-        }
+        return IDS.matcher(printed)
+                .replaceAll(id -> HexFormat.of().formatHex(Base64.getDecoder().decode(id.group())));
     }
 }
