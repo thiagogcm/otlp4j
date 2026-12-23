@@ -17,7 +17,6 @@ abstract class InputExporter<T> {
 
     private final TelemetryInput<T> input;
 
-
     /// Held for reading while a batch is taken and submitted, so that a shutdown can wait for the
     /// submissions it did not refuse.
     private final ReadWriteLock submissions = new ReentrantReadWriteLock();

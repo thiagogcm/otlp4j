@@ -1,5 +1,8 @@
 package dev.nthings.otlp4j.opentelemetry;
 
+import static dev.nthings.otlp4j.opentelemetry.SdkValues.dropped;
+import static dev.nthings.otlp4j.opentelemetry.SdkValues.nullToEmpty;
+
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Profile;
@@ -8,7 +11,6 @@ import io.opentelemetry.sdk.profiles.data.ProfileData;
 import io.opentelemetry.sdk.profiles.data.ProfilesDictionaryData;
 import io.opentelemetry.sdk.profiles.data.SampleData;
 import io.opentelemetry.sdk.profiles.data.ValueTypeData;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -17,12 +19,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
 
-/// Resolves SDK profiles against one `ProfilesDictionaryData`, sharing each entry it has resolved so a
-/// stack repeated by many samples stays one object. Index 0 is every table's null reference and needs
-/// no table, and an index outside its table fails the export, as it does for a malformed OTLP request.
-final class SdkProfileResolver {
+/// Maps the SDK profiles that share one dictionary. An entry of the dictionary becomes one object, however many
+/// samples refer to it. Index 0 of every table stands for no entry.
+final class SdkProfilesMapper {
 
-    /// Resolved attributes with the units of those that have one.
+    /// @param units the units by attribute name, of those that have one
     private record AttributeSet(Attributes attributes, Map<String, String> units) {}
 
     private final ProfilesDictionaryData dictionary;
@@ -33,30 +34,24 @@ final class SdkProfileResolver {
     private final Map<Integer, Profile.Link> links = new HashMap<>();
     private final Map<List<Integer>, AttributeSet> attributeSets = new HashMap<>();
 
-    private SdkProfileResolver(ProfilesDictionaryData dictionary) {
+    private SdkProfilesMapper(ProfilesDictionaryData dictionary) {
         this.dictionary = dictionary;
     }
 
-    /// Maps SDK profiles to one batch, grouped by resource and scope. The SDK attaches a dictionary to
-    /// each profile rather than to the batch, and sharing a resolver keeps an entry repeated by the
-    /// profiles of one dictionary a single object.
-    static ProfilesData batch(Collection<ProfileData> profiles) {
-        var resolvers = new IdentityHashMap<ProfilesDictionaryData, SdkProfileResolver>();
-        return new ProfilesData(SdkDataMapper.group(
+    /// The SDK attaches a dictionary to each profile, but the profiles of a batch often share it.
+    static ProfilesData map(Collection<ProfileData> profiles) {
+        var mappers = new IdentityHashMap<ProfilesDictionaryData, SdkProfilesMapper>();
+        return new ProfilesData(SdkGroups.of(
                 profiles,
                 ProfileData::getResource,
                 ProfileData::getInstrumentationScopeInfo,
-                profile -> resolvers.computeIfAbsent(profile.getProfileDictionaryData(), SdkProfileResolver::new)
+                profile -> mappers.computeIfAbsent(profile.getProfileDictionaryData(), SdkProfilesMapper::new)
                         .profile(profile),
                 ProfilesData.ScopeProfiles::new,
                 ProfilesData.ResourceProfiles::new));
     }
 
     private Profile profile(ProfileData profile) {
-        var samples = new ArrayList<Profile.Sample>(profile.getSamples().size());
-        for (var sample : profile.getSamples()) {
-            samples.add(sample(sample));
-        }
         var attributes = attributes(profile.getAttributeIndices());
         return new Profile(
                 profile.getProfileId(),
@@ -65,12 +60,12 @@ final class SdkProfileResolver {
                 valueType(profile.getSampleType()),
                 valueType(profile.getPeriodType()),
                 profile.getPeriod(),
-                samples,
+                profile.getSamples().stream().map(this::sample).toList(),
                 attributes.attributes(),
                 attributes.units(),
-                SdkDataMapper.dropped(profile.getTotalAttributeCount(), profile.getAttributeIndices().size()),
-                SdkDataMapper.nullToEmpty(profile.getOriginalPayloadFormat()),
-                profile.getOriginalPayload() == null ? new byte[0] : SdkDataMapper.bytes(profile.getOriginalPayload()));
+                dropped(profile.getTotalAttributeCount(), profile.getAttributeIndices().size()),
+                nullToEmpty(profile.getOriginalPayloadFormat()),
+                profile.getOriginalPayload() == null ? new byte[0] : SdkValues.bytesOf(profile.getOriginalPayload()));
     }
 
     private Profile.Sample sample(SampleData sample) {
@@ -94,11 +89,9 @@ final class SdkProfileResolver {
     }
 
     private Profile.Stack readStack(int index) {
-        var frames = new ArrayList<Profile.Location>();
-        for (int location : dictionary.getStackTable().get(index).getLocationIndices()) {
-            frames.add(location(location));
-        }
-        return new Profile.Stack(frames);
+        return new Profile.Stack(dictionary.getStackTable().get(index).getLocationIndices().stream()
+                .map(this::location)
+                .toList());
     }
 
     private Profile.Location location(int index) {
@@ -107,15 +100,14 @@ final class SdkProfileResolver {
 
     private Profile.Location readLocation(int index) {
         var location = dictionary.getLocationTable().get(index);
-        var lines = new ArrayList<Profile.Line>(location.getLines().size());
-        for (var line : location.getLines()) {
-            lines.add(new Profile.Line(function(line.getFunctionIndex()), line.getLine(), line.getColumn()));
-        }
         var attributes = attributes(location.getAttributeIndices());
         return new Profile.Location(
                 mapping(location.getMappingIndex()),
                 location.getAddress(),
-                lines,
+                location.getLines().stream()
+                        .map(line -> new Profile.Line(
+                                function(line.getFunctionIndex()), line.getLine(), line.getColumn()))
+                        .toList(),
                 attributes.attributes(),
                 attributes.units());
     }
@@ -173,7 +165,7 @@ final class SdkProfileResolver {
             if (index != 0) {
                 var entry = dictionary.getAttributeTable().get(index);
                 var key = string(entry.getKeyStringIndex());
-                values.put(key, SdkDataMapper.attributeValueOf(entry.getValue()));
+                values.put(key, SdkValues.valueOf(entry.getValue()));
                 units.put(key, string(entry.getUnitStringIndex()));
             }
         }

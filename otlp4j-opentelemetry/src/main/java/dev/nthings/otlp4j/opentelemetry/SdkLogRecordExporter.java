@@ -16,6 +16,6 @@ final class SdkLogRecordExporter extends InputExporter<LogsData> implements LogR
 
     @Override
     public CompletableResultCode export(Collection<LogRecordData> logs) {
-        return submit(() -> SdkDataMapper.logs(List.copyOf(logs)));
+        return submit(() -> SdkLogsMapper.map(List.copyOf(logs)));
     }
 }
