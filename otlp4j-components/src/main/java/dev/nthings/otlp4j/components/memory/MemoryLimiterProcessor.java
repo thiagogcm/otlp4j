@@ -54,7 +54,16 @@ final class MemoryLimiterProcessor<T extends SignalData> implements Processor<T>
     public void start() {
         measure();
         var interval = TimeUnit.NANOSECONDS.convert(settings.checkInterval());
-        timer.scheduleAtFixedRate(this::measure, interval, interval, TimeUnit.NANOSECONDS);
+        timer.scheduleAtFixedRate(this::measurePeriodically, interval, interval, TimeUnit.NANOSECONDS);
+    }
+
+    private void measurePeriodically() {
+        try {
+            measure();
+        } catch (Throwable failure) {
+            // Escaping would end the timer without a trace, and the limiter would keep its last answer for good.
+            log.error("memory limiter {} failed to measure the heap", id, failure);
+        }
     }
 
     void measure() {
