@@ -53,11 +53,15 @@ public record ReceiverSettings(
         }
     }
 
+    /// The part of the heap that requests in progress may add up to by default, as sent. One takes about nine times
+    /// that size while it is decoded and handled, so together they take less than a quarter of the heap.
+    private static final int HEAP_PARTS = 40;
+
     /// Plaintext on the default port of `protocol`, for clients on the same host.
     public static ReceiverSettings defaults(OtlpProtocol protocol) {
         return new ReceiverSettings(
                 protocol, "localhost", protocol.defaultPort(), Tls.disabled(), ClientAuth.NONE, 64 * 1024 * 1024,
-                Duration.ofSeconds(30), 0, 0, null);
+                Duration.ofSeconds(30), 0, Runtime.getRuntime().maxMemory() / HEAP_PARTS, null);
     }
 
     /// These settings with `change` applied to them.
