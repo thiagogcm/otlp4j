@@ -127,24 +127,23 @@ class OtlpTransportTest {
         }
     }
 
-    @DisplayName("gRPC: a consumer that throws an Error gives its admission permit back")
-    @Test
-    void aFatalConsumerErrorReleasesItsAdmissionPermit() throws InterruptedException {
+    @DisplayName("a consumer that throws an Error has its sender try again, and gives its admission permit back")
+    @ParameterizedTest
+    @EnumSource(OtlpProtocol.class)
+    void aConsumerErrorIsRetryable(OtlpProtocol protocol) throws InterruptedException {
         var throwing = new AtomicBoolean(true);
-        var server = cleanup.server(Loopback.receiver(OtlpProtocol.GRPC).withMaxInFlightRequests(1)
+        var server = cleanup.server(Loopback.receiver(protocol).withMaxInFlightRequests(1)
                 .open(SignalConsumers.of(TRACES, (_, _) -> {
                     if (throwing.getAndSet(false)) {
-                        throw new StackOverflowError("simulated");
+                        throw new OutOfMemoryError("simulated");
                     }
                     return DeliveryResult.accepted();
                 })));
-        var client = client(OtlpProtocol.GRPC, server);
+        var client = client(protocol, server);
         var traces = Fixtures.traceData(Fixtures.span("op", Span.Kind.SERVER));
 
-        // The Error escapes the dispatcher, so the receiver answers with a non-retryable gRPC status
-        // the exporter reports as a permanent rejection.
         assertThat(client.export(traces)).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected ->
-                assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT));
+                assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE));
 
         assertThat(client.export(traces)).isInstanceOf(DeliveryResult.Accepted.class);
     }

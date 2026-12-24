@@ -66,13 +66,13 @@ final class SignalSource<T extends SignalData> {
         }
     }
 
-    /// What the sender is told when serving its request failed: to send it again, unless `failure` is an
-    /// [Error]. That one is not rethrown, because the client still needs an answer.
+    /// What the sender is told when serving its request failed. That goes for an [Error] too, because the client
+    /// still needs an answer: there may have been no memory for this request and be enough for the next.
     DeliveryResult.Rejected rejection(Throwable failure) {
         try {
             return DeliveryResult.fromFailure("dispatch failed", failure);
-        } catch (Error fatal) {
-            return DeliveryResult.permanent("dispatch failed: " + fatal, fatal);
+        } catch (Error error) {
+            return DeliveryResult.retryable("dispatch failed: " + error, error);
         }
     }
 

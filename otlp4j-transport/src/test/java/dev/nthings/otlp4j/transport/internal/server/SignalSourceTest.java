@@ -107,17 +107,17 @@ class SignalSourceTest {
                 .isBetween(Duration.ofMillis(20).toNanos(), System.nanoTime() - startedAt);
     }
 
-    @DisplayName("a fatal consumer error is counted as the permanent rejection its sender gets")
+    @DisplayName("an error of the consumer is counted as the retryable rejection its sender gets")
     @Test
-    void fatalErrorIsPermanent() {
+    void errorIsRetryable() {
         var source = source((_, _) -> {
-            throw new StackOverflowError();
+            throw new OutOfMemoryError("Java heap space");
         });
 
         assertThatThrownBy(() -> dispatch(source))
-                .isInstanceOf(StackOverflowError.class);
-        assertThat(received("permanent")).isEqualTo(1);
-        assertThat(received("retryable")).isZero();
+                .isInstanceOf(OutOfMemoryError.class);
+        assertThat(received("retryable")).isEqualTo(1);
+        assertThat(received("permanent")).isZero();
     }
 
     private static SignalConsumer<TracesData> accepting(AtomicInteger hits) {

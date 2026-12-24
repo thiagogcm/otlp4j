@@ -105,7 +105,7 @@ The receiver turns the [result](delivery.md#submission-results) of a request int
 | Retryable whole-payload rejection                       | `503`                                | `UNAVAILABLE`                       |
 | Malformed request, or content a component cannot decode | `400`                                | `INVALID_ARGUMENT`                  |
 | Other permanent whole-payload rejection                 | `500`                                | `INTERNAL`                          |
-| Dispatcher failure no component classified              | `503`                                | `UNAVAILABLE`                       |
+| Failure no component classified, such as no memory left | `503`                                | `UNAVAILABLE`                       |
 | Receiver at capacity                                    | `429`                                | `UNAVAILABLE`                       |
 | Request exceeds decoded-message cap                     | `413`                                | `RESOURCE_EXHAUSTED`                |
 | Request outlasts its [time limit](#time-limits)         | `503`                                | `DEADLINE_EXCEEDED`                 |
