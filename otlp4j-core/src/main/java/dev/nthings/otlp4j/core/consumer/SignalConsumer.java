@@ -26,6 +26,8 @@ public interface SignalConsumer<T extends SignalData> {
     /// A consumer that lets `delegate` finish each payload when the caller is interrupted. The caller still leaves at
     /// once. It is for a `delegate` that uses what an interruption closes, such as a `FileChannel` that requests share
     /// or the connections of a database pool. Each payload takes a thread of its own.
+    /// Nothing waits for a payload whose caller has left, so for an exporter in a gateway use
+    /// [dev.nthings.otlp4j.core.component.ExporterFactory#uninterrupted], which does.
     static <T extends SignalData> SignalConsumer<T> uninterrupted(SignalConsumer<T> delegate) {
         return new UninterruptedConsumer<>(Objects.requireNonNull(delegate, "delegate"));
     }
