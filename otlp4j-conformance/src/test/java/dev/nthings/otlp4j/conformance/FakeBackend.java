@@ -121,6 +121,7 @@ final class FakeBackend implements AutoCloseable {
                         .addService(ServerServiceDefinition.builder(TraceServiceGrpc.SERVICE_NAME)
                                 .addMethod(TraceServiceGrpc.getExportMethod(), (call, _) -> receive(call))
                                 .build())
+                        .maxInboundMessageSize(Integer.MAX_VALUE)
                         .build()
                         .start();
                 port = server.getPort();

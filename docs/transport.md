@@ -120,3 +120,7 @@ Add consumers for more signals with `with(signal, consumer)`. The server refuses
 | `shutdown(timeout)` | Waits for the exports in flight                                                                                | Waits for the requests in flight, which are still answered when the wait ends |
 
 `close()` shuts either down within ten seconds. To report [metrics](metrics.md) and [spans](tracing.md), pass a context, such as `ComponentContext.of("otlp/client").withMetrics(metrics)`, as the first argument of `open`.
+
+## Native images
+
+An application that uses the transport builds as a GraalVM 25 native image without options for it. The `otlp4j-transport` JAR turns on shared arenas (`-H:+SharedArenaSupport`), without which Netty cannot free the memory of large requests. GraalVM does not allow them together with `-H:+VectorAPISupport`, and such a build fails.
