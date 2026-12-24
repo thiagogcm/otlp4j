@@ -25,6 +25,11 @@ var exporter = OtlpExporter.http("https://telemetry.example.com:4318/otlp")
 
 **Connections.** The exporter opens a connection for the first export that needs one, reuses it, and closes it after 30 seconds without traffic. OTLP/gRPC sends every export over one connection. OTLP/HTTP uses one connection per concurrent export.
 
+A connection can go silent without closing, for example when its host dies or a load balancer forgets it. The exporter then opens another one after the first attempt that times out:
+
+- **OTLP/HTTP** closes the connection of every attempt that times out.
+- **OTLP/gRPC** replaces its connection when the endpoint has answered nothing since the attempt that timed out was sent, and for at least a second. A single slow request therefore does not cost the others their connection, and those still in flight can finish on the old one. When the connection never finishes opening, the exporter starts over after two minutes.
+
 ## Defaults
 
 | Setting                                                  | Default                                            |

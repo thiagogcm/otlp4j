@@ -63,6 +63,7 @@ final class GrpcWire implements Wire {
     };
 
     private final ManagedChannel channel;
+    private final ConnectionWatch watch;
     private final Map<Signal<?>, MethodDescriptor<byte[], byte[]>> methods = new HashMap<>();
     private final CallOptions options;
     private final boolean respectHints;
@@ -83,6 +84,8 @@ final class GrpcWire implements Wire {
                 // The callbacks never block, so they can run on the connection's event loop.
                 .directExecutor();
         channel = (tls == null ? builder.usePlaintext() : builder.sslContext(tls)).build();
+        // Attempts still in flight stay on the old connection, which closes after the last of them.
+        watch = new ConnectionWatch(channel::enterIdle, System::nanoTime);
         options = settings.compression() == Compression.GZIP
                 ? CallOptions.DEFAULT.withCompression(GZIP_ENCODED.getMessageEncoding())
                 : CallOptions.DEFAULT;
@@ -98,8 +101,9 @@ final class GrpcWire implements Wire {
         // fails every call meanwhile. The exporter paces its attempts already, so each of them starts
         // a connection for the next one to use.
         channel.resetConnectBackoff();
+        var attempt = watch.attempt();
         var call = channel.newCall(methods.get(request.signal()),
-                options.withDeadlineAfter(timeout.toNanos(), TimeUnit.NANOSECONDS));
+                attempt.traced(options.withDeadlineAfter(timeout.toNanos(), TimeUnit.NANOSECONDS)));
         var outcome = new CompletableFuture<Outcome>();
         call.start(new ClientCall.Listener<>() {
 
@@ -112,6 +116,10 @@ final class GrpcWire implements Wire {
 
             @Override
             public void onClose(Status status, Metadata trailers) {
+                if (status.getCode() == Status.Code.DEADLINE_EXCEEDED) {
+                    // Before the outcome, so that the next attempt gets the new connection.
+                    attempt.timedOut();
+                }
                 outcome.complete(status.isOk() ? settled(request, response) : failed(status, trailers));
             }
         }, headers);
