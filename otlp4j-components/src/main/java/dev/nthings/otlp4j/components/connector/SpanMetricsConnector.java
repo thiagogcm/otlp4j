@@ -148,7 +148,16 @@ final class SpanMetricsConnector implements Connector<TracesData> {
         if (payload.itemCount() == 0) {
             return;
         }
-        var result = next.consume(context, payload);
+        DeliveryResult result;
+        try {
+            result = next.consume(context, payload);
+        } catch (InterruptedException | Error failure) {
+            // Nobody knows whether it arrived. The spans are acknowledged, so the next emission covers them.
+            synchronized (series) {
+                series.restore(emission);
+            }
+            throw failure;
+        }
         if (!(result instanceof DeliveryResult.Accepted)) {
             log.warn("Span metrics connector {} emitted {} metric points, with the result {}",
                     id, payload.itemCount(), result);
