@@ -125,6 +125,34 @@ class OtlpHttpConformanceTest {
         }
     }
 
+    /// 8 MiB of zeros are 8 KiB in gzip. `413` tells that the receiver inflated them up to the limit on one request.
+    @Test
+    void gzipRequestIsInflatedOnlyAsFarAsThereIsRoom() throws InterruptedException {
+        var admitted = new CountDownLatch(1);
+        var release = new CompletableFuture<Void>();
+        try (var client = client(
+                receiver().withMaxInFlightBytes(64 * 1024).withMaxRequestBytes(4 * 1024 * 1024), ClientTls.PLAINTEXT,
+                (_, _) -> {
+                    admitted.countDown();
+                    release.join();
+                    return DeliveryResult.accepted();
+                })) {
+            var bomb = client.post(TRACES, PROTOBUF, gzip(new byte[8 * 1024 * 1024]))
+                    .header("Content-Encoding", "gzip");
+            var held = client.sendAsync(client.post(TRACES, PROTOBUF, TRACES.request()));
+            admitted.await();
+
+            assertThat(client.send(bomb).statusCode()).isEqualTo(429);
+
+            release.complete(null);
+            assertThat(held.join().statusCode()).isEqualTo(200);
+            assertThat(client.send(bomb).statusCode()).isEqualTo(413);
+            assertThat(client.export(TRACES).statusCode()).isEqualTo(200);
+        } finally {
+            release.complete(null);
+        }
+    }
+
     @Test
     void oversizedPayloadReturns413() {
         try (var client = client(

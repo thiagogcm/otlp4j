@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
@@ -47,27 +48,17 @@ final class GrpcServer implements WireServer {
 
     private static final Logger log = LoggerFactory.getLogger(GrpcServer.class);
 
-    /// A decompressed request message, or why it could not be read. grpc-java turns an exception from a
-    /// marshaller into `UNKNOWN`, so the failure travels to the call, which knows the status for it.
-    private record Body(byte[] bytes, @Nullable Status failure) {}
-
-    private static final MethodDescriptor.Marshaller<Body> REQUEST = new MethodDescriptor.Marshaller<>() {
+    /// Leaves the message unread, as a stream that decompresses it. The call reads it once it is admitted, and
+    /// knows the status for a failure, which grpc-java would turn into `UNKNOWN` here.
+    private static final MethodDescriptor.Marshaller<InputStream> REQUEST = new MethodDescriptor.Marshaller<>() {
         @Override
-        public InputStream stream(Body body) {
+        public InputStream stream(InputStream message) {
             throw new UnsupportedOperationException("a server does not send requests");
         }
 
         @Override
-        public Body parse(InputStream stream) {
-            try {
-                return new Body(stream.readAllBytes(), null);
-            } catch (StatusRuntimeException e) {
-                return new Body(new byte[0], e.getStatus());
-            } catch (IOException | RuntimeException e) {
-                return new Body(new byte[0], Status.INVALID_ARGUMENT
-                        .withDescription("could not read the request message: " + e.getMessage())
-                        .withCause(e));
-            }
+        public InputStream parse(InputStream message) {
+            return message;
         }
     };
 
@@ -147,7 +138,7 @@ final class GrpcServer implements WireServer {
             return refused.blamesRequest() ? Status.INVALID_ARGUMENT : Status.INTERNAL;
         }
 
-        void send(ServerCall<Body, byte[]> call) {
+        void send(ServerCall<InputStream, byte[]> call) {
             if (response != null) {
                 call.sendHeaders(new Metadata());
                 call.sendMessage(response);
@@ -160,10 +151,11 @@ final class GrpcServer implements WireServer {
 
     /// Runs the export calls of one signal.
     private record Exports(ExportEndpoint<?> endpoint, Duration maxTimeout)
-            implements ServerCallHandler<Body, byte[]> {
+            implements ServerCallHandler<InputStream, byte[]> {
 
         @Override
-        public ServerCall.Listener<Body> startCall(ServerCall<Body, byte[]> call, Metadata metadata) {
+        public ServerCall.Listener<InputStream> startCall(
+                ServerCall<InputStream, byte[]> call, Metadata metadata) {
             var headers = headers(metadata);
             var refusal = endpoint.refusal(headers);
             if (refusal != null) {
@@ -187,36 +179,48 @@ final class GrpcServer implements WireServer {
                             .send(call);
                 }
             });
-            // `onCancel` would come only after `onHalfClose` returns, which waits for the consumer.
+            // `onCancel` would come only after `onMessage` returns, which waits for the consumer.
             Context.current().addListener(_ -> answer.cancel(false), Runnable::run);
-            // One more than an export call carries, so that a second message shows up as an error.
+            // One more than an export call carries, so that grpc-java sees a second one and ends the call.
             call.request(2);
             return new ServerCall.Listener<>() {
 
-                private @Nullable Body body;
-
+                /// Comes once the client has sent all of the call.
                 @Override
-                public void onMessage(Body message) {
-                    if (body != null) {
-                        answer.complete(Answer.error(
-                                Status.INVALID_ARGUMENT.withDescription("an export call carries one message")));
+                public void onMessage(InputStream message) {
+                    if (!answer.isDone()) {
+                        answer.complete(serve(message, headers, budget, abandoned));
                     }
-                    body = message;
                 }
 
                 @Override
                 public void onHalfClose() {
-                    if (body == null) {
-                        answer.complete(Answer.error(
-                                Status.INVALID_ARGUMENT.withDescription("the export call carried no message")));
-                    } else if (body.failure() != null) {
-                        answer.complete(Answer.error(body.failure()));
-                    } else if (!answer.isDone()) {
-                        answer.complete(Answer.of(
-                                endpoint.serve(headers, body.bytes(), WireEncoding.PROTOBUF, budget, abandoned)));
-                    }
+                    // A message has settled the answer by now.
+                    answer.complete(Answer.error(
+                            Status.INVALID_ARGUMENT.withDescription("the export call carried no message")));
                 }
             };
+        }
+
+        /// Reads the message, as far as the receiver has room, and has the endpoint serve it.
+        private Answer serve(InputStream message, Map<String, List<String>> headers, Duration budget,
+                CompletionStage<?> abandoned) {
+            try (var permit = endpoint.admit()) {
+                byte[] body;
+                try (var decompressed = permit.reserving(message)) {
+                    body = decompressed.readAllBytes();
+                }
+                return Answer.of(endpoint.serve(headers, body, WireEncoding.PROTOBUF, budget, abandoned));
+            } catch (AtCapacityException e) {
+                return Answer.of(endpoint.atCapacity());
+            } catch (StatusRuntimeException e) {
+                // The message is larger than one may be.
+                return Answer.error(e.getStatus());
+            } catch (IOException e) {
+                return Answer.error(Status.INVALID_ARGUMENT
+                        .withDescription("could not read the request message: " + e.getMessage())
+                        .withCause(e));
+            }
         }
 
         /// The time the call may take: the client's deadline, capped at `maxTimeout`, which also applies

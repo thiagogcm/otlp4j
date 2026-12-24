@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.transport.internal.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
@@ -21,17 +22,17 @@ class AdmissionControlMetricsTest {
 
     @DisplayName("a capped control feeds the rejected counter and in-flight gauges")
     @Test
-    void cappedControlReportsRejectionsAndInFlight() {
+    void cappedControlReportsRejectionsAndInFlight() throws Exception {
         var registry = new RecordingGatewayMetrics();
         var admission = new AdmissionControl(
                 ReceiverSettings.defaults(OtlpProtocol.GRPC).with(draft -> draft.maxInFlightRequests = 1), registry, RECEIVER);
 
-        var permit = admission.tryAcquire(40);
-        assertThat(permit).isNotNull();
+        var permit = admission.admit();
+        permit.reserve(40);
         assertThat(registry.gaugeValue(IN_FLIGHT_REQ)).isEqualTo(1);
         assertThat(registry.gaugeValue(IN_FLIGHT_BYTES)).isEqualTo(40);
 
-        assertThat(admission.tryAcquire(10)).isNull();
+        assertThatExceptionOfType(AtCapacityException.class).isThrownBy(admission::admit);
         assertThat(registry.counterValue(REJECTED, GatewayMetrics.attributes(RECEIVER))).isEqualTo(1);
 
         permit.close();
@@ -41,12 +42,12 @@ class AdmissionControlMetricsTest {
 
     @DisplayName("an uncapped control with a real registry still registers gauges and a zero rejected counter")
     @Test
-    void uncappedWithRegistryStillObserves() {
+    void uncappedWithRegistryStillObserves() throws Exception {
         var registry = new RecordingGatewayMetrics();
         var admission = new AdmissionControl(ReceiverSettings.defaults(OtlpProtocol.GRPC), registry, RECEIVER);
 
-        var permit = admission.tryAcquire(123);
-        assertThat(permit).isNotNull();
+        var permit = admission.admit();
+        permit.reserve(123);
         assertThat(registry.gaugeValue(IN_FLIGHT_REQ)).isEqualTo(1);
         assertThat(registry.gaugeValue(IN_FLIGHT_BYTES)).isEqualTo(123);
         assertThat(registry.counterValue(REJECTED)).isZero();
@@ -57,13 +58,13 @@ class AdmissionControlMetricsTest {
 
     @DisplayName("close unregisters the in-flight gauges and is idempotent")
     @Test
-    void closeUnregistersGaugesIdempotently() {
+    void closeUnregistersGaugesIdempotently() throws Exception {
         var registry = new RecordingGatewayMetrics();
         var admission = new AdmissionControl(
                 ReceiverSettings.defaults(OtlpProtocol.GRPC).with(draft -> draft.maxInFlightBytes = 1000), registry, RECEIVER);
 
-        var permit = admission.tryAcquire(50);
-        assertThat(permit).isNotNull();
+        var permit = admission.admit();
+        permit.reserve(50);
         assertThat(registry.gaugeValue(IN_FLIGHT_BYTES)).isEqualTo(50);
 
         admission.close();

@@ -91,7 +91,8 @@ public final class OtlpReceiver implements ReceiverFactory {
         return with(draft -> draft.maxInFlightRequests = requests);
     }
 
-    /// Sets the most decoded bytes of requests served at a time, or `0` for no limit.
+    /// Sets the most bytes of requests served at a time, after decompression, or `0` for no limit. A request is
+    /// decompressed only as far as there is room for it. One that is alone may be larger.
     public OtlpReceiver withMaxInFlightBytes(long bytes) {
         return with(draft -> draft.maxInFlightBytes = bytes);
     }

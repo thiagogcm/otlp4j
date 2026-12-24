@@ -1,113 +1,98 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
+import java.io.ByteArrayInputStream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 @DisplayName("AdmissionControl")
 class AdmissionControlTest {
 
-    private static AdmissionControl admission(ReceiverSettings settings) {
+    private static AdmissionControl admission(int maxRequests, long maxBytes) {
+        var settings = ReceiverSettings.defaults(OtlpProtocol.GRPC).with(draft -> {
+            draft.maxInFlightRequests = maxRequests;
+            draft.maxInFlightBytes = maxBytes;
+        });
         return new AdmissionControl(settings, GatewayMetrics.noop(), ComponentId.parse("otlp"));
     }
 
-    @DisplayName("request cap admits up to the limit, rejects beyond, and recovers on release")
+    private static void assertRefused(ThrowingCallable request) {
+        assertThatExceptionOfType(AtCapacityException.class).isThrownBy(request);
+    }
+
+    @DisplayName("request cap admits up to the limit, refuses beyond, and recovers on release")
     @Test
-    void requestCapAdmitsAndRecovers() {
-        var admission = admission(
-                ReceiverSettings.defaults(OtlpProtocol.GRPC).with(draft -> draft.maxInFlightRequests = 2));
+    void requestCapAdmitsAndRecovers() throws Exception {
+        var admission = admission(2, 0);
+        var first = admission.admit();
+        var second = admission.admit();
 
-        var first = admission.tryAcquire(10);
-        var second = admission.tryAcquire(10);
-        assertThat(first).isNotNull();
-        assertThat(second).isNotNull();
-        assertThat(admission.inFlightRequests()).isEqualTo(2);
+        assertRefused(admission::admit);
 
-        assertThat(admission.tryAcquire(10)).isNull();
-
+        first.close();
         first.close();
         assertThat(admission.inFlightRequests()).isEqualTo(1);
-        var third = admission.tryAcquire(10);
-        assertThat(third).isNotNull();
+        var third = admission.admit();
+        assertRefused(admission::admit);
         second.close();
         third.close();
+        assertThat(admission.inFlightRequests()).isZero();
+    }
+
+    @DisplayName("a request that finds no room for its body gives back its place and what it had reserved")
+    @Test
+    void byteCapRefusesOvershoot() throws Exception {
+        var admission = admission(0, 100);
+        var held = admission.admit();
+        held.reserve(60);
+        var growing = admission.admit();
+        growing.reserve(40);
+
+        assertRefused(() -> growing.reserve(1));
+
+        assertThat(admission.inFlightRequests()).isEqualTo(1);
+        assertThat(admission.inFlightBytes()).isEqualTo(60);
+        growing.close();
+        held.close();
         assertThat(admission.inFlightRequests()).isZero();
         assertThat(admission.inFlightBytes()).isZero();
     }
 
-    @DisplayName("byte cap rejects a request that would exceed it while others are in flight")
+    @DisplayName("of two requests that outgrow the byte cap together, one gets through")
     @Test
-    void byteCapRejectsOvershoot() {
-        var admission = admission(
-                ReceiverSettings.defaults(OtlpProtocol.GRPC).with(draft -> draft.maxInFlightBytes = 100));
+    void competingRequestsMakeProgress() throws Exception {
+        var admission = admission(0, 100);
+        var first = admission.admit();
+        var second = admission.admit();
+        first.reserve(50);
+        second.reserve(50);
 
-        var first = admission.tryAcquire(60);
-        assertThat(first).isNotNull();
-        assertThat(admission.inFlightBytes()).isEqualTo(60);
+        assertRefused(() -> first.reserve(50));
+        second.reserve(10_000);
 
-        assertThat(admission.tryAcquire(50)).isNull();
-        assertThat(admission.inFlightBytes()).isEqualTo(60);
-
-        var second = admission.tryAcquire(40);
-        assertThat(second).isNotNull();
-        first.close();
+        assertThat(admission.inFlightBytes()).isEqualTo(10_050);
+        assertRefused(admission::admit);
         second.close();
-        assertThat(admission.inFlightBytes()).isZero();
+        admission.admit().close();
     }
 
-    @DisplayName("progress guarantee: an oversized request is admitted when nothing is in flight")
+    @DisplayName("a body is read no further than there is room for it")
     @Test
-    void oversizedRequestAdmittedWhenIdle() {
-        var admission = admission(
-                ReceiverSettings.defaults(OtlpProtocol.GRPC).with(draft -> draft.maxInFlightBytes = 100));
+    void readingStopsAtTheCap() throws Exception {
+        var admission = admission(0, 100_000);
+        var held = admission.admit();
+        held.reserve(50_000);
+        var body = new ByteArrayInputStream(new byte[10_000_000]);
 
-        var oversized = admission.tryAcquire(10_000);
-        assertThat(oversized).isNotNull();
-        assertThat(admission.inFlightBytes()).isEqualTo(10_000);
+        assertRefused(() -> admission.admit().reserving(body).readAllBytes());
 
-        assertThat(admission.tryAcquire(1)).isNull();
-
-        oversized.close();
-        assertThat(admission.inFlightBytes()).isZero();
-        var next = admission.tryAcquire(1);
-        assertThat(next).isNotNull();
-        next.close();
-    }
-
-    @DisplayName("permit close is idempotent")
-    @Test
-    void permitCloseIsIdempotent() {
-        var admission = admission(
-                ReceiverSettings.defaults(OtlpProtocol.GRPC).with(draft -> {
-                    draft.maxInFlightRequests = 1;
-                    draft.maxInFlightBytes = 100;
-                }));
-
-        var permit = admission.tryAcquire(40);
-        assertThat(permit).isNotNull();
-        permit.close();
-        permit.close();
-        permit.close();
-        assertThat(admission.inFlightRequests()).isZero();
-        assertThat(admission.inFlightBytes()).isZero();
-    }
-
-    @DisplayName("disabled limits admit concurrent requests")
-    @Test
-    void disabledLimitsAreUnlimited() {
-        var admission = admission(ReceiverSettings.defaults(OtlpProtocol.GRPC));
-        var first = admission.tryAcquire(60);
-        var second = admission.tryAcquire(60);
-        var third = admission.tryAcquire(60);
-        assertThat(first).isNotNull();
-        assertThat(second).isNotNull();
-        assertThat(third).isNotNull();
-        first.close();
-        second.close();
-        third.close();
+        assertThat(body.available()).isGreaterThan(9_900_000);
+        assertThat(admission.inFlightBytes()).isEqualTo(50_000);
     }
 }

@@ -28,7 +28,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /// Serves the export requests of one signal, whichever protocol carried them: it admits, decodes and dispatches
-/// each, and tells the protocol what to [reply][Reply].
+/// each, and tells the protocol what to [reply][Reply]. In between, the protocol reads the body with the permit.
 final class ExportEndpoint<T extends SignalData> {
 
     private static final Logger log = LoggerFactory.getLogger(ExportEndpoint.class);
@@ -90,7 +90,24 @@ final class ExportEndpoint<T extends SignalData> {
                 : null;
     }
 
-    /// Serves one request and waits for its result.
+    /// Admits a request before its body is read or decompressed. The caller closes the permit once the request
+    /// is served.
+    ///
+    /// @throws AtCapacityException when the receiver has no room, which also ends the reading of a body that
+    ///                             [reserves][AdmissionControl.Permit#reserving] it. Its reply is [#atCapacity()]
+    AdmissionControl.Permit admit() throws AtCapacityException {
+        return admission.admit();
+    }
+
+    /// The reply to a request for which the receiver had no room.
+    Reply atCapacity() {
+        atCapacity.warn(log).log(
+                "receiver {} is at capacity with {} requests and {} bytes in flight, and refused a {} request",
+                receiver, admission.inFlightRequests(), admission.inFlightBytes(), signal);
+        return new Reply.AtCapacity(admission.retryAfter());
+    }
+
+    /// Serves one admitted request and waits for its result.
     ///
     /// @param headers     the request headers by lower-case name
     /// @param body        the encoded request, already decompressed
@@ -99,35 +116,26 @@ final class ExportEndpoint<T extends SignalData> {
     /// @param abandoned   completes when nobody waits for the reply any more, which interrupts the consumer
     Reply serve(Map<String, List<String>> headers, byte[] body, WireEncoding encoding,
             Duration budget, CompletionStage<?> abandoned) {
-        var permit = admission.tryAcquire(body.length);
-        if (permit == null) {
-            atCapacity.warn(log).log(
-                    "receiver {} is at capacity with {} requests and {} bytes in flight, and refused a {} request",
-                    receiver, admission.inFlightRequests(), admission.inFlightBytes(), signal);
-            return new Reply.AtCapacity(admission.retryAfter());
+        var span = tracing.receive(receiver, signal, headers);
+        DeliveryResult result;
+        try {
+            Payload<T> payload = ExportRequests.decode(signal, body, encoding);
+            span.carries(payload, body.length);
+            result = dispatch(new ConsumeContext(new ClientMetadata(headers), Deadline.after(budget, clock),
+                    span.context().stream().toList()), payload, abandoned);
+        } catch (InvalidProtocolBufferException e) {
+            malformedRequests.add(1);
+            malformed.warn(log).log("receiver {} could not decode a {} request: {}",
+                    receiver, signal, e.getMessage());
+            var message = "malformed request: " + e.getMessage();
+            span.fail(message);
+            return new Reply.Malformed(message);
+        } catch (InterruptedException | RuntimeException | Error failure) {
+            // Not the sender's fault: for example, there was no memory left for the request.
+            result = source.rejection(failure);
         }
-        try (permit) {
-            var span = tracing.receive(receiver, signal, headers);
-            DeliveryResult result;
-            try {
-                Payload<T> payload = ExportRequests.decode(signal, body, encoding);
-                span.carries(payload, body.length);
-                result = dispatch(new ConsumeContext(new ClientMetadata(headers), Deadline.after(budget, clock),
-                        span.context().stream().toList()), payload, abandoned);
-            } catch (InvalidProtocolBufferException e) {
-                malformedRequests.add(1);
-                malformed.warn(log).log("receiver {} could not decode a {} request: {}",
-                        receiver, signal, e.getMessage());
-                var message = "malformed request: " + e.getMessage();
-                span.fail(message);
-                return new Reply.Malformed(message);
-            } catch (InterruptedException | RuntimeException | Error failure) {
-                // Not the sender's fault: for example, there was no memory left for the request.
-                result = source.rejection(failure);
-            }
-            span.end(result);
-            return reply(result, encoding);
-        }
+        span.end(result);
+        return reply(result, encoding);
     }
 
     private DeliveryResult dispatch(ConsumeContext context, Payload<T> payload, CompletionStage<?> abandoned)

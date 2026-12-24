@@ -19,7 +19,7 @@ class ExportEndpointTest {
     private static final ComponentId RECEIVER = ComponentId.parse("otlp/in");
 
     @Test
-    void aRequestThatCannotBeDecodedIsCountedAndGivesItsPlaceBack() {
+    void aRequestThatCannotBeDecodedIsCounted() {
         var metrics = new RecordingGatewayMetrics();
         var admission = new AdmissionControl(ReceiverSettings.defaults(OtlpProtocol.GRPC), metrics, RECEIVER);
         var endpoint = new ExportEndpoint<>(TRACES, new SignalSource<>(TRACES, RECEIVER, null, metrics), admission,
@@ -31,6 +31,5 @@ class ExportEndpointTest {
         assertThat(reply).isInstanceOf(ExportEndpoint.Reply.Malformed.class);
         assertThat(metrics.counterValue(
                 "otlp4j.receiver.request.malformed", GatewayMetrics.attributes(RECEIVER, TRACES))).isEqualTo(1);
-        assertThat(admission.inFlightRequests()).isZero();
     }
 }
