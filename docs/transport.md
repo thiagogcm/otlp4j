@@ -124,3 +124,5 @@ Add consumers for more signals with `with(signal, consumer)`. The server refuses
 ## Native images
 
 To build a native image of an application that uses the transport, use the latest innovation release of GraalVM 25 (`25i`). CI tests that release only, and older ones are not supported. The long-term release, GraalVM 25.0, builds an image in which Netty cannot free the memory of large requests, so they fail.
+
+The `otlp4j-transport` JAR lists the types that Netty, gRPC, and protobuf reach by reflection to carry OTLP. An application does not have to list them, not even in an image built with `--exact-reachability-metadata`. It still needs metadata for the reflection of its own code and of its other libraries, such as its logging backend.
