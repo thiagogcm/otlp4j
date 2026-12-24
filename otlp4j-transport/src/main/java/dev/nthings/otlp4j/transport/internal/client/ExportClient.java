@@ -129,6 +129,9 @@ public final class ExportClient {
                     encoder.encode(ExportRequests.bytes(encoded)),
                     ExportHeaders.resolve(settings, context.metadata(), export.traceHeaders()),
                     encoded.signal()));
+        } catch (ExportHeaders.SupplierException e) {
+            // Not the payload's fault: for example, the service that issues the token was not available.
+            return DeliveryResult.fromFailure("the header supplier failed", e.getCause());
         } catch (RuntimeException e) {
             return unprepared(e);
         } catch (InterruptedException abandoned) {

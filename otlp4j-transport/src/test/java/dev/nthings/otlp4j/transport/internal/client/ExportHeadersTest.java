@@ -58,12 +58,13 @@ class ExportHeadersTest {
     void invalidSupplierHeaderFails() {
         var injectedValue = settings(draft -> draft.headerSupplier = () -> Map.of("evil", "a\r\nb"));
         assertThatThrownBy(() -> resolve(injectedValue, NO_CLIENT))
+                .cause()
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("evil");
 
         var invalidName = settings(draft -> draft.headerSupplier = () -> Map.of("bad name", "v"));
         assertThatThrownBy(() -> resolve(invalidName, NO_CLIENT))
-                .isInstanceOf(IllegalArgumentException.class);
+                .hasCauseInstanceOf(IllegalArgumentException.class);
     }
 
     @DisplayName("a forwarded header wins over the settingsured value, which stands in when the client sent none")

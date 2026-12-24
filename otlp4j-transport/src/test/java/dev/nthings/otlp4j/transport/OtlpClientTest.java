@@ -268,6 +268,25 @@ class OtlpClientTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource
+    void aFailureOfTheHeaderSupplierIsRetryable(OtlpProtocol protocol) throws InterruptedException {
+        var server = server(protocol, (_, _) -> DeliveryResult.accepted());
+        var calls = new AtomicInteger();
+        try (var client = exporter(protocol, server).withHeaders(() -> {
+            if (calls.incrementAndGet() == 1) {
+                throw new IllegalStateException("no token");
+            }
+            return Map.of("authorization", "Bearer token");
+        }).open()) {
+            assertThat(client.export(EMPTY)).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
+                assertThat(rejected.isRetryable()).isTrue();
+                assertThat(rejected.message()).contains("no token");
+            });
+            assertThat(client.export(EMPTY)).isInstanceOf(DeliveryResult.Accepted.class);
+        }
+    }
+
     private static OtlpServer server(OtlpProtocol protocol, SignalConsumer<TracesData> consumer) {
         return cleanup.server(Loopback.receiver(protocol).open(SignalConsumers.of(TRACES, consumer)));
     }

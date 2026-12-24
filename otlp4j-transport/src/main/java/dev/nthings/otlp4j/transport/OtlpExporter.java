@@ -125,8 +125,8 @@ public final class OtlpExporter implements ExporterFactory {
     }
 
     /// Takes headers that change, such as a token that expires, from `supplier`. Every export calls it, and concurrent
-    /// exports do so concurrently. Its headers win over the ones set here, and an invalid one fails the export for
-    /// good.
+    /// exports do so concurrently. Its headers win over the ones set here. When it throws or supplies an invalid header,
+    /// the export fails retryably, so a queue holds the telemetry until it is delivered or given up.
     public OtlpExporter withHeaders(Supplier<Map<String, String>> supplier) {
         return with(draft -> draft.headerSupplier = Objects.requireNonNull(supplier, "supplier"));
     }
