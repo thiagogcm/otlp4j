@@ -30,6 +30,11 @@
         </dependency>
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
+            <artifactId>otlp4j-components</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-transport</artifactId>
             <scope>test</scope>
         </dependency>

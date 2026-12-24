@@ -67,6 +67,7 @@ The sample redacts a user identifier, enriches resource attributes, filters span
 | Filter, transform, or export one signal                           | [Typed pipelines](docs/pipelines.md)       |
 | Receive OTLP, share components, or connect signals                | [Gateway graphs](docs/gateways.md)         |
 | Configure memory limiting, routing, or metrics derived from spans | [Built-in components](docs/components.md)  |
+| Keep only some of the traces                                      | [Sampling traces](docs/sampling.md)        |
 | Construct or inspect telemetry batches                            | [Domain model](docs/model.md)              |
 | Connect OpenTelemetry Java instrumentation                        | [SDK integration](docs/sdk-integration.md) |
 
