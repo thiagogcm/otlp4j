@@ -8,10 +8,10 @@ The spans describe the gateway's work. They are separate from the spans that you
 
 The gateway reads and writes [W3C trace context](https://www.w3.org/TR/trace-context/) in the `traceparent` and `tracestate` headers. A sender that traces its own exports therefore sees the gateway in its trace, and so does the destination.
 
-| Span | Kind | Covers | Parent |
-| --- | --- | --- | --- |
+| Span               | Kind   | Covers                                                       | Parent                                                  |
+| ------------------ | ------ | ------------------------------------------------------------ | ------------------------------------------------------- |
 | `receive <signal>` | Server | An admitted request, from before it is decoded to its result | The span that the sender names in `traceparent`, if any |
-| `export <signal>` | Client | One export with all its attempts | The span of the request, when it carries one |
+| `export <signal>`  | Client | One export with all its attempts                             | The span of the request, when it carries one            |
 
 A queue merges requests. An export that carries several requests has no single parent, so it starts a trace of its own and links to the span of each request:
 
@@ -36,19 +36,19 @@ Some exports have neither a parent nor a link:
 - telemetry that a connector derives, such as [span metrics](components.md#span-metrics)
 - telemetry that a [queue on disk](queues.md#persistence) recovered after a restart, because the queue keeps trace context only in memory
 
-When no queue is involved, such an export takes the current OpenTelemetry span of the calling thread as its parent. An `OtlpExporter` that you own therefore joins the trace of the code that calls it.
+When no queue is involved, such an export takes the current OpenTelemetry span of the calling thread as its parent. An [`OtlpClient`](transport.md#use-a-client-or-server-without-a-gateway) therefore joins the trace of the code that calls it.
 
 ## Attributes
 
-| Attribute | On | Meaning |
-| --- | --- | --- |
-| `otlp4j.component` | Both | Component id, such as `otlp/in` |
-| `otlp4j.signal` | Both | `traces`, `metrics`, `logs`, or `profiles` |
-| `otlp4j.items` | Both | Spans, data points, log records, or profiles in the request |
-| `otlp4j.bytes` | Both | Size of the request before compression |
-| `otlp4j.outcome` | Both | `accepted`, `retryable`, or `permanent`, as in the [metrics](metrics.md#instruments) |
-| `otlp4j.rejected.items` | Both | Items that a partial success rejected |
-| `otlp4j.reason` | Rejections | Where the failure happened, such as `downstream`, `timeout`, or `local_failure` |
+| Attribute               | On         | Meaning                                                                              |
+| ----------------------- | ---------- | ------------------------------------------------------------------------------------ |
+| `otlp4j.component`      | Both       | Component id, such as `otlp/in`                                                      |
+| `otlp4j.signal`         | Both       | `traces`, `metrics`, `logs`, or `profiles`                                           |
+| `otlp4j.items`          | Both       | Spans, data points, log records, or profiles in the request                          |
+| `otlp4j.bytes`          | Both       | Size of the request before compression                                               |
+| `otlp4j.outcome`        | Both       | `accepted`, `retryable`, or `permanent`, as in the [metrics](metrics.md#instruments) |
+| `otlp4j.rejected.items` | Both       | Items that a partial success rejected                                                |
+| `otlp4j.reason`         | Rejections | Where the failure happened, such as `downstream`, `timeout`, or `local_failure`      |
 
 A rejection sets the span status to error, with the message that the sender gets, and records its cause. A `retry` event on an export has the failure of the attempt before it in `otlp4j.failure`. A redelivery from the queue is a new export, with a span of its own.
 
@@ -67,4 +67,4 @@ SdkTracerProvider.builder().setSampler(Sampler.parentBased(Sampler.traceIdRatioB
 
 OpenTelemetry keeps at most 128 links per span by default. To see every request of a larger batch, raise the limit with `setMaxNumberOfLinks` in the provider's `SpanLimits`.
 
-Do not list `traceparent` in [`forwardHeaders`](exporting.md#forward-client-headers). The export replaces it with its own, and the queue could no longer merge requests from different traces.
+Do not name `traceparent` in [`withForwardedHeaders`](exporting.md#forward-client-headers). The export replaces it with its own, and the queue could no longer merge requests from different traces.

@@ -6,21 +6,21 @@ otlp4j combines a protocol-neutral processing runtime with bundled OTLP transpor
 
 Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where the suffix is the artifact name without `otlp4j-`.
 
-| Module | Responsibility | Application use |
-| --- | --- | --- |
-| `otlp4j-model` | Immutable telemetry records and common values | Construct and inspect batches |
-| `otlp4j-core` | Typed signals, payloads, contexts, results, policies, the delivery queue, and component contracts | Implement processing and extensions |
-| `otlp4j-service` | Pipeline and gateway builders, validation, and lifecycle | Assemble and own processing runtimes |
-| `otlp4j-transport` | OTLP receivers and exporters | Exchange telemetry over gRPC or HTTP |
-| `otlp4j-components` | Built-in processors and the span metrics connector | Add configured processing stages |
-| `otlp4j-opentelemetry` | Adapters for the official Java SDK's exporters, and for the metrics and spans of a gateway | Feed local inputs from instrumentation; [observe a gateway](observability.md) |
-| `otlp4j-codec` | Domain/protobuf conversion, OTLP/JSON decoding, and wire-payload reuse | Internal implementation dependency |
-| `otlp4j-proto` | Generated protobuf messages and gRPC services | Internal implementation dependency |
-| `otlp4j-samples` | Runnable examples and their tests | Learn and exercise complete flows |
-| `otlp4j-testing` | Telemetry fixtures, TLS certificates, and recording metrics | Repository test support |
-| `otlp4j-conformance` | Tests of whole gateways and exporters against other OTLP clients and servers | Verify wire behavior, on the JVM and as a native image |
-| `otlp4j-coverage` | Aggregate JaCoCo reporting | Inspect test coverage |
-| `otlp4j-benchmarks` | JMH marshalling and network-flow measurements | Optional `bench` profile |
+| Module                 | Responsibility                                                                                    | Application use                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `otlp4j-model`         | Immutable telemetry records and common values                                                     | Construct and inspect batches                                                 |
+| `otlp4j-core`          | Typed signals, payloads, contexts, results, policies, the delivery queue, and component contracts | Implement processing and extensions                                           |
+| `otlp4j-service`       | Pipeline and gateway builders, validation, and lifecycle                                          | Assemble and own processing runtimes                                          |
+| `otlp4j-transport`     | OTLP receivers and exporters                                                                      | Exchange telemetry over gRPC or HTTP                                          |
+| `otlp4j-components`    | Built-in processors and the span metrics connector                                                | Add configured processing stages                                              |
+| `otlp4j-opentelemetry` | Adapters for the official Java SDK's exporters, and for the metrics and spans of a gateway        | Feed local inputs from instrumentation; [observe a gateway](observability.md) |
+| `otlp4j-codec`         | Domain/protobuf conversion, OTLP/JSON decoding, and wire-payload reuse                            | Internal implementation dependency                                            |
+| `otlp4j-proto`         | Generated protobuf messages and gRPC services                                                     | Internal implementation dependency                                            |
+| `otlp4j-samples`       | Runnable examples and their tests                                                                 | Learn and exercise complete flows                                             |
+| `otlp4j-testing`       | Telemetry fixtures, TLS certificates, and recording metrics                                       | Repository test support                                                       |
+| `otlp4j-conformance`   | Tests of whole gateways and exporters against other OTLP clients and servers                      | Verify wire behavior, on the JVM and as a native image                        |
+| `otlp4j-coverage`      | Aggregate JaCoCo reporting                                                                        | Inspect test coverage                                                         |
+| `otlp4j-benchmarks`    | JMH marshalling and network-flow measurements                                                     | Optional `bench` profile                                                      |
 
 ## Dependency direction
 
@@ -49,13 +49,13 @@ The model and core have no protobuf, network, service, or official SDK dependenc
 
 ## Composition and execution
 
-`Pipeline<T>` creates a typed application input and an ordered processor chain terminating in one or more exporters. It is a one-pipeline gateway and owns that gateway's runtime.
+`Pipeline<T>` has a typed application input and an ordered chain of processors that ends in one or more exporters. It is a gateway with one pipeline.
 
-`Gateway.builder()` adds named components and multiple pipelines. A receiver can feed several paths, exporters can be shared, and a connector can carry data from one signal pipeline to another.
+`Gateway.builder()` adds receivers, connectors, and multiple pipelines. A receiver can feed several paths, exporters can be shared, and a connector can carry data from one signal pipeline to another.
 
 Every pipeline is a chain from its sources, through its processors, to its sinks, and pipelines meet only at the components they share. The builder therefore compiles pipelines directly: it orders them by their connector dependencies, rejects a connector cycle, and builds each chain from its sinks back to its head, so every component is created after everything downstream of it. That creation order is the start order, and its reverse is the flush and shutdown order. Validation happens before component construction.
 
-Factory registrations create signal-specific consumers. A processor receives its downstream consumer at creation; a receiver is attached to its downstream route. Shared transports can expose several signal facets backed by one wire owner.
+Factories create components for one signal at a time. A processor and a connector get what comes after them when they are created, and a receiver gets the consumers of all its signals. The exporters that one factory creates for several signals share their connections.
 
 For wiring examples, use [Pipelines](pipelines.md) and [Gateways](gateways.md). For ordering, rollback, and ownership, use [Delivery and lifecycle](delivery.md).
 
@@ -70,7 +70,7 @@ sequenceDiagram
     participant Endpoint as ExportEndpoint
     participant Chain as Processors
     participant Queue as QueuedExporter
-    participant Client as OtlpClient
+    participant Client as ExportClient
     participant Destination
     Sender->>Server: Encoded request
     Server->>Endpoint: Headers and body
@@ -88,22 +88,22 @@ sequenceDiagram
 
 Each step belongs to one package, which knows nothing of the steps around it but their contracts:
 
-| Step | Package | Starting point |
-| --- | --- | --- |
-| Speak the protocol to senders | `transport.internal.server` | `WireServer`, with one implementation per protocol |
-| Admit, decode, and answer | `transport.internal.server` | `ExportEndpoint`, which both protocols share |
-| Convert between protobuf or JSON and the model | `codec` | `ExportRequests` |
-| Validate the graph, create its components, and run them | `service` | `GraphValidator`, `GraphAssembler`, `GatewayRuntime` |
-| Queue, batch, and redeliver | `core.delivery` | `DeliveryQueue`, which coordinates the other classes of the package |
-| Keep queued payloads in memory or on disk | `core.delivery.storage` | `QueueStorage` |
-| Encode a payload before it is queued | `transport.internal.queue` | `EncodingExporter` |
-| Send, and retry on the wire | `transport.internal.client` | `OtlpClient`, over a `Wire` per protocol |
+| Step                                                    | Package                     | Starting point                                                      |
+| ------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------- |
+| Speak the protocol to senders                           | `transport.internal.server` | `WireServer`, with one implementation per protocol                  |
+| Admit, decode, and answer                               | `transport.internal.server` | `ExportEndpoint`, which both protocols share                        |
+| Convert between protobuf or JSON and the model          | `codec`                     | `ExportRequests`                                                    |
+| Validate the graph, create its components, and run them | `service`                   | `GraphValidator`, `GraphAssembler`, `Gateway`                       |
+| Queue, batch, and redeliver                             | `core.delivery`             | `DeliveryQueue`, which coordinates the other classes of the package |
+| Keep queued payloads in memory or on disk               | `core.delivery.storage`     | `QueueStorage`                                                      |
+| Encode a payload before it is queued                    | `transport.internal.queue`  | `EncodingExporter`                                                  |
+| Send, and retry on the wire                             | `transport.internal.client` | `ExportClient`, over a `Wire` per protocol                          |
 
 Transport uses grpc-java for OTLP/gRPC and Netty for OTLP/HTTP. Neither appears in the public configuration or the consumer contracts. Virtual threads run received requests, lifecycle calls, and delivery workers, so a consumer may block without stalling a connection.
 
 ## Payloads and wire fidelity
 
-`Payload<T>` is the consumer boundary. It exposes a descriptor, domain data, item count, and the attributes of its resources. Applications work with that contract and the [immutable model](model.md), without generated messages.
+`Payload<T>` is the consumer boundary. It exposes a signal, domain data, item count, and the attributes of its resources. Applications work with that contract and the [immutable model](model.md), without generated messages.
 
 Received payloads can retain a parsed protobuf request. Metadata routing and forwarding reuse that request without constructing the domain batch, unless a [filter](components.md#filtering-and-routing) must drop some of a payload's resource groups. This is protobuf-object reuse, not a promise of zero-copy networking or identical complete request bytes.
 
@@ -111,12 +111,12 @@ A transform that returns a different batch replaces the domain data and causes e
 
 The OTLP exporter encodes a payload before queueing it and drops the parsed request. The exporter queue then works on encoded bytes:
 
-| Operation | Traces, metrics, and logs | Profiles |
-| --- | --- | --- |
-| Merge payloads into a request | Concatenate the encoded requests, which protobuf defines as merging them. Unknown fields are kept | Decode, merge, and encode with one dictionary |
-| Split a payload above the size limit | Decode, split, and encode each part | The same |
-| Keep a payload on disk, when configured | Write and read the same bytes | The same |
-| Redeliver a request | Send the same bytes | The same |
+| Operation                               | Traces, metrics, and logs                                                                         | Profiles                                      |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Merge payloads into a request           | Concatenate the encoded requests, which protobuf defines as merging them. Unknown fields are kept | Decode, merge, and encode with one dictionary |
+| Split a payload above the size limit    | Decode, split, and encode each part                                                               | The same                                      |
+| Keep a payload on disk, when configured | Write and read the same bytes                                                                     | The same                                      |
+| Redeliver a request                     | Send the same bytes                                                                               | The same                                      |
 
 Profiles follow the same rules outside the queue, with one more step in each conversion: decoding resolves references into the request's shared dictionary, and encoding builds a new dictionary for the batch. See [Profiles](model.md#profiles).
 
@@ -130,8 +130,8 @@ Some implementation dependencies are automatic modules, including dependencies o
 
 ## Extension and visibility boundaries
 
-New receiver, processor, exporter, and connector factories implement the core contracts. The gateway builder assembles them without requiring a transport-specific implementation. Configuration belongs to the component and uses `ComponentConfig`; delivery outcomes use core result types. To write one, see [Extending otlp4j](extending.md).
+New receiver, processor, exporter, and connector factories implement the core contracts. The gateway builder assembles them without requiring a transport-specific implementation. A factory holds the settings of its components as an immutable value; delivery outcomes use core result types. To write one, see [Extending otlp4j](extending.md).
 
-An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Exporter queues](queues.md). The owner supplies a sizer that weighs payloads and a codec that encodes them for the disk, which keeps core free of protobuf.
+An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Exporter queues](queues.md). The owner supplies a codec that weighs payloads and encodes them for the disk, which keeps core free of protobuf.
 
 `GatewayMetrics` and `GatewayTracing` let components report on themselves without choosing a monitoring backend, and do nothing by default. The `otlp4j-opentelemetry` module implements both with the OpenTelemetry API, so core and transport do not depend on it. A `TraceContext` travels in the `ConsumeContext` and through the queue, which is how the span of an export finds the requests it carries.
