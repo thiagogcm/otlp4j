@@ -95,6 +95,19 @@ A native image can build and still fail when it runs, because it has no reflecti
 
 When a native test fails and its JVM counterpart passes, prefer a direct call over reflection. Where a dependency leaves no such choice, add reachability metadata under the module's `META-INF/native-image/`.
 
+The metadata of the transport also covers types that Netty lists in its own JARs. The Maven and Gradle plugins for native images take metadata from [GraalVM's repository](https://github.com/oracle/graalvm-reachability-metadata) by default, and for several Netty and gRPC JARs the repository replaces what the JAR lists with less.
+
+The conformance image is strict (`--exact-reachability-metadata`) for the transport and these libraries, so a missing type ends the run. Channel handlers are the exception: when the metadata lacks a handler, Netty skips its events without an error, the traffic stops, and the tests fail or hang. After you add a handler that overrides an event method, or upgrade Netty or gRPC, make sure that the metadata lists the handler's class.
+
+To see every other missing type in one run, start the image that the native run built again, in the mode that only warns:
+
+```sh
+cd otlp4j-conformance
+target/native-tests -XX:MissingRegistrationReportingMode=Warn \
+  -Djunit.platform.listeners.uid.tracking.output.dir=target/maven-surefire-plugin-test-ids \
+  --xml-output-dir target/native-test-reports
+```
+
 ## Maintain the guides
 
 Organize documentation around readers' decisions and tasks, following the reader focus of [ISO 24495-1's plain-language principles](https://www.iplfederation.org/iso-standard/). Keep current behavior and practical limits easy to locate and apply.
