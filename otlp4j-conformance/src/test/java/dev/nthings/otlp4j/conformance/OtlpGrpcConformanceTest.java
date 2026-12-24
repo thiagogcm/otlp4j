@@ -119,6 +119,36 @@ class OtlpGrpcConformanceTest {
         }
     }
 
+    /// 8 MiB of zeros are 8 KiB in gzip. `RESOURCE_EXHAUSTED` tells that the receiver inflated them up to the limit on
+    /// one request.
+    @Test
+    void gzipRequestIsInflatedOnlyAsFarAsThereIsRoom() throws InterruptedException {
+        var admitted = new CountDownLatch(1);
+        var release = new CompletableFuture<Void>();
+        try (var client = client(
+                receiver().withMaxInFlightBytes(64 * 1024).withMaxRequestBytes(4 * 1024 * 1024), ClientTls.PLAINTEXT,
+                (_, _) -> {
+                    admitted.countDown();
+                    release.join();
+                    return DeliveryResult.accepted();
+                })) {
+            var zeros = new byte[8 * 1024 * 1024];
+            var gzip = CallOptions.DEFAULT.withCompression("gzip");
+            var held = CompletableFuture.supplyAsync(() -> client.export(TRACES), Thread::startVirtualThread);
+            admitted.await();
+
+            assertThat(client.export(TRACES, zeros, new Metadata(), gzip).code()).isEqualTo(Status.Code.UNAVAILABLE);
+
+            release.complete(null);
+            assertThat(held.join().code()).isEqualTo(Status.Code.OK);
+            assertThat(client.export(TRACES, zeros, new Metadata(), gzip).code())
+                    .isEqualTo(Status.Code.RESOURCE_EXHAUSTED);
+            assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.OK);
+        } finally {
+            release.complete(null);
+        }
+    }
+
     @Test
     void oversizedPayloadReturnsResourceExhausted() {
         try (var client = client(

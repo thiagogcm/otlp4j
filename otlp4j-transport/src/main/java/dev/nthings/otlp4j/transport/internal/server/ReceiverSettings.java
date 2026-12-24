@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 /// @param maxRequestBytes     the largest request, after decompression
 /// @param requestTimeout      the longest time a request may take, whatever the client asks for
 /// @param maxInFlightRequests the most requests served at a time, or `0` for no limit
-/// @param maxInFlightBytes    the most decoded bytes of requests served at a time, or `0` for no limit
+/// @param maxInFlightBytes    the most decompressed bytes of requests served at a time, or `0` for no limit
 /// @param retryAfter          the wait asked of a client that is refused at those limits, or null
 public record ReceiverSettings(
         OtlpProtocol protocol,

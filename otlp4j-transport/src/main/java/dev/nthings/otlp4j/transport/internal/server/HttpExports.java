@@ -68,25 +68,32 @@ final class HttpExports {
                 : new Opened.Export(endpoint, headers, ByteBufUtil.getBytes(request.content()));
     }
 
-    /// Inflates the body when it is compressed, and has the endpoint serve it.
+    /// Inflates the body when it is compressed, as far as the receiver has room, and has the endpoint serve it.
     ///
     /// @param abandoned completes when nobody waits for the answer any more
     HttpAnswer run(Opened.Export export, WireEncoding encoding, CompletionStage<?> abandoned) {
-        var body = export.body();
-        if (isGzip(export.headers())) {
-            var max = settings.maxRequestBytes();
-            try (var inflated = new GZIPInputStream(new ByteArrayInputStream(body))) {
-                body = inflated.readNBytes(max);
-                if (inflated.read() != -1) {
-                    return tooLarge();
+        var endpoint = export.endpoint();
+        try (var permit = endpoint.admit()) {
+            var body = export.body();
+            if (isGzip(export.headers())) {
+                var max = settings.maxRequestBytes();
+                try (var inflated = permit.reserving(new GZIPInputStream(new ByteArrayInputStream(body)))) {
+                    body = inflated.readNBytes(max);
+                    if (inflated.read() != -1) {
+                        return tooLarge();
+                    }
                 }
-            } catch (IOException e) {
-                return HttpAnswer.error(
-                        HttpResponseStatus.BAD_REQUEST, "could not read the request body: " + e.getMessage());
+            } else {
+                permit.reserve(body.length);
             }
+            return HttpAnswer.of(
+                    endpoint.serve(export.headers(), body, encoding, settings.requestTimeout(), abandoned));
+        } catch (AtCapacityException e) {
+            return HttpAnswer.of(endpoint.atCapacity());
+        } catch (IOException e) {
+            return HttpAnswer.error(
+                    HttpResponseStatus.BAD_REQUEST, "could not read the request body: " + e.getMessage());
         }
-        return HttpAnswer.of(
-                export.endpoint().serve(export.headers(), body, encoding, settings.requestTimeout(), abandoned));
     }
 
     HttpAnswer tooLarge() {

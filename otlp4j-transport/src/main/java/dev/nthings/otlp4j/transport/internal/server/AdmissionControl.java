@@ -2,15 +2,20 @@ package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 
-/// Caps the requests and the decoded bytes that a receiver has in flight, across its connections, and
+/// Caps the requests and the decompressed bytes that a receiver has in flight, across its connections, and
 /// reports them. A cap of `0` is no cap.
 ///
-/// A request is always admitted when no other is in flight, so one larger than the byte cap gets through.
+/// A request is admitted before its body is decompressed, since a few compressed bytes can stand for many. The
+/// body then reserves room as it is read, and a request that finds none left gives its place back.
+///
+/// A request that is alone in flight always gets room, so one larger than the byte cap gets through.
 final class AdmissionControl implements AutoCloseable {
 
     private final int maxRequests;
@@ -30,26 +35,26 @@ final class AdmissionControl implements AutoCloseable {
                 "requests rejected at admission because the receiver was at capacity", attributes);
         this.gauges = List.of(
                 metrics.gauge("otlp4j.receiver.admission.in_flight.requests", "{request}",
-                        "decoded export requests currently admitted and in flight", attributes, this::inFlightRequests),
+                        "export requests currently admitted and in flight", attributes, this::inFlightRequests),
                 metrics.gauge("otlp4j.receiver.admission.in_flight.bytes", "By",
-                        "decoded request bytes currently admitted and in flight", attributes, this::inFlightBytes));
+                        "decompressed request bytes currently admitted and in flight", attributes,
+                        this::inFlightBytes));
     }
 
-    /// Admits a request of `size` decoded bytes, or returns null when the receiver is at capacity.
-    synchronized @Nullable Permit tryAcquire(long size) {
-        var full = maxRequests > 0 && requests >= maxRequests || maxBytes > 0 && bytes + size > maxBytes;
-        if (full && requests > 0) {
-            rejected.add(1);
-            return null;
+    /// Admits a request, whose body has yet to reserve its room.
+    ///
+    /// @throws AtCapacityException when a cap is reached already
+    synchronized Permit admit() throws AtCapacityException {
+        if (maxRequests > 0 && requests >= maxRequests || maxBytes > 0 && bytes >= maxBytes) {
+            throw refusal();
         }
         requests++;
-        bytes += size;
-        return new Permit(size);
+        return new Permit();
     }
 
-    private synchronized void release(long size) {
-        requests--;
-        bytes -= size;
+    private AtCapacityException refusal() {
+        rejected.add(1);
+        return new AtCapacityException();
     }
 
     /// The wait to ask of a client that was refused, or null for none.
@@ -71,20 +76,61 @@ final class AdmissionControl implements AutoCloseable {
         gauges.forEach(GatewayMetrics.Registration::close);
     }
 
-    /// The place of one admitted request, given back by the first [#close()].
+    /// The place of one admitted request and the room for its body, given back by the first [#close()].
     final class Permit implements AutoCloseable {
 
-        private final long size;
-        private final AtomicBoolean released = new AtomicBoolean();
+        private long size;
+        private boolean closed;
 
-        private Permit(long size) {
-            this.size = size;
+        private Permit() {}
+
+        /// Reserves room for `more` bytes of the body.
+        ///
+        /// @throws AtCapacityException when there is none, which closes this permit. Of several requests that
+        ///                             compete for the last room, one therefore always gets it
+        void reserve(long more) throws AtCapacityException {
+            synchronized (AdmissionControl.this) {
+                if (maxBytes > 0 && bytes + more > maxBytes && requests > 1) {
+                    close();
+                    throw refusal();
+                }
+                size += more;
+                bytes += more;
+            }
+        }
+
+        /// `body` as a stream that reserves room for the bytes read from it, and that fails with an
+        /// [AtCapacityException] when there is none.
+        InputStream reserving(InputStream body) {
+            return new FilterInputStream(body) {
+                @Override
+                public int read() throws IOException {
+                    var next = super.read();
+                    if (next != -1) {
+                        reserve(1);
+                    }
+                    return next;
+                }
+
+                @Override
+                public int read(byte[] into, int offset, int length) throws IOException {
+                    var count = super.read(into, offset, length);
+                    if (count > 0) {
+                        reserve(count);
+                    }
+                    return count;
+                }
+            };
         }
 
         @Override
         public void close() {
-            if (released.compareAndSet(false, true)) {
-                release(size);
+            synchronized (AdmissionControl.this) {
+                if (!closed) {
+                    closed = true;
+                    requests--;
+                    bytes -= size;
+                }
             }
         }
     }

@@ -38,9 +38,9 @@ Register it in a [gateway](gateways.md#receive-and-forward-otlp), or open it [wi
 
 `withMaxInFlightRequests` and `withMaxInFlightBytes` protect the process from more work than it can handle. A request beyond them is refused before it is decoded, and its sender may try again. A request that is alone in the receiver is always admitted, even when it is larger than the limit in bytes, as long as it is not larger than one request may be.
 
-A request counts until it is answered. These limits therefore do not cover the telemetry in an [exporter queue](queues.md#memory), nor all network buffers.
+The receiver decompresses gzip requests without any setting, and 64 KiB of gzip can expand to 64 MiB. It therefore admits a request before it decompresses it, and stops decompressing once the limit in bytes is reached. Neither limit is set by default. Set `withMaxInFlightBytes` on a receiver that accepts telemetry from other machines. The receiver does not compress its responses.
 
-The receiver decompresses gzip requests without any setting. It does not compress its responses.
+A request counts from its admission until it is answered. These limits therefore do not cover the telemetry in an [exporter queue](queues.md#memory), nor the network buffers, which hold each request as it was sent until all of it has arrived.
 
 ## Time limits
 
