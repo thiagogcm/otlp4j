@@ -72,9 +72,6 @@
                             <metadataRepository>
                                 <enabled>true</enabled>
                             </metadataRepository>
-                            <buildArgs>
-                                <buildArg>--no-fallback</buildArg>
-                            </buildArgs>
                         </configuration>
                     </plugin>
                 </plugins>
