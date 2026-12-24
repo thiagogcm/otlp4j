@@ -28,7 +28,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /// Serves the export requests of one signal, whichever protocol carried them: it admits, decodes and dispatches
-/// each, and tells the protocol what to [reply][Reply]. In between, the protocol reads the body with the permit.
+/// each, and tells the protocol what to [reply][Reply]. In between, the protocol receives the body with the permit.
 final class ExportEndpoint<T extends SignalData> {
 
     private static final Logger log = LoggerFactory.getLogger(ExportEndpoint.class);
@@ -90,11 +90,11 @@ final class ExportEndpoint<T extends SignalData> {
                 : null;
     }
 
-    /// Admits a request before its body is read or decompressed. The caller closes the permit once the request
-    /// is served.
+    /// Admits a request whose body is yet to arrive. The caller has the permit reserve room for the body as it
+    /// arrives and is decompressed, and closes the permit once the request is served or given up.
     ///
-    /// @throws AtCapacityException when the receiver has no room, which also ends the reading of a body that
-    ///                             [reserves][AdmissionControl.Permit#reserving] it. Its reply is [#atCapacity()]
+    /// @throws AtCapacityException when the receiver has no room, as when it runs out of it later. The reply to
+    ///                             both is [#atCapacity()]
     AdmissionControl.Permit admit() throws AtCapacityException {
         return admission.admit();
     }
@@ -105,6 +105,11 @@ final class ExportEndpoint<T extends SignalData> {
                 "receiver {} is at capacity with {} requests and {} bytes in flight, and refused a {} request",
                 receiver, admission.inFlightRequests(), admission.inFlightBytes(), signal);
         return new Reply.AtCapacity(admission.retryAfter());
+    }
+
+    /// The reply to a request whose body could not be read because of `failure`, for example for lack of memory.
+    Reply failed(Error failure) {
+        return refused(source.rejection(failure));
     }
 
     /// Serves one admitted request and waits for its result.
@@ -147,13 +152,16 @@ final class ExportEndpoint<T extends SignalData> {
     }
 
     private Reply reply(DeliveryResult result, WireEncoding encoding) {
-        if (result instanceof DeliveryResult.Rejected rejection) {
-            // Only the failure of a component is a fault to find, and its stack trace says where.
-            refused.warn(log)
-                    .setCause(rejection.reason() == DeliveryReason.LOCAL_FAILURE ? rejection.cause() : null)
-                    .log("receiver {} refused a {} request: {}", receiver, signal, rejection.message());
-            return new Reply.Refused(rejection);
-        }
-        return new Reply.Answered(ExportResponses.encode(signal, result, encoding));
+        return result instanceof DeliveryResult.Rejected rejection
+                ? refused(rejection)
+                : new Reply.Answered(ExportResponses.encode(signal, result, encoding));
+    }
+
+    private Reply refused(DeliveryResult.Rejected rejection) {
+        // Only the failure of a component is a fault to find, and its stack trace says where.
+        refused.warn(log)
+                .setCause(rejection.reason() == DeliveryReason.LOCAL_FAILURE ? rejection.cause() : null)
+                .log("receiver {} refused a {} request: {}", receiver, signal, rejection.message());
+        return new Reply.Refused(rejection);
     }
 }

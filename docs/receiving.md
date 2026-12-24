@@ -16,7 +16,7 @@ Protocols, paths, and TLS work the same for receivers and exporters. See [OTLP t
 | `withMaxRequestBytes`       | 64 MiB                 | Largest request, after decompression                                      |
 | `withRequestTimeout`        | 30 seconds             | [Longest time](#time-limits) one request may take                         |
 | `withMaxInFlightRequests`   | `0`, no limit          | Requests in progress at the same time                                     |
-| `withMaxInFlightBytes`      | `0`, no limit          | Decompressed bytes in progress at the same time                           |
+| `withMaxInFlightBytes`      | `0`, no limit          | Bytes of requests in progress at the same time                            |
 | `withRetryAfter`            | Absent                 | How long a sender refused by those two limits is told to wait             |
 
 This receiver limits concurrent work and tells senders how long to wait when it is at capacity:
@@ -38,9 +38,11 @@ Register it in a [gateway](gateways.md#receive-and-forward-otlp), or open it [wi
 
 `withMaxInFlightRequests` and `withMaxInFlightBytes` protect the process from more work than it can handle. A request beyond them is refused before it is decoded, and its sender may try again. A request that is alone in the receiver is always admitted, even when it is larger than the limit in bytes, as long as it is not larger than one request may be.
 
-The receiver decompresses gzip requests without any setting, and 64 KiB of gzip can expand to 64 MiB. It therefore admits a request before it decompresses it, and stops decompressing once the limit in bytes is reached. Neither limit is set by default. Set `withMaxInFlightBytes` on a receiver that accepts telemetry from other machines. The receiver does not compress its responses.
+A request counts from its first bytes until it is answered. Each part of it takes room as it arrives, and the request is refused at the part that finds none. A slow sender therefore keeps its room until the [time limit](#time-limits). The limits do not cover the telemetry in an [exporter queue](queues.md#memory).
 
-A request counts from its admission until it is answered. These limits therefore do not cover the telemetry in an [exporter queue](queues.md#memory), nor the network buffers, which hold each request as it was sent until all of it has arrived.
+The receiver decompresses gzip requests without any setting, and 64 KiB of gzip can expand to 64 MiB. The limit in bytes therefore also applies to the decompressed request, and the receiver stops decompressing once it is reached. The receiver does not compress its responses.
+
+Neither limit is set by default. Set `withMaxInFlightBytes` on a receiver that accepts telemetry from other machines.
 
 ## Time limits
 

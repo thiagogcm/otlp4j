@@ -9,11 +9,12 @@ import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/// Caps the requests and the decompressed bytes that a receiver has in flight, across its connections, and
-/// reports them. A cap of `0` is no cap.
+/// Caps the requests and the bytes that a receiver has in flight, across its connections, and reports them. A
+/// cap of `0` is no cap.
 ///
-/// A request is admitted before its body is decompressed, since a few compressed bytes can stand for many. The
-/// body then reserves room as it is read, and a request that finds none left gives its place back.
+/// A request is admitted before its body arrives, which then reserves room for every part that does. One that is
+/// compressed goes on reserving while it is decompressed, since a few compressed bytes can stand for many. A
+/// request that finds no room left gives its place back.
 ///
 /// A request that is alone in flight always gets room, so one larger than the byte cap gets through.
 final class AdmissionControl implements AutoCloseable {
@@ -37,11 +38,11 @@ final class AdmissionControl implements AutoCloseable {
                 metrics.gauge("otlp4j.receiver.admission.in_flight.requests", "{request}",
                         "export requests currently admitted and in flight", attributes, this::inFlightRequests),
                 metrics.gauge("otlp4j.receiver.admission.in_flight.bytes", "By",
-                        "decompressed request bytes currently admitted and in flight", attributes,
+                        "request bytes that have arrived, or been decompressed, and are in flight", attributes,
                         this::inFlightBytes));
     }
 
-    /// Admits a request, whose body has yet to reserve its room.
+    /// Admits a request, whose body has yet to arrive.
     ///
     /// @throws AtCapacityException when a cap is reached already
     synchronized Permit admit() throws AtCapacityException {
@@ -84,30 +85,38 @@ final class AdmissionControl implements AutoCloseable {
 
         private Permit() {}
 
-        /// Reserves room for `more` bytes of the body.
+        /// Reserves room for `total` bytes of the body, which include those it has room for already. Once the
+        /// permit is closed this does nothing.
         ///
         /// @throws AtCapacityException when there is none, which closes this permit. Of several requests that
         ///                             compete for the last room, one therefore always gets it
-        void reserve(long more) throws AtCapacityException {
+        void reserve(long total) throws AtCapacityException {
             synchronized (AdmissionControl.this) {
+                var more = total - size;
+                if (closed || more <= 0) {
+                    return;
+                }
                 if (maxBytes > 0 && bytes + more > maxBytes && requests > 1) {
                     close();
                     throw refusal();
                 }
-                size += more;
+                size = total;
                 bytes += more;
             }
         }
 
-        /// `body` as a stream that reserves room for the bytes read from it, and that fails with an
-        /// [AtCapacityException] when there is none.
+        /// `body`, which has arrived, as a stream that reserves room for what is read from it beyond the bytes
+        /// that arrived. It fails with an [AtCapacityException] when there is none.
         InputStream reserving(InputStream body) {
             return new FilterInputStream(body) {
+
+                private long total;
+
                 @Override
                 public int read() throws IOException {
                     var next = super.read();
                     if (next != -1) {
-                        reserve(1);
+                        reserve(++total);
                     }
                     return next;
                 }
@@ -116,7 +125,8 @@ final class AdmissionControl implements AutoCloseable {
                 public int read(byte[] into, int offset, int length) throws IOException {
                     var count = super.read(into, offset, length);
                     if (count > 0) {
-                        reserve(count);
+                        total += count;
+                        reserve(total);
                     }
                     return count;
                 }
