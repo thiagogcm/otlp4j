@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.transport;
 
-import dev.nthings.otlp4j.service.GatewayRuntime;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.extension.AfterAllCallback;
@@ -22,16 +21,10 @@ final class WireCleanup implements AfterEachCallback, AfterAllCallback {
         return client;
     }
 
-    /// Stops `receiver` when the test class finishes.
-    OtlpReceiver receiver(OtlpReceiver receiver) {
-        servers.add(receiver);
-        return receiver;
-    }
-
-    /// Stops `runtime` when the test class finishes.
-    GatewayRuntime runtime(GatewayRuntime runtime) {
-        servers.add(runtime);
-        return runtime;
+    /// Closes `server`, a receiver or a gateway, when the test class finishes.
+    <T extends AutoCloseable> T server(T server) {
+        servers.add(server);
+        return server;
     }
 
     @Override

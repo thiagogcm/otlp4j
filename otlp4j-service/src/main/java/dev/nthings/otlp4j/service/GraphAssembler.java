@@ -2,45 +2,46 @@ package dev.nthings.otlp4j.service;
 
 import dev.nthings.otlp4j.core.component.Component;
 import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.component.Connector;
-import dev.nthings.otlp4j.core.component.CreateContext;
-import dev.nthings.otlp4j.core.component.SharedComponents;
+import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.core.signal.SignalPair;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
+import dev.nthings.otlp4j.model.SignalData;
+import dev.nthings.otlp4j.service.internal.ApplicationInput;
 import dev.nthings.otlp4j.service.internal.FanOutConsumer;
+import java.time.Clock;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
-/// Creates the components of a validated [Topology], each after everything downstream of it, because a
-/// component is handed the consumer it feeds.
+/// Creates the components of a validated [Topology], each after everything downstream of it, because a component is
+/// handed the consumer it feeds.
 ///
-/// Every consumer passes through [SignalConsumer#guarded], so a component that fails answers with a
-/// rejection instead of an exception.
+/// Every consumer is made a [Downstream], so a component that fails answers with a rejection instead of an exception.
 final class GraphAssembler {
 
-    private record ExporterFacet(ExporterHandle exporter, SignalDescriptor<?> signal) {}
+    private record ExporterFacet(ExporterHandle exporter, Signal<?> signal) {}
 
     private final Topology topology;
-    private final ComponentContext base;
-    private final Map<ComponentKind, SharedComponents> shared = new EnumMap<>(ComponentKind.class);
+    private final GatewayMetrics metrics;
+    private final GatewayTracing tracing;
+    private final Clock clock;
     private final List<ComponentRef> created = new ArrayList<>();
-    private final Map<PipelineId, SignalConsumer<?>> heads = new HashMap<>();
-    private final Map<ExporterFacet, SignalConsumer<?>> exporters = new HashMap<>();
-    private final Map<ConnectorHandle, SignalConsumer<?>> connectors = new HashMap<>();
+    private final Map<PipelineId, Downstream<?>> heads = new HashMap<>();
+    private final Map<ExporterHandle, ComponentContext> exporterContexts = new HashMap<>();
+    private final Map<ExporterFacet, Downstream<?>> exporters = new HashMap<>();
+    private final Map<ConnectorHandle<?, ?>, Downstream<?>> connectors = new HashMap<>();
 
-    GraphAssembler(Topology topology, ComponentContext base) {
+    GraphAssembler(Topology topology, GatewayMetrics metrics, GatewayTracing tracing, Clock clock) {
         this.topology = topology;
-        this.base = base;
+        this.metrics = metrics;
+        this.tracing = tracing;
+        this.clock = clock;
     }
 
     /// The components created so far, also after [#assemble()] has failed.
@@ -49,101 +50,98 @@ final class GraphAssembler {
     }
 
     void assemble() {
-        topology.downstreamFirst().forEach(this::pipeline);
-        topology.components(ReceiverHandle.class).forEach(this::receiver);
+        topology.downstreamFirst().forEach(pipeline -> pipeline(pipeline, pipeline.signal()));
+        for (var component : topology.components()) {
+            switch (component) {
+                case ReceiverHandle receiver -> receiver(receiver);
+                case InputHandle<?> input -> input(input);
+                case ExporterHandle _, ConnectorHandle<?, ?> _ -> { }
+            }
+        }
     }
 
-    private void pipeline(PipelineSpec pipeline) {
-        var signal = pipeline.signal();
-        var next = fanOut(pipeline.sinks().stream().<SignalConsumer<?>>map(sink -> switch (sink) {
+    private <T extends SignalData> void pipeline(PipelineSpec pipeline, Signal<T> signal) {
+        Downstream<T> next = fanOut(pipeline.sinks().stream().<Downstream<?>>map(sink -> switch (sink) {
             case ExporterHandle exporter -> exporter(exporter, signal);
-            case ConnectorHandle connector -> connector(connector, signal);
+            case ConnectorHandle<?, ?> connector -> connector(connector);
         }).toList());
-        for (var processor : pipeline.processors().reversed()) {
-            next = processor(processor, signal, next);
+        for (var stage : pipeline.stages().reversed()) {
+            next = register(stage.key(), stage.factory().create(context(stage.id()), signal, next));
         }
         heads.put(pipeline.id(), next);
     }
 
     private void receiver(ReceiverHandle receiver) {
-        var consumers = SignalConsumers.builder();
-        topology.fedBy(receiver).stream().map(PipelineSpec::signal).distinct()
-                .forEach(signal -> route(receiver, signal, consumers));
-        created.add(new ComponentRef(receiver.key(), receiver.create(context(receiver), consumers.build())));
+        var consumers = SignalConsumers.none();
+        for (var pipeline : topology.fedBy(receiver)) {
+            consumers = route(receiver, pipeline.signal(), consumers);
+        }
+        created.add(new ComponentRef(
+                receiver.key(), receiver.factory().create(context(receiver.id()), consumers)));
     }
 
-    private <T> void route(ReceiverHandle receiver, SignalDescriptor<T> signal, SignalConsumers.Builder consumers) {
-        consumers.add(signal, typed(headsFedBy(receiver, signal)));
+    private <T extends SignalData> SignalConsumers route(
+            ReceiverHandle receiver, Signal<T> signal, SignalConsumers consumers) {
+        return consumers.signals().contains(signal) ? consumers : consumers.with(signal, headsFedBy(receiver, signal));
+    }
+
+    private <T extends SignalData> void input(InputHandle<T> input) {
+        created.add(new ComponentRef(
+                input.key(), new ApplicationInput<>(headsFedBy(input, input.signal()), clock)));
     }
 
     /// One exporter per handle and signal, shared by every pipeline of that signal that ends in it.
-    private SignalConsumer<?> exporter(ExporterHandle handle, SignalDescriptor<?> signal) {
-        return exporters.computeIfAbsent(new ExporterFacet(handle, signal), _ -> createExporter(handle, signal));
+    private Downstream<?> exporter(ExporterHandle handle, Signal<?> signal) {
+        return exporters.computeIfAbsent(new ExporterFacet(handle, signal), _ -> register(handle.key(),
+                handle.factory().create(
+                        exporterContexts.computeIfAbsent(handle, exporter -> context(exporter.id())), signal)));
     }
 
-    private <T> SignalConsumer<T> createExporter(ExporterHandle handle, SignalDescriptor<T> signal) {
-        return register(handle, handle.create(context(handle), signal), signal);
+    /// One connector per handle.
+    private Downstream<?> connector(ConnectorHandle<?, ?> handle) {
+        return connectors.computeIfAbsent(handle, _ -> createConnector(handle));
     }
 
-    /// One processor per handle and pipeline.
-    private <T> SignalConsumer<T> processor(
-            ProcessorHandle handle, SignalDescriptor<T> signal, SignalConsumer<?> next) {
-        return register(handle, handle.create(context(handle), signal, GraphAssembler.<T>typed(next)), signal);
+    private <I extends SignalData, O extends SignalData> Downstream<I> createConnector(ConnectorHandle<I, O> handle) {
+        var factory = handle.factory();
+        return register(handle.key(), factory.create(context(handle.id()), headsFedBy(handle, factory.to())));
     }
 
-    /// One connector per handle. The pipelines it feeds share one signal, as [GraphValidator] checks.
-    private SignalConsumer<?> connector(ConnectorHandle handle, SignalDescriptor<?> from) {
-        return connectors.computeIfAbsent(handle,
-                _ -> createConnector(handle, from, topology.fedBy(handle).getFirst().signal()));
-    }
-
-    private <I, O> SignalConsumer<I> createConnector(
-            ConnectorHandle handle, SignalDescriptor<I> from, SignalDescriptor<O> to) {
-        Connector<I> connector = handle.create(
-                context(handle), new SignalPair<>(from, to), GraphAssembler.<O>typed(headsFedBy(handle, to)));
-        return register(handle, connector, from);
-    }
-
-    private SignalConsumer<?> headsFedBy(PipelineSource source, SignalDescriptor<?> signal) {
+    private <T extends SignalData> Downstream<T> headsFedBy(PipelineSource<?> source, Signal<T> signal) {
         return fanOut(topology.fedBy(source).stream()
                 .filter(pipeline -> pipeline.signal() == signal)
-                .<SignalConsumer<?>>map(pipeline -> heads.get(pipeline.id()))
+                .<Downstream<?>>map(pipeline -> heads.get(pipeline.id()))
                 .toList());
     }
 
-    private <T, X extends Component & SignalConsumer<T>> SignalConsumer<T> register(
-            ComponentHandle handle, X component, SignalDescriptor<T> signal) {
-        created.add(new ComponentRef(handle.key(), component));
-        return SignalConsumer.guarded(component, new Provenance(handle.id(), handle.kind(), signal));
+    private <T extends SignalData, X extends Component & SignalConsumer<T>> Downstream<T> register(
+            ComponentKey key, X component) {
+        created.add(new ComponentRef(key, component));
+        return Downstream.of(component, key.id().toString());
     }
 
-    private CreateContext context(ComponentHandle handle) {
-        return new CreateContext(
-                handle.id(), base, shared.computeIfAbsent(handle.kind(), _ -> new SharedComponents()));
+    private ComponentContext context(ComponentId id) {
+        return ComponentContext.of(id).withMetrics(metrics).withTracing(tracing).withClock(clock);
     }
 
-    /// Delivers to every distinct consumer. Nested fan-outs are flattened, so that a consumer reached through
-    /// two pipelines without processors receives a payload once.
-    private static SignalConsumer<?> fanOut(List<SignalConsumer<?>> consumers) {
-        Set<SignalConsumer<?>> peers = new LinkedHashSet<>();
+    /// Delivers to every distinct consumer. Nested fan-outs are flattened, so that a consumer reached through two
+    /// pipelines without processors receives a payload once.
+    ///
+    /// @param consumers consumers of the signal of `T`, which the types of the handles and [GraphValidator] make sure of
+    @SuppressWarnings("unchecked")
+    private static <T extends SignalData> Downstream<T> fanOut(List<Downstream<?>> consumers) {
+        List<Downstream<T>> peers = new ArrayList<>();
         for (var consumer : consumers) {
-            if (consumer instanceof FanOutConsumer<?> nested) {
-                peers.addAll(nested.peers());
-            } else {
-                peers.add(consumer);
+            var reached = consumer instanceof FanOutConsumer<?> nested
+                    ? ((FanOutConsumer<T>) nested).peers()
+                    : List.of((Downstream<T>) consumer);
+            for (var peer : reached) {
+                // By identity, because components that are equal can still be two.
+                if (peers.stream().noneMatch(known -> known == peer)) {
+                    peers.add(peer);
+                }
             }
         }
-        return peers.size() == 1 ? peers.iterator().next() : fanOutTyped(peers);
-    }
-
-    private static <T> SignalConsumer<T> fanOutTyped(Set<SignalConsumer<?>> peers) {
-        return new FanOutConsumer<>(peers.stream().map(GraphAssembler::<T>typed).toList());
-    }
-
-    /// Restores the payload type of a consumer held by signal. [GraphValidator] has matched every producer
-    /// to consumers of its own signal.
-    @SuppressWarnings("unchecked")
-    private static <T> SignalConsumer<T> typed(SignalConsumer<?> consumer) {
-        return (SignalConsumer<T>) consumer;
+        return peers.size() == 1 ? peers.getFirst() : new FanOutConsumer<>(peers);
     }
 }

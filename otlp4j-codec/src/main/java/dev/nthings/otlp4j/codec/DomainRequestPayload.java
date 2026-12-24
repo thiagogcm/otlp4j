@@ -1,13 +1,14 @@
 package dev.nthings.otlp4j.codec;
 
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.List;
 import java.util.Objects;
 
 /// A batch that replaced a received one. It is encoded once for all the exporters of a fan-out.
-final class DomainRequestPayload<T> implements Payload<T> {
+final class DomainRequestPayload<T extends SignalData> implements Payload<T> {
 
     private final RequestMapper<T, ?> mapper;
     private final T data;
@@ -20,7 +21,7 @@ final class DomainRequestPayload<T> implements Payload<T> {
     }
 
     @Override
-    public SignalDescriptor<T> signal() {
+    public Signal<T> signal() {
         return mapper.signal();
     }
 
@@ -31,7 +32,7 @@ final class DomainRequestPayload<T> implements Payload<T> {
 
     @Override
     public long itemCount() {
-        return signal().itemCount(data);
+        return data.itemCount();
     }
 
     @Override

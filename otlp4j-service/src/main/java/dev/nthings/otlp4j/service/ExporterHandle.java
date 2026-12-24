@@ -1,23 +1,20 @@
 package dev.nthings.otlp4j.service;
 
-import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.component.CreateContext;
-import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.model.SignalData;
 
-/// A registered exporter, which can end pipelines. Those of one signal share an instance.
-public final class ExporterHandle extends ComponentHandle implements PipelineTarget {
+/// A registered exporter, which can end pipelines of any signal it supports.
+public final class ExporterHandle extends ComponentHandle implements PipelineTarget<SignalData> {
 
-    <C extends ComponentConfig> ExporterHandle(
-            ComponentId id, GatewayBuilder owner, ExporterFactory<C> factory, C config) {
-        super(id, owner, ComponentKind.EXPORTER, factory, config);
+    private final ExporterFactory factory;
+
+    ExporterHandle(ComponentId id, GatewayBuilder owner, ExporterFactory factory) {
+        super(new ComponentKey(ComponentKind.EXPORTER, id), owner);
+        this.factory = factory;
     }
 
-    @SuppressWarnings("unchecked")
-    <T> Exporter<T> create(CreateContext ctx, SignalDescriptor<T> signal) {
-        return ((ExporterFactory<ComponentConfig>) factory()).create(ctx, config(), signal);
+    ExporterFactory factory() {
+        return factory;
     }
 }

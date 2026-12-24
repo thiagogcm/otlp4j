@@ -1,22 +1,22 @@
 package dev.nthings.otlp4j.transport.internal.protocol;
 
 import dev.nthings.otlp4j.codec.WireEncoding;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// The request path of each signal and the media type of each encoding in OTLP/HTTP.
 public final class OtlpHttpPaths {
 
-    private static final Map<SignalDescriptor<?>, String> PATHS = Map.of(
-            SignalDescriptor.TRACES, "/v1/traces",
-            SignalDescriptor.METRICS, "/v1/metrics",
-            SignalDescriptor.LOGS, "/v1/logs",
-            SignalDescriptor.PROFILES, "/v1development/profiles");
+    private static final Map<Signal<?>, String> PATHS = Map.of(
+            Signal.TRACES, "/v1/traces",
+            Signal.METRICS, "/v1/metrics",
+            Signal.LOGS, "/v1/logs",
+            Signal.PROFILES, "/v1development/profiles");
 
     private OtlpHttpPaths() {}
 
-    public static String of(SignalDescriptor<?> signal) {
+    public static String of(Signal<?> signal) {
         return PATHS.get(signal);
     }
 

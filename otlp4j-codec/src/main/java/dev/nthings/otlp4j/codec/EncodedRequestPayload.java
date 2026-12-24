@@ -4,16 +4,17 @@ import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 /// An encoded request and nothing else, for a queue whose limit is the memory it retains. What needs the
 /// message parses it afresh, because a parsed one weighs several times its bytes.
-final class EncodedRequestPayload<T> implements Payload<T> {
+final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
 
     private final RequestMapper<T, ?> mapper;
     private final ByteString bytes;
@@ -25,13 +26,13 @@ final class EncodedRequestPayload<T> implements Payload<T> {
         this.itemCount = itemCount;
     }
 
-    static <T, REQ extends MessageLite> EncodedRequestPayload<T> of(RequestMapper<T, REQ> mapper, REQ request) {
+    static <T extends SignalData, REQ extends MessageLite> EncodedRequestPayload<T> of(RequestMapper<T, REQ> mapper, REQ request) {
         return new EncodedRequestPayload<>(mapper, request.toByteString(), mapper.itemCount(request));
     }
 
-    static <T> EncodedRequestPayload<T> encode(RequestMapper<T, ?> mapper, T data) {
+    static <T extends SignalData> EncodedRequestPayload<T> encode(RequestMapper<T, ?> mapper, T data) {
         return new EncodedRequestPayload<>(
-                mapper, mapper.toProto(data).toByteString(), mapper.signal().itemCount(data));
+                mapper, mapper.toProto(data).toByteString(), data.itemCount());
     }
 
     ByteString bytes() {
@@ -39,7 +40,7 @@ final class EncodedRequestPayload<T> implements Payload<T> {
     }
 
     @Override
-    public SignalDescriptor<T> signal() {
+    public Signal<T> signal() {
         return mapper.signal();
     }
 

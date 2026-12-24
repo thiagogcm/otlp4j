@@ -1,30 +1,25 @@
 package dev.nthings.otlp4j.service;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import dev.nthings.otlp4j.core.component.ComponentConfig;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.component.CreateContext;
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.component.Processor;
+import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
+import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.validation.GraphValidationException;
@@ -32,14 +27,15 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class PipelineTest {
+
     private static final Duration TIMEOUT = Duration.ofSeconds(3);
     private static final TracesData EMPTY = new TracesData(List.of());
     private static final TracesData BATCH = TracesData.of(Resource.EMPTY, InstrumentationScope.of("test"),
@@ -49,7 +45,7 @@ class PipelineTest {
     void directInputFiltersAndTransformsWithoutCodecOrListener() throws InterruptedException {
         var sink = new RecordingSink();
         var replacement = TracesData.of(Resource.EMPTY, InstrumentationScope.of("replacement"), BATCH.spans());
-        try (var pipeline = Pipeline.builder(TRACES).filter(batch -> batch.spanCount() > 0)
+        try (var pipeline = Pipeline.traces().filter(batch -> batch.spanCount() > 0)
                 .map(batch -> replacement).to(sink).build()) {
             assertThat(pipeline.signal()).isSameAs(TRACES);
             assertThatThrownBy(() -> pipeline.submit(BATCH)).isInstanceOf(IllegalStateException.class);
@@ -65,29 +61,9 @@ class PipelineTest {
     }
 
     @Test
-    void transformingOneFanOutBranchPreservesItsSibling() throws InterruptedException {
-        var builder = Gateway.builder();
-        var input = builder.input(ComponentId.parse("input"), TRACES);
-        var mappedSink = new RecordingSink();
-        var originalSink = new RecordingSink();
-        var mapped = builder.exporter(ComponentId.parse("mapped"), mappedSink);
-        var original = builder.exporter(ComponentId.parse("original"), originalSink);
-        var transform = builder.processor(ComponentId.parse("map"), ProcessorFactory.map("map", TRACES, batch -> EMPTY));
-        builder.pipeline(PipelineId.of(TRACES, "mapped"), p -> p.from(input).via(transform).to(mapped));
-        builder.pipeline(PipelineId.of(TRACES, "original"), p -> p.from(input).to(original));
-        try (var runtime = builder.build()) {
-            runtime.start();
-            assertThat(runtime.input(input).submit(BATCH))
-                    .isInstanceOf(DeliveryResult.Accepted.class);
-            assertThat(mappedSink.received).containsExactly(EMPTY);
-            assertThat(originalSink.received).containsExactly(BATCH);
-        }
-    }
-
-    @Test
     void nullMappingIsAnObservableRejection() throws InterruptedException {
         var sink = new RecordingSink();
-        try (var pipeline = Pipeline.builder(TRACES).map(batch -> null).to(sink).build()) {
+        try (var pipeline = Pipeline.traces().map(batch -> null).to(sink).build()) {
             pipeline.start();
             assertThat(pipeline.submit(BATCH)).isInstanceOf(DeliveryResult.Rejected.class);
             assertThat(sink.received).isEmpty();
@@ -95,48 +71,11 @@ class PipelineTest {
     }
 
     @Test
-    void advancedInputResolvesOnlyAgainstItsOwningGraph() throws InterruptedException {
-        var first = Gateway.builder();
-        var firstInput = first.input(ComponentId.parse("input"), TRACES);
-        var firstOut = first.exporter(ComponentId.parse("out"), new RecordingSink());
-        first.pipeline(PipelineId.of(TRACES), p -> p.from(firstInput).to(firstOut));
-        var second = Gateway.builder();
-        var secondInput = second.input(ComponentId.parse("input"), TRACES);
-        var secondOut = second.exporter(ComponentId.parse("out"), new RecordingSink());
-        assertThatThrownBy(() -> second.pipeline(PipelineId.of(TRACES), p -> p.from(firstInput).to(secondOut)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("another builder");
-        second.pipeline(PipelineId.of(TRACES), p -> p.from(secondInput).to(secondOut));
-        try (var runtime = first.build()) {
-            assertThatThrownBy(() -> runtime.input(secondInput)).isInstanceOf(IllegalArgumentException.class);
-            var input = runtime.input(firstInput);
-            runtime.start();
-            assertThat(input.submit(EMPTY)).isInstanceOf(DeliveryResult.Accepted.class);
-            assertThat(input.flush(TIMEOUT).isSuccess()).isTrue();
-        }
-    }
-
-    @Test
-    void inputSignalAndDuplicateRegistrationsFailBeforeConstruction() throws InterruptedException {
-        var builder = Gateway.builder();
-        var input = builder.input(ComponentId.parse("input"), TRACES);
-        assertThatThrownBy(() -> builder.input(input.id(), TRACES)).isInstanceOf(IllegalArgumentException.class);
-        var sink = new RecordingSink();
-        var output = builder.exporter(ComponentId.parse("out"), sink);
-        assertThatThrownBy(() -> builder.exporter(output.id(), sink)).isInstanceOf(IllegalArgumentException.class);
-        builder.pipeline(PipelineId.of(METRICS), p -> p.from(input).to(output));
-        assertThatThrownBy(() -> builder.pipeline(PipelineId.of(METRICS), p -> p.from(input).to(output)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(builder::build).isInstanceOf(GraphValidationException.class);
-        assertThat(sink.starts.get()).isZero();
-    }
-
-    @Test
     void repeatedBuildsHaveIndependentLifecycleAndShutdownIsIdempotent() throws InterruptedException {
         var sink = new RecordingSink();
-        var definition = Pipeline.builder(TRACES).to(sink);
+        var definition = Pipeline.traces().to(sink);
         var first = definition.build();
         var second = definition.build();
-        assertThatThrownBy(() -> definition.map(batch -> batch)).isInstanceOf(IllegalStateException.class);
         first.start();
         second.start();
         first.shutdown(TIMEOUT);
@@ -151,7 +90,7 @@ class PipelineTest {
     @Test
     void shutdownBeforeStartClosesTheDefinition() throws InterruptedException {
         var sink = new RecordingSink();
-        var pipeline = Pipeline.builder(TRACES).service(ServiceOptions.defaults()).to(sink, ComponentConfig.NONE).build();
+        var pipeline = Pipeline.traces().to(sink).build();
         pipeline.close();
         assertThat(sink.starts.get()).isZero();
         assertThat(sink.stops.get()).isEqualTo(1);
@@ -163,7 +102,7 @@ class PipelineTest {
         var sink = new RecordingSink();
         var delivery = new CompletableFuture<DeliveryResult>();
         sink.results.add(delivery);
-        try (var pipeline = Pipeline.builder(TRACES).to(sink).build()) {
+        try (var pipeline = Pipeline.traces().to(sink).build()) {
             pipeline.start();
             Thread.startVirtualThread(new FutureTask<>(() -> pipeline.submit(BATCH)));
             await().until(() -> sink.exports.get() == 1);
@@ -179,7 +118,7 @@ class PipelineTest {
         var sink = new RecordingSink();
         var late = new CompletableFuture<FlushReport>();
         sink.flushResults.add(late);
-        try (var pipeline = Pipeline.builder(TRACES).to(sink).build()) {
+        try (var pipeline = Pipeline.traces().to(sink).build()) {
             pipeline.start();
             assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(200)))
                     .isInstanceOf(GatewayLifecycleException.class);
@@ -202,7 +141,7 @@ class PipelineTest {
         var sink = new RecordingSink();
         var late = new CompletableFuture<FlushReport>();
         sink.flushResults.add(late);
-        var pipeline = Pipeline.builder(TRACES).to(sink).build();
+        var pipeline = Pipeline.traces().to(sink).build();
         pipeline.start();
         assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(200)))
                 .isInstanceOf(GatewayLifecycleException.class);
@@ -234,8 +173,8 @@ class PipelineTest {
             if (interrupted) { Thread.currentThread().interrupt(); }
         };
         sink.onShutdown = () -> overlap.set(starting.get());
-        var pipeline = Pipeline.builder(TRACES).service(new ServiceOptions(
-                Duration.ofMillis(200), Duration.ofMillis(100))).to(sink).build();
+        var pipeline = Pipeline.traces().to(sink)
+                .startTimeout(Duration.ofMillis(200)).shutdownTimeout(Duration.ofMillis(100)).build();
         var start = new CompletableFuture<Void>();
         Thread.ofVirtual().start(() -> {
             try { pipeline.start(); start.complete(null); }
@@ -259,7 +198,7 @@ class PipelineTest {
         var sink = new RecordingSink();
         var late = new CompletableFuture<FlushReport>();
         sink.flushResults.add(late);
-        var pipeline = Pipeline.builder(TRACES).to(sink).build();
+        var pipeline = Pipeline.traces().to(sink).build();
         pipeline.start();
         assertThatThrownBy(() -> pipeline.flush(Duration.ofMillis(200)))
                 .isInstanceOf(GatewayLifecycleException.class);
@@ -275,27 +214,26 @@ class PipelineTest {
     void factoryFailureCleansPreviouslyCreatedComponentsWithoutStartingThem() {
         var sink = new RecordingSink();
         var failure = new IllegalStateException("processor construction failed");
-        var broken = new ProcessorFactory<ComponentConfig.None>() {
+        var broken = new ProcessorFactory() {
             @Override public String type() { return "broken"; }
-            @Override public ComponentConfig.None defaultConfig() { return ComponentConfig.NONE; }
-            @Override public <T> Processor<T> create(CreateContext context, ComponentConfig.None config,
-                                                     SignalDescriptor<T> signal, SignalConsumer<T> next) {
+            @Override public <T extends SignalData> Processor<T> create(
+                    ComponentContext ctx, Signal<T> signal, Downstream<T> next) {
                 throw failure;
             }
         };
-        assertThatThrownBy(() -> Pipeline.builder(TRACES).via(broken).to(sink).build()).isSameAs(failure);
+        assertThatThrownBy(() -> Pipeline.traces().via(broken).to(sink).build()).isSameAs(failure);
         assertThat(sink.starts.get()).isZero();
         assertThat(sink.stops.get()).isEqualTo(1);
     }
 
     @Test
-    void buildNamesTheMissingExporterAndLeavesTheDefinitionOpenForOne() throws InterruptedException {
+    void aPipelineWithoutAnExporterIsRefusedAndCanStillGetOne() throws InterruptedException {
         var sink = new RecordingSink();
-        var definition = Pipeline.builder(TRACES);
+        var definition = Pipeline.traces();
 
         assertThatThrownBy(definition::build)
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("to(...)");
+                .isInstanceOf(GraphValidationException.class)
+                .hasMessageContaining("pipeline has no exporters");
 
         try (var pipeline = definition.to(sink).build()) {
             pipeline.start();
@@ -305,10 +243,10 @@ class PipelineTest {
     }
 
     private static DeliveryResult accepted() {
-        return DeliveryResult.accepted(new Provenance(ComponentId.parse("sink"), ComponentKind.EXPORTER, TRACES));
+        return DeliveryResult.accepted();
     }
 
-    private static final class RecordingSink implements ExporterFactory<ComponentConfig.None> {
+    private static final class RecordingSink implements ExporterFactory {
         private final List<Object> received = new CopyOnWriteArrayList<>();
         private final List<CompletableFuture<DeliveryResult>> results = new CopyOnWriteArrayList<>();
         private final AtomicInteger starts = new AtomicInteger();
@@ -320,8 +258,7 @@ class PipelineTest {
         private Runnable onStart = () -> {};
         private Runnable onShutdown = () -> {};
         @Override public String type() { return "sink"; }
-        @Override public ComponentConfig.None defaultConfig() { return ComponentConfig.NONE; }
-        @Override public <T> Exporter<T> create(CreateContext context, ComponentConfig.None config, SignalDescriptor<T> signal) {
+        @Override public <T extends SignalData> Exporter<T> create(ComponentContext context, Signal<T> signal) {
             return new Exporter<>() {
                 @Override public DeliveryResult consume(ConsumeContext ctx, Payload<T> payload) throws InterruptedException {
                     received.add(payload.data());

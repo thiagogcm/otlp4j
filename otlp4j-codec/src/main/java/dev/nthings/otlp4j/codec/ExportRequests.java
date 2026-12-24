@@ -6,7 +6,8 @@ import com.google.protobuf.MessageLite;
 import com.google.protobuf.UnsafeByteOperations;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadCodec;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.SignalData;
 import java.nio.ByteBuffer;
 
 /// Converts between payloads and the OTLP export requests that carry them. No caller sees a protobuf message.
@@ -18,12 +19,12 @@ public final class ExportRequests {
     /// changes its data.
     ///
     /// @throws InvalidProtocolBufferException when `request` is not an export request of `signal` in `encoding`
-    public static <T> Payload<T> decode(SignalDescriptor<T> signal, byte[] request, WireEncoding encoding)
+    public static <T extends SignalData> Payload<T> decode(Signal<T> signal, byte[] request, WireEncoding encoding)
             throws InvalidProtocolBufferException {
         return decode(RequestMapper.of(signal), request, encoding);
     }
 
-    private static <T, REQ extends MessageLite> Payload<T> decode(
+    private static <T extends SignalData, REQ extends MessageLite> Payload<T> decode(
             RequestMapper<T, REQ> mapper, byte[] request, WireEncoding encoding) throws InvalidProtocolBufferException {
         var protobuf = switch (encoding) {
             case PROTOBUF -> request;
@@ -32,9 +33,8 @@ public final class ExportRequests {
         return new ProtoRequestPayload<>(mapper, mapper.parser().parseFrom(protobuf));
     }
 
-    /// The payload held as its encoded request alone, so that keeping it costs its [size][#size] and sending it
-    /// again costs no encoding.
-    public static <T> Payload<T> encoded(Payload<T> payload) {
+    /// The payload held as its encoded request alone, so that sending it again costs no encoding.
+    public static <T extends SignalData> Payload<T> encoded(Payload<T> payload) {
         return encode(payload);
     }
 
@@ -50,7 +50,7 @@ public final class ExportRequests {
                 : encode(payload).bytes().size();
     }
 
-    private static <T> EncodedRequestPayload<T> encode(Payload<T> payload) {
+    private static <T extends SignalData> EncodedRequestPayload<T> encode(Payload<T> payload) {
         return switch (payload) {
             case EncodedRequestPayload<T> encoded -> encoded;
             case ProtoRequestPayload<T, ?> received -> received.encoded();
@@ -59,10 +59,16 @@ public final class ExportRequests {
         };
     }
 
-    /// Stores payloads as their encoded requests. Decoding neither parses nor copies one.
-    public static <T> PayloadCodec<T> codec(SignalDescriptor<T> signal) {
+    /// Weighs and stores payloads as their encoded requests. A payload that carries its request is not encoded again,
+    /// and decoding neither parses nor copies one.
+    public static <T extends SignalData> PayloadCodec<T> codec(Signal<T> signal) {
         var mapper = RequestMapper.of(signal);
         return new PayloadCodec<>() {
+            @Override
+            public long sizeOf(Payload<T> payload) {
+                return size(payload);
+            }
+
             @Override
             public ByteBuffer encode(Payload<T> payload) {
                 return bytes(payload).asReadOnlyByteBuffer();

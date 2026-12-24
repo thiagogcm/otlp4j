@@ -3,16 +3,15 @@ package dev.nthings.otlp4j.opentelemetry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.codec.ExportRequests;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.TelemetryInput;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Metric;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.TracesData;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
@@ -54,7 +53,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -88,7 +86,7 @@ final class SdkExportersTest {
         var equivalentResource = Resource.create(attributes, "https://schema.example/resource/1");
         var equivalentScope = InstrumentationScopeInfo.builder("orders-lib")
                 .setSchemaUrl("https://schema.example/scope/1").build();
-        var input = new RecordingInput<>(SignalDescriptor.TRACES);
+        var input = new RecordingInput<>(Signal.TRACES);
         var exporter = SdkExporters.spans(input);
 
         assertThat(exporter.export(List.of(
@@ -121,7 +119,7 @@ final class SdkExportersTest {
 
     @Test
     void spanExportSnapshotsTraceFieldsAndSchemaMetadata() {
-        var input = new RecordingInput<>(SignalDescriptor.TRACES);
+        var input = new RecordingInput<>(Signal.TRACES);
         var exporter = SdkExporters.spans(input);
         var event = EventData.create(150L, "annotated", Attributes.of(AttributeKey.longKey("count"), 2L), 4);
         var link = LinkData.create(
@@ -179,7 +177,7 @@ final class SdkExportersTest {
 
     @Test
     void metricsExportPreservesPointValuesExemplarsAndUsesConfiguredTemporalitySelector() {
-        var input = new RecordingInput<>(SignalDescriptor.METRICS);
+        var input = new RecordingInput<>(Signal.METRICS);
         var exporter = SdkExporters.metrics(input, instrument -> AggregationTemporality.DELTA);
         var point = LongPointData.create(
                 10L,
@@ -214,7 +212,7 @@ final class SdkExportersTest {
 
     @Test
     void metricsExportMapsHistogramExponentialHistogramAndSummaryPoints() {
-        var input = new RecordingInput<>(SignalDescriptor.METRICS);
+        var input = new RecordingInput<>(Signal.METRICS);
         var exporter = SdkExporters.metrics(input);
         var exemplar = DoubleExemplarData.create(
                 Attributes.of(AttributeKey.stringKey("filtered"), "yes"),
@@ -307,7 +305,7 @@ final class SdkExportersTest {
 
     @Test
     void logsExportPreservesStructuredBodiesAndFlushesOnShutdown() {
-        var input = new RecordingInput<>(SignalDescriptor.LOGS);
+        var input = new RecordingInput<>(Signal.LOGS);
         var exporter = SdkExporters.logs(input);
         var bodyValues = new LinkedHashMap<String, Value<?>>();
         bodyValues.put("answer", Value.of(42L));
@@ -341,7 +339,7 @@ final class SdkExportersTest {
 
     @Test
     void shutdownWaitsForAnOutstandingExport() {
-        var input = new RecordingInput<>(SignalDescriptor.TRACES);
+        var input = new RecordingInput<>(Signal.TRACES);
         var pending = new CompletableFuture<DeliveryResult>();
         input.nextResult = pending;
         var exporter = SdkExporters.spans(input);
@@ -349,7 +347,7 @@ final class SdkExportersTest {
         var export = exporter.export(List.of(minimalSpan()));
         var shutdown = exporter.shutdown();
         assertThat(shutdown.isDone()).isFalse();
-        pending.complete(DeliveryResult.accepted(input.provenance));
+        pending.complete(DeliveryResult.accepted());
 
         assertThat(export.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(shutdown.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
@@ -358,9 +356,9 @@ final class SdkExportersTest {
 
     @Test
     void shutdownFlushesAnExportThatWasStillTakingItsBatch() throws Exception {
-        var other = new RecordingInput<>(SignalDescriptor.TRACES);
+        var other = new RecordingInput<>(Signal.TRACES);
         SdkExporters.spans(other).export(List.of(minimalSpan())).join(5, TimeUnit.SECONDS);
-        var input = new RecordingInput<>(SignalDescriptor.TRACES);
+        var input = new RecordingInput<>(Signal.TRACES);
         var exporter = new InputExporter<>(input) {};
         var taking = new CountDownLatch(1);
         var taken = new CompletableFuture<TracesData>();
@@ -385,15 +383,15 @@ final class SdkExportersTest {
 
     @Test
     void terminalDeliveryAndFlushOutcomesMapToSdkResults() {
-        var input = new RecordingInput<>(SignalDescriptor.TRACES);
+        var input = new RecordingInput<>(Signal.TRACES);
         var exporter = SdkExporters.spans(input);
         var span = minimalSpan();
 
         input.nextResult = CompletableFuture.completedFuture(
-                DeliveryResult.partial(1, "one rejected", input.provenance));
+                DeliveryResult.partial(1, "one rejected"));
         assertThat(exporter.export(List.of(span)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
 
-        input.nextResult = CompletableFuture.completedFuture(DeliveryResult.permanent("rejected", input.provenance));
+        input.nextResult = CompletableFuture.completedFuture(DeliveryResult.permanent("rejected"));
         assertThat(exporter.export(List.of(span)).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
 
         input.nextResult = CompletableFuture.failedFuture(new IllegalStateException("broken"));
@@ -410,7 +408,7 @@ final class SdkExportersTest {
 
     @Test
     void emptyExportsSucceedUntilShutdown() {
-        var tracesInput = new RecordingInput<>(SignalDescriptor.TRACES);
+        var tracesInput = new RecordingInput<>(Signal.TRACES);
         var spans = SdkExporters.spans(tracesInput);
         assertThat(spans.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         assertThat(spans.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
@@ -418,15 +416,15 @@ final class SdkExportersTest {
         assertThat(spans.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
         assertThat(spans.flush().isSuccess()).isFalse();
 
-        var metrics = SdkExporters.metrics(new RecordingInput<>(SignalDescriptor.METRICS));
+        var metrics = SdkExporters.metrics(new RecordingInput<>(Signal.METRICS));
         assertThat(metrics.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
-        var logs = SdkExporters.logs(new RecordingInput<>(SignalDescriptor.LOGS));
+        var logs = SdkExporters.logs(new RecordingInput<>(Signal.LOGS));
         assertThat(logs.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
     }
 
     @Test
     void tracesMapToTheSameWireFieldsAfterTheDomainSnapshot() throws Exception {
-        var input = new RecordingInput<>(SignalDescriptor.TRACES);
+        var input = new RecordingInput<>(Signal.TRACES);
         var exporter = SdkExporters.spans(input);
         var event = EventData.create(150L, "annotated", Attributes.empty(), 0);
         var link = LinkData.create(REMOTE_PARENT, Attributes.empty(), 0);
@@ -438,7 +436,7 @@ final class SdkExportersTest {
 
         assertThat(exporter.export(List.of(sdkSpan)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var request = ExportTraceServiceRequest.parseFrom(
-                ExportRequests.bytes(Payload.of(SignalDescriptor.TRACES, input.onlyBatch())));
+                ExportRequests.bytes(Payload.of(input.onlyBatch())));
         var span = request.getResourceSpans(0).getScopeSpans(0).getSpans(0);
 
         assertThat(HexFormat.of().formatHex(span.getTraceId().toByteArray())).isEqualTo(TRACE_ID);
@@ -457,7 +455,7 @@ final class SdkExportersTest {
 
     @Test
     void metricsMapToTheSameWireFieldsAfterTheDomainSnapshot() throws Exception {
-        var input = new RecordingInput<>(SignalDescriptor.METRICS);
+        var input = new RecordingInput<>(Signal.METRICS);
         var exporter = SdkExporters.metrics(input);
         var point = LongPointData.create(10L, 20L, Attributes.empty(), 42L);
         var metric = new TestMetricData(
@@ -467,7 +465,7 @@ final class SdkExportersTest {
 
         assertThat(exporter.export(List.of(metric)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var request = ExportMetricsServiceRequest.parseFrom(
-                ExportRequests.bytes(Payload.of(SignalDescriptor.METRICS, input.onlyBatch())));
+                ExportRequests.bytes(Payload.of(input.onlyBatch())));
         var wireMetric = request.getResourceMetrics(0).getScopeMetrics(0).getMetrics(0);
         var wireSum = wireMetric.getSum();
         var wirePoint = wireSum.getDataPoints(0);
@@ -487,7 +485,7 @@ final class SdkExportersTest {
 
     @Test
     void logsMapStructuredBodiesToAnyValueOnTheWire() throws Exception {
-        var input = new RecordingInput<>(SignalDescriptor.LOGS);
+        var input = new RecordingInput<>(Signal.LOGS);
         var exporter = SdkExporters.logs(input);
         var body = Value.of(Map.of("answer", Value.of(42L), "nested", Value.of(Value.of("x"))));
         var sdkLog = new TestLogRecordData(
@@ -496,7 +494,7 @@ final class SdkExportersTest {
 
         assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var request = ExportLogsServiceRequest.parseFrom(
-                ExportRequests.bytes(Payload.of(SignalDescriptor.LOGS, input.onlyBatch())));
+                ExportRequests.bytes(Payload.of(input.onlyBatch())));
         var record = request.getResourceLogs(0).getScopeLogs(0).getLogRecords(0);
         var bodyValue = record.getBody();
 
@@ -514,7 +512,7 @@ final class SdkExportersTest {
 
     @Test
     void logsMapEveryPublicAnyValueShapeAndOptionalSdkField() {
-        var input = new RecordingInput<>(SignalDescriptor.LOGS);
+        var input = new RecordingInput<>(Signal.LOGS);
         var body = Value.of(List.of(
                 Value.of("text"),
                 Value.of(false),
@@ -556,22 +554,19 @@ final class SdkExportersTest {
                         new AttributeValue.StringValue("two"))));
     }
 
-    static final class RecordingInput<T> implements TelemetryInput<T> {
-        private final SignalDescriptor<T> signal;
+    static final class RecordingInput<T extends SignalData> implements TelemetryInput<T> {
+        private final Signal<T> signal;
         final List<T> batches = new CopyOnWriteArrayList<>();
-        private final dev.nthings.otlp4j.core.result.Provenance provenance;
         private volatile CompletableFuture<DeliveryResult> nextResult;
         volatile Supplier<FlushReport> nextFlush = FlushReport::empty;
         volatile int flushCalls;
 
-        RecordingInput(SignalDescriptor<T> signal) {
+        RecordingInput(Signal<T> signal) {
             this.signal = signal;
-            this.provenance = new dev.nthings.otlp4j.core.result.Provenance(
-                    new ComponentId("test", ""), ComponentKind.EXPORTER, signal);
         }
 
         @Override
-        public SignalDescriptor<T> signal() {
+        public Signal<T> signal() {
             return signal;
         }
 
@@ -579,7 +574,7 @@ final class SdkExportersTest {
         public DeliveryResult submit(T data, ConsumeContext context) throws InterruptedException {
             batches.add(data);
             var result = nextResult;
-            return result == null ? DeliveryResult.accepted(provenance) : result.join();
+            return result == null ? DeliveryResult.accepted() : result.join();
         }
 
         @Override

@@ -1,7 +1,7 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
-import static dev.nthings.otlp4j.core.delivery.DeliverySupport.PROV;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.QUEUE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.queue;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
@@ -10,13 +10,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
+import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.PayloadSizer;
 import dev.nthings.otlp4j.model.TracesData;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -45,7 +45,7 @@ class DeliveryQueueTest {
 
     private DeliveryQueue<TracesData> started(long capacity, OverflowPolicy overflow) {
         return started(queue(
-                new DeliveryQueuePolicy(capacity, 1, overflow, null, null), next, measured));
+                new QueuePolicy(capacity, 1, overflow, null, null, null), next, measured));
     }
 
     private DeliveryQueue<TracesData> started(DeliveryQueue<TracesData> q) {
@@ -65,21 +65,21 @@ class DeliveryQueueTest {
     void anAcknowledgedPayloadThatFailsIsReportedOnceAndDoesNotStopTheNext() {
         var q = started(8, OverflowPolicy.FAIL);
 
-        next.always(DeliveryResult.permanent("downstream down", PROV));
+        next.always(DeliveryResult.permanent("downstream down"));
         assertThat(q.offer(ANYONE, traces(3))).isInstanceOf(DeliveryResult.Accepted.class);
         var wholeFailure = flushed(q);
         assertThat(wholeFailure.rejectedItems()).isEqualTo(3);
         assertThat(wholeFailure.failedBatches()).isEqualTo(1);
         assertThat(measured.lost()).isEqualTo(3);
 
-        next.always(DeliveryResult.partial(2, "two bad", PROV));
+        next.always(DeliveryResult.partial(2, "two bad"));
         assertThat(q.offer(ANYONE, traces(5))).isInstanceOf(DeliveryResult.Accepted.class);
         var partialFailure = flushed(q);
         assertThat(partialFailure.rejectedItems()).isEqualTo(2);
         assertThat(partialFailure.failedBatches()).isZero();
         assertThat(measured.lost()).isEqualTo(5);
 
-        next.always(DeliveryResult.partial(0, "warning only", PROV));
+        next.always(DeliveryResult.partial(0, "warning only"));
         assertThat(q.offer(ANYONE, traces(4))).isInstanceOf(DeliveryResult.Accepted.class);
         assertThat(flushed(q).isSuccess()).isTrue();
         assertThat(measured.lost()).isEqualTo(5);
@@ -182,9 +182,10 @@ class DeliveryQueueTest {
     @ParameterizedTest
     @ValueSource(longs = {0, -1})
     void aPayloadTheSizerCannotWeighIsRefusedForGood(long weight) {
-        PayloadSizer unable = payload -> weight;
+        PayloadSizer<TracesData> unable = payload -> weight;
         var q = started(new DeliveryQueue<>(
-                new DeliveryQueuePolicy(8, 1, OverflowPolicy.FAIL, null, null), null, unable, new MemoryStorage<>(), next, PROV, new DeliverySupport.Measured().metrics()));
+                new QueuePolicy(8, 1, OverflowPolicy.FAIL, null, null, null),
+                unable, new MemoryStorage<>(), next, QUEUE, new DeliverySupport.Measured().metrics()));
 
         // Admitting it would hold telemetry the capacity never sees.
         assertThat(q.offer(ANYONE, traces(2))).isInstanceOfSatisfying(DeliveryResult.Rejected.class, refusal ->

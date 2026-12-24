@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import com.google.rpc.Status;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
 import dev.nthings.otlp4j.transport.internal.server.ExportEndpoint.Reply;
 import io.netty.bootstrap.ServerBootstrap;
@@ -42,7 +41,7 @@ import org.jspecify.annotations.Nullable;
 /// blocking consumer nor a large parse holds up a connection's event loop.
 final class HttpServer implements WireServer {
 
-    private final OtlpReceiverConfig config;
+    private final ReceiverSettings settings;
     private final HttpExports exports;
     private final @Nullable SslContext tls;
     private final ChannelGroup connections = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE, true);
@@ -50,10 +49,10 @@ final class HttpServer implements WireServer {
     private @Nullable EventLoopGroup loops;
     private @Nullable Channel listener;
 
-    HttpServer(OtlpReceiverConfig config, List<ExportEndpoint<?>> endpoints) {
-        this.config = config;
-        this.exports = new HttpExports(config, endpoints);
-        this.tls = NettyTls.server(config.tls(), config.clientAuth(), UnaryOperator.identity());
+    HttpServer(ReceiverSettings settings, List<ExportEndpoint<?>> endpoints) {
+        this.settings = settings;
+        this.exports = new HttpExports(settings, endpoints);
+        this.tls = NettyTls.server(settings.tls(), settings.clientAuth(), UnaryOperator.identity());
     }
 
     @Override
@@ -73,10 +72,10 @@ final class HttpServer implements WireServer {
                         if (tls != null) {
                             channel.pipeline().addLast(tls.newHandler(channel.alloc()));
                         }
-                        HttpConnection.open(channel, exports, config, () -> draining);
+                        HttpConnection.open(channel, exports, settings, () -> draining);
                     }
                 })
-                .bind(WireServer.bindAddress(config))
+                .bind(WireServer.bindAddress(settings))
                 .awaitUninterruptibly();
         if (!bound.isSuccess()) {
             loops.shutdownGracefully(0, 1, TimeUnit.SECONDS);

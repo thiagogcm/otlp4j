@@ -1,28 +1,15 @@
 package dev.nthings.otlp4j.bench;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
-
-import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.CreateContext;
-import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.consumer.Deadline;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Gateway;
-import dev.nthings.otlp4j.service.GatewayRuntime;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.OtlpExporterFactory;
+import dev.nthings.otlp4j.transport.OtlpClient;
+import dev.nthings.otlp4j.transport.OtlpExporter;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
-import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
-import java.time.Duration;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -48,103 +35,52 @@ import org.openjdk.jmh.annotations.Warmup;
 @Measurement(iterations = 5, time = 1)
 public class ReceiveForwardExportBenchmark {
 
-    private static final ComponentId RECV = ComponentId.parse("in");
-    private static final ComponentId SINK = ComponentId.parse("out");
-    private static final ComponentId CLIENT = ComponentId.parse("client");
-
     @Param({"GRPC", "HTTP"})
     public String protocol;
 
     @Param({"small", "large"})
     public String size;
 
-    private ComponentContext base;
-    private ConsumeContext context;
-    private GatewayRuntime backend;
-    private GatewayRuntime gateway;
-    private Exporter<TracesData> client;
+    private Gateway backend;
+    private Gateway gateway;
+    private OtlpClient client;
     private Payload<TracesData> payload;
 
     @Setup(Level.Trial)
-    public void setUp() throws Exception {
-        base = ComponentContext.defaults();
-        context = ConsumeContext.of(ClientMetadata.empty(), Deadline.after(Duration.ofSeconds(30), base.clock()));
-        payload = Payload.of(TRACES, BenchmarkPayloads.traces(BenchmarkPayloads.itemCount(size)));
+    public void setUp() {
+        payload = Payload.of(BenchmarkPayloads.traces(BenchmarkPayloads.itemCount(size)));
 
-        backend = buildBackend(protocol);
-        backend.start();
-        var backendPort = boundPort(backend);
+        var backendBuilder = Gateway.builder();
+        var backendIn = backendBuilder.receiver(receiver());
+        backendBuilder.traces().from(backendIn).to(ExporterFactory.of("accept", _ -> {}));
+        backend = backendBuilder.start();
 
-        gateway = buildGateway(protocol, backendPort);
-        gateway.start();
-        var gatewayPort = boundPort(gateway);
+        var gatewayBuilder = Gateway.builder();
+        var gatewayIn = gatewayBuilder.receiver(receiver());
+        gatewayBuilder.traces().from(gatewayIn).to(exporter(backend.port(backendIn)));
+        gateway = gatewayBuilder.start();
 
-        client = buildClient(protocol, gatewayPort);
-        client.start();
+        client = exporter(gateway.port(gatewayIn)).open();
     }
 
     @Benchmark
-    public DeliveryResult receiveForwardExport() {
-        return client.consume(context, payload);
+    public DeliveryResult receiveForwardExport() throws InterruptedException {
+        return client.export(ConsumeContext.defaults(), payload);
     }
 
     @TearDown(Level.Trial)
-    public void tearDown() throws Exception {
-        if (client != null) {
-            client.shutdown(TimeBudget.of(Duration.ofSeconds(5)));
-        }
-        if (gateway != null) {
-            gateway.close();
-        }
-        if (backend != null) {
-            backend.close();
-        }
+    public void tearDown() {
+        client.close();
+        gateway.close();
+        backend.close();
     }
 
-    private static GatewayRuntime buildBackend(String protocol) {
-        var gw = Gateway.builder();
-        var in = gw.receiver(RECV, new OtlpReceiverFactory(), ephemeralReceiver(protocol));
-        var out = gw.exporter(SINK,
-                ExporterFactory.of("accept", (ctx, data, provenance) -> DeliveryResult.accepted(provenance)));
-        gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
-        return gw.build();
-    }
-
-    private static GatewayRuntime buildGateway(String protocol, int backendPort) {
-        var gw = Gateway.builder();
-        var in = gw.receiver(RECV, new OtlpReceiverFactory(), ephemeralReceiver(protocol));
-        var out = gw.exporter(SINK, new OtlpExporterFactory(), exporterConfig(protocol, backendPort));
-        gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
-        return gw.build();
-    }
-
-    private Exporter<TracesData> buildClient(String protocol, int gatewayPort) {
-        var ctx = new CreateContext(CLIENT, base);
-        return new OtlpExporterFactory().create(ctx, exporterConfig(protocol, gatewayPort), TRACES);
-    }
-
-    private static OtlpProtocol otlp(String protocol) {
-        return switch (protocol) {
-            case "GRPC" -> OtlpProtocol.GRPC;
-            case "HTTP" -> OtlpProtocol.HTTP;
-            default -> throw new IllegalArgumentException("unknown protocol: " + protocol);
-        };
+    private OtlpReceiver receiver() {
+        return OtlpReceiver.of(OtlpProtocol.valueOf(protocol)).withAnyPort();
     }
 
     /// Without a queue, each hop answers only after the next one has.
-    private static OtlpExporterConfig exporterConfig(String protocol, int port) {
-        return OtlpExporterConfig.builder()
-                .protocol(otlp(protocol))
-                .port(port)
-                .noQueue()
-                .build();
-    }
-
-    private static OtlpReceiverConfig ephemeralReceiver(String protocol) {
-        return OtlpReceiverConfig.builder().protocol(otlp(protocol)).ephemeralPort().build();
-    }
-
-    private static int boundPort(GatewayRuntime runtime) {
-        return runtime.boundPort(RECV).orElseThrow(() -> new IllegalStateException("receiver has no bound port"));
+    private OtlpExporter exporter(int port) {
+        return OtlpExporter.of(OtlpProtocol.valueOf(protocol)).withEndpoint("http://localhost:" + port).withoutQueue();
     }
 }

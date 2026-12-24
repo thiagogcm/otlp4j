@@ -3,7 +3,6 @@ package dev.nthings.otlp4j.transport.internal.client;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.transport.Compression;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
 import dev.nthings.otlp4j.transport.internal.protocol.OtlpHttpPaths;
 import io.netty.bootstrap.Bootstrap;
@@ -46,9 +45,9 @@ final class HttpWire implements Wire {
     private final boolean gzip;
     private final boolean respectHints;
 
-    HttpWire(OtlpExporterConfig config) {
-        var tls = NettyTls.client(config.tls(), UnaryOperator.identity());
-        var maxResponse = Math.toIntExact(config.maxResponseBytes());
+    HttpWire(ExporterSettings settings) {
+        var tls = NettyTls.client(settings.tls(), UnaryOperator.identity());
+        var maxResponse = Math.toIntExact(settings.maxResponseBytes());
         loops = new MultiThreadIoEventLoopGroup(
                 new DefaultThreadFactory("otlp-http-client", true), NioIoHandler.newFactory());
         var bootstrap = new Bootstrap()
@@ -57,13 +56,13 @@ final class HttpWire implements Wire {
                 // As in the HTTP server, a native image needs this allocator.
                 .option(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS,
-                        Math.clamp(config.timeout().perAttempt().toMillis(), 1, Integer.MAX_VALUE))
-                .remoteAddress(config.host(), config.port());
+                        Math.clamp(settings.attemptTimeout().toMillis(), 1, Integer.MAX_VALUE))
+                .remoteAddress(settings.host(), settings.port());
         pool = new SimpleChannelPool(bootstrap, new AbstractChannelPoolHandler() {
             @Override
             public void channelCreated(Channel channel) {
                 if (tls != null) {
-                    channel.pipeline().addLast(tls.newHandler(channel.alloc(), config.host(), config.port()));
+                    channel.pipeline().addLast(tls.newHandler(channel.alloc(), settings.host(), settings.port()));
                 }
                 channel.pipeline().addLast(
                         new HttpClientCodec(),
@@ -73,13 +72,13 @@ final class HttpWire implements Wire {
             }
         });
         var defaultPort = tls == null ? 80 : 443;
-        var host = config.host().contains(":") && !config.host().startsWith("[")
-                ? "[" + config.host() + "]"
-                : config.host();
-        authority = config.port() == defaultPort ? host : host + ":" + config.port();
-        basePath = config.path();
-        gzip = config.compression() == Compression.GZIP;
-        respectHints = config.retry().respectServerRetryAfter();
+        var host = settings.host().contains(":") && !settings.host().startsWith("[")
+                ? "[" + settings.host() + "]"
+                : settings.host();
+        authority = settings.port() == defaultPort ? host : host + ":" + settings.port();
+        basePath = settings.path();
+        gzip = settings.compression() == Compression.GZIP;
+        respectHints = settings.retry().respectServerRetryAfter();
     }
 
     @Override

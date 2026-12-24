@@ -2,13 +2,16 @@ package dev.nthings.otlp4j.conformance;
 
 import static dev.nthings.otlp4j.conformance.HttpWireClient.JSON;
 import static dev.nthings.otlp4j.conformance.HttpWireClient.PROTOBUF;
+import static dev.nthings.otlp4j.core.signal.Signal.LOGS;
+import static dev.nthings.otlp4j.core.signal.Signal.METRICS;
+import static dev.nthings.otlp4j.core.signal.Signal.PROFILES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
-import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.transport.OtlpProtocol;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.core.component.ExporterFactory;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
@@ -72,11 +75,7 @@ class JsonTelemetryTest {
     @EnumSource
     void sameTelemetry(WireSignal signal) {
         var received = new CopyOnWriteArrayList<Object>();
-        var receiver = OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP);
-        var port = GATEWAYS.start(receiver, (_, payload, provenance) -> {
-            received.add(payload.data());
-            return DeliveryResult.accepted(provenance);
-        });
+        var port = GATEWAYS.start(OtlpReceiver.http(), ExporterFactory.of("test", received::add));
 
         try (var client = new HttpWireClient(port, ClientTls.PLAINTEXT)) {
             var json = client.post(signal, JSON, json(signal).getBytes(StandardCharsets.UTF_8));

@@ -7,7 +7,6 @@ import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -21,11 +20,11 @@ final class ExporterTelemetry {
     private final GatewayTracing tracing;
     private final OutageLog outages;
 
-    ExporterTelemetry(ComponentId exporter, OtlpExporterConfig config, ComponentContext context, Logger log) {
-        this.exporter = exporter;
-        this.metrics = new ExporterMetrics(context.metrics(), exporter);
-        this.tracing = context.tracing();
-        this.outages = new OutageLog(log, exporter, config, System::nanoTime);
+    ExporterTelemetry(ComponentContext ctx, ExporterSettings settings, Logger log) {
+        this.exporter = ctx.id();
+        this.metrics = new ExporterMetrics(ctx.metrics(), exporter);
+        this.tracing = ctx.tracing();
+        this.outages = new OutageLog(log, exporter, settings, System::nanoTime);
     }
 
     /// @param origins the spans the payload comes from
@@ -67,7 +66,7 @@ final class ExporterTelemetry {
         void ended(Payload<?> encoded, @Nullable DeliveryResult result) {
             var bytes = ExportRequests.size(encoded);
             metrics.recordExport(encoded, bytes, elapsed(), result);
-            outages.ended(result);
+            outages.ended(encoded.signal(), result);
             span.carries(encoded, bytes);
             if (result == null) {
                 span.fail("the export was abandoned");

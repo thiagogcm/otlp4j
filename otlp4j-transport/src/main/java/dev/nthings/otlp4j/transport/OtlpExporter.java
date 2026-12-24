@@ -1,147 +1,237 @@
 package dev.nthings.otlp4j.transport;
 
 import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
-import dev.nthings.otlp4j.transport.internal.client.OtlpClient;
-import java.time.Clock;
+import dev.nthings.otlp4j.core.component.Exporter;
+import dev.nthings.otlp4j.core.component.ExporterFactory;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
+import dev.nthings.otlp4j.core.policy.RetryPolicy;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.SignalData;
+import dev.nthings.otlp4j.transport.internal.client.ExportClient;
+import dev.nthings.otlp4j.transport.internal.client.ExporterSettings;
+import dev.nthings.otlp4j.transport.internal.client.SharedClient;
+import dev.nthings.otlp4j.transport.internal.queue.ExporterQueue;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.TimeoutException;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
-/// Sends telemetry to one OTLP endpoint, for an application that owns the exporter. In a gateway, use
-/// [OtlpExporterFactory].
+/// An exporter that sends telemetry to one OTLP endpoint, over gRPC or HTTP.
 ///
-/// An export is never queued here. It returns the result of sending the payload under the configured
-/// retry policy and timeout, and the caller decides what to do about a failure. The queue and redelivery of
-/// the [OtlpExporterConfig] apply only in a gateway.
-public final class OtlpExporter implements AutoCloseable {
+/// It is an immutable value: every `with` method returns a changed copy.
+///
+/// ```java
+/// var collector = OtlpExporter.grpc("https://collector:4317")
+///         .withCompression(Compression.GZIP)
+///         .withHeader("api-key", key);
+/// ```
+///
+/// In a gateway or a pipeline it is the end of the line, as in `pipeline.to(collector)`. All signals share the
+/// connections to the endpoint, and each has a queue of its own, which acknowledges a payload once it holds it, merges
+/// what waits there into larger requests, and sends a request again when its export has failed retryably. A full queue
+/// refuses the payload, so its sender keeps it. [#withoutQueue] has the sender wait for the export instead.
+///
+/// An application that needs no pipeline calls [#open] and exports through the [OtlpClient] it returns.
+///
+/// Unless set otherwise, it sends plaintext without compression to localhost, on port 4317 for gRPC and 4318 for HTTP.
+/// An export takes ten seconds at most, and is attempted again as [RetryPolicy#defaults] says.
+public final class OtlpExporter implements ExporterFactory {
 
-    private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(10);
+    private final ExporterSettings settings;
 
-    private final Duration timeout;
-    private final OtlpClient client;
-
-    OtlpExporter(OtlpExporterConfig config, ComponentId id, ComponentContext context) {
-        this.timeout = config.timeout().total();
-        this.client = new OtlpClient(id, config, context);
+    private OtlpExporter(ExporterSettings settings) {
+        this.settings = settings;
     }
 
-    /// An exporter builder, for OTLP/gRPC on localhost port 4317 unless configured otherwise. Building an
-    /// exporter opens no connection.
-    public static Builder builder() {
-        return new Builder();
+    /// An exporter over OTLP/gRPC, to localhost port 4317.
+    public static OtlpExporter grpc() {
+        return of(OtlpProtocol.GRPC);
     }
 
-    /// Makes the exporter ready to export. Calls after the first successful start change nothing.
+    /// An exporter over OTLP/gRPC.
+    ///
+    /// @param endpoint a URL, as [#withEndpoint] takes it
+    public static OtlpExporter grpc(String endpoint) {
+        return grpc().withEndpoint(endpoint);
+    }
+
+    /// An exporter over OTLP/HTTP with binary protobuf, to localhost port 4318.
+    public static OtlpExporter http() {
+        return of(OtlpProtocol.HTTP);
+    }
+
+    /// An exporter over OTLP/HTTP with binary protobuf.
+    ///
+    /// @param endpoint a URL, as [#withEndpoint] takes it
+    public static OtlpExporter http(String endpoint) {
+        return http().withEndpoint(endpoint);
+    }
+
+    /// An exporter over a protocol that is not known until run time, to its default port on localhost.
+    public static OtlpExporter of(OtlpProtocol protocol) {
+        return new OtlpExporter(ExporterSettings.defaults(protocol));
+    }
+
+    /// An exporter set up by the `OTEL_EXPORTER_OTLP_*` environment variables: endpoint, protocol, headers, timeout,
+    /// compression, and TLS. The `with` methods change what the variables say.
+    ///
+    /// @throws IllegalArgumentException when a variable is malformed
+    public static OtlpExporter fromEnvironment() {
+        return fromEnvironment(System::getenv);
+    }
+
+    static OtlpExporter fromEnvironment(UnaryOperator<String> variables) {
+        return new OtlpExporter(OtlpEnv.read(variables).toSettings());
+    }
+
+    /// Sends to a `scheme://host[:port][/prefix]` URL. `https` trusts the certificates the JVM trusts; [#withTls] sets
+    /// others. A URL without a port means 80 or 443, by its scheme, and not the default port of OTLP. The prefix goes
+    /// before the OTLP/HTTP request paths, and gRPC ignores it.
+    public OtlpExporter withEndpoint(String url) {
+        var endpoint = Endpoint.parse(url);
+        return with(draft -> {
+            draft.host = endpoint.host();
+            draft.port = endpoint.port();
+            draft.path = endpoint.path();
+            draft.tls = endpoint.secure() ? Tls.systemTrust() : Tls.disabled();
+        });
+    }
+
+    /// Uses `tls`, whatever the scheme of the endpoint was.
+    public OtlpExporter withTls(Tls tls) {
+        return with(draft -> draft.tls = tls);
+    }
+
+    public OtlpExporter withCompression(Compression compression) {
+        return with(draft -> draft.compression = compression);
+    }
+
+    /// Adds a header to every request, in place of one with the same name.
+    public OtlpExporter withHeader(String name, String value) {
+        return withHeaders(Map.of(name, value));
+    }
+
+    /// Adds headers to every request, in place of those with the same names.
+    public OtlpExporter withHeaders(Map<String, String> headers) {
+        return with(draft -> {
+            var all = new HashMap<>(draft.headers);
+            headers.forEach((name, value) -> all.put(ExporterSettings.lowerCase(name), value));
+            draft.headers = all;
+        });
+    }
+
+    /// Takes headers that change, such as a token that expires, from `supplier`. Every export calls it, and concurrent
+    /// exports do so concurrently. Its headers win over the ones set here, and an invalid one fails the export for
+    /// good.
+    public OtlpExporter withHeaders(Supplier<Map<String, String>> supplier) {
+        return with(draft -> draft.headerSupplier = Objects.requireNonNull(supplier, "supplier"));
+    }
+
+    /// Passes the named headers of the telemetry's sender, such as a tenant id, on to the destination with every value
+    /// they have. They win over the other headers, whose value the destination gets when the sender did not send one.
+    /// The queue keeps telemetry with different values of them in separate requests. Replaces the names set before.
+    ///
+    /// Name a header that carries credentials, such as `authorization`, only for a destination that may hold them.
+    public OtlpExporter withForwardedHeaders(String... names) {
+        return with(draft -> draft.forwardedHeaders = Set.of(names));
+    }
+
+    /// Sets the time an export may take, retries included.
+    public OtlpExporter withTimeout(Duration timeout) {
+        return withTimeout(timeout, timeout);
+    }
+
+    /// Sets the time one attempt may take, and the time the export may take with its retries.
+    ///
+    /// @param total at least `perAttempt`
+    public OtlpExporter withTimeout(Duration perAttempt, Duration total) {
+        return with(draft -> {
+            draft.attemptTimeout = perAttempt;
+            draft.totalTimeout = total;
+        });
+    }
+
+    /// Sets how often an export is attempted within its timeout. A queue repeats the whole export after that, by its
+    /// own policy.
+    public OtlpExporter withRetry(RetryPolicy policy) {
+        return with(draft -> draft.retry = policy);
+    }
+
+    /// Sets the queue each signal has in a gateway. An [OtlpClient] has none.
+    public OtlpExporter withQueue(QueuePolicy policy) {
+        return with(draft -> draft.queue = Objects.requireNonNull(policy, "policy"));
+    }
+
+    /// Exports without a queue, so that a sender waits for the export and is told of its failure.
+    public OtlpExporter withoutQueue() {
+        return with(draft -> draft.queue = null);
+    }
+
+    /// Sets the largest request, before and after compression. The default is 64 MiB.
+    public OtlpExporter withMaxRequestBytes(long bytes) {
+        return with(draft -> draft.maxRequestBytes = bytes);
+    }
+
+    /// Sets the largest response, after decompression. The default is 4 MiB.
+    public OtlpExporter withMaxResponseBytes(long bytes) {
+        return with(draft -> draft.maxResponseBytes = bytes);
+    }
+
+    private OtlpExporter with(Consumer<ExporterSettings.Draft> change) {
+        return new OtlpExporter(settings.with(change));
+    }
+
+    /// Where it sends to, as a URL.
+    public String endpoint() {
+        return settings.endpoint();
+    }
+
+    /// Opens a client of its own for the endpoint, outside any gateway.
     ///
     /// @throws IllegalArgumentException when the TLS material is incomplete or invalid
-    public OtlpExporter start() {
+    public OtlpClient open() {
+        return open(ComponentContext.of(type()));
+    }
+
+    /// Opens a client that reports its metrics and spans as `ctx` says.
+    ///
+    /// @throws IllegalArgumentException when the TLS material is incomplete or invalid
+    public OtlpClient open(ComponentContext ctx) {
+        var client = new ExportClient(ctx, settings);
         client.start();
-        return this;
+        return new OtlpClient(client);
     }
 
-    /// Whether the exporter has started and can take exports.
-    public boolean isStarted() {
-        return client.isStarted();
-    }
-
-    public <T> DeliveryResult export(SignalDescriptor<T> signal, T batch) throws InterruptedException {
-        return export(ConsumeContext.defaults(), Payload.of(signal, batch));
-    }
-
-    public DeliveryResult export(Payload<?> payload) throws InterruptedException {
-        return export(ConsumeContext.defaults(), payload);
-    }
-
-    /// Exports `payload` within the deadline of `context`, or the configured total timeout when that is
-    /// shorter. A failure is a rejection that says whether sending the payload again can help.
-    ///
-    /// @throws IllegalStateException when the exporter was never started
-    /// @throws CancellationException when the deadline of `context` has passed
-    /// @throws InterruptedException  when the thread was interrupted, which abandons the export
-    public DeliveryResult export(ConsumeContext context, Payload<?> payload) throws InterruptedException {
-        Objects.requireNonNull(context, "context");
-        Objects.requireNonNull(payload, "payload");
-        var remaining = context.deadline().remaining(Clock.systemUTC());
-        if (!remaining.isPositive()) {
-            throw new CancellationException("the deadline of the export context has passed");
-        }
-        var budget = TimeBudget.of(remaining.compareTo(timeout) < 0 ? remaining : timeout);
-        return client.export(context, payload, budget);
-    }
-
-    /// Waits for the exports in flight. Each has reported its own outcome.
-    ///
-    /// @throws TimeoutException when they outlast `timeout`; they go on
-    public void flush(Duration timeout) throws InterruptedException, TimeoutException {
-        flush(TimeBudget.of(timeout));
-    }
-
-    void flush(TimeBudget budget) throws InterruptedException, TimeoutException {
-        client.flush(budget);
-    }
-
-    /// Refuses further exports, waits for the ones in flight, and closes the connections.
-    ///
-    /// @throws TimeoutException when exports outlast `timeout`; they end with a retryable result
-    public void shutdown(Duration timeout) throws InterruptedException, TimeoutException {
-        shutdown(TimeBudget.of(timeout));
-    }
-
-    void shutdown(TimeBudget budget) throws InterruptedException, TimeoutException {
-        client.shutdown(budget);
-    }
-
-    /// Shuts down within ten seconds.
     @Override
-    public void close() {
-        Closing.within(CLOSE_TIMEOUT, this::shutdown);
+    public String type() {
+        return "otlp";
     }
 
-    /// Builds an [OtlpExporter].
-    public static final class Builder {
+    @Override
+    public <T extends SignalData> Exporter<T> create(ComponentContext ctx, Signal<T> signal) {
+        var exporter = ctx.shared(() -> new SharedClient(new ExportClient(ctx, settings))).forSignal(signal);
+        return settings.queue() == null
+                ? exporter
+                : ExporterQueue.inFrontOf(exporter, ctx, signal, settings.queue(), settings);
+    }
 
-        private OtlpExporterConfig config = OtlpExporterConfig.defaults();
-        private ComponentId id = ComponentId.parse("otlp");
-        private GatewayMetrics metrics = GatewayMetrics.noop();
-        private GatewayTracing tracing = GatewayTracing.noop();
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof OtlpExporter that && settings.equals(that.settings);
+    }
 
-        private Builder() {}
+    @Override
+    public int hashCode() {
+        return settings.hashCode();
+    }
 
-        /// The transport settings; [OtlpExporterConfig#defaults()] when not set.
-        public Builder config(OtlpExporterConfig config) {
-            this.config = Objects.requireNonNull(config, "config");
-            return this;
-        }
-
-        /// Where the exporter reports its metrics; nowhere when not set.
-        public Builder metrics(GatewayMetrics metrics) {
-            this.metrics = Objects.requireNonNull(metrics, "metrics");
-            return this;
-        }
-
-        /// Where the exporter records a span for each export; nowhere when not set.
-        public Builder tracing(GatewayTracing tracing) {
-            this.tracing = Objects.requireNonNull(tracing, "tracing");
-            return this;
-        }
-
-        /// The id the exporter's results, metrics and spans are attributed to; `otlp` when not set.
-        public Builder componentId(ComponentId id) {
-            this.id = Objects.requireNonNull(id, "id");
-            return this;
-        }
-
-        public OtlpExporter build() {
-            return new OtlpExporter(config, id, new ComponentContext(metrics, tracing, Clock.systemUTC()));
-        }
+    /// The protocol and the endpoint. The headers are left out, because they can carry credentials.
+    @Override
+    public String toString() {
+        return "OtlpExporter(" + settings.protocol() + " " + endpoint() + ")";
     }
 }

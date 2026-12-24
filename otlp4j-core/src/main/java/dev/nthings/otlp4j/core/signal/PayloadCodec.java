@@ -1,11 +1,18 @@
 package dev.nthings.otlp4j.core.signal;
 
+import dev.nthings.otlp4j.model.SignalData;
 import java.nio.ByteBuffer;
 
-/// Turns payloads into bytes and back, for a component that keeps them outside the heap, such as an
-/// exporter queue on disk. What is decoded may be read by a later version of the application, so the
+/// Weighs payloads, and turns them into bytes and back, for a component that bounds what it holds or keeps it outside
+/// the heap, such as an exporter queue. What is decoded may be read by a later version of the application, so the
 /// encoding must not depend on the running process.
-public interface PayloadCodec<T> {
+public interface PayloadCodec<T extends SignalData> {
+
+    /// The size of the encoding in bytes, zero only for a payload without content. A payload that cannot be weighed
+    /// throws, and the component refuses it.
+    default long sizeOf(Payload<T> payload) {
+        return encode(payload).remaining();
+    }
 
     /// Encodes a payload. A payload that cannot be encoded throws, and the component refuses it.
     ///

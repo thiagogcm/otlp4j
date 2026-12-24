@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.codec.WireEncoding;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcMethods;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcPushback;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
@@ -86,19 +85,19 @@ final class GrpcServer implements WireServer {
 
     private final Server server;
 
-    GrpcServer(OtlpReceiverConfig config, List<ExportEndpoint<?>> endpoints) {
-        var builder = NettyServerBuilder.forAddress(WireServer.bindAddress(config))
-                .maxInboundMessageSize(config.maxInboundMessageSizeBytes())
+    GrpcServer(ReceiverSettings settings, List<ExportEndpoint<?>> endpoints) {
+        var builder = NettyServerBuilder.forAddress(WireServer.bindAddress(settings))
+                .maxInboundMessageSize(settings.maxRequestBytes())
                 .executor(Executors.newThreadPerTaskExecutor(
                         Thread.ofVirtual().name("otlp-grpc-request").factory()));
-        var tls = NettyTls.server(config.tls(), config.clientAuth(), GrpcSslContexts::configure);
+        var tls = NettyTls.server(settings.tls(), settings.clientAuth(), GrpcSslContexts::configure);
         if (tls != null) {
             builder.sslContext(tls);
         }
         for (var endpoint : endpoints) {
             var method = GrpcMethods.export(endpoint.signal(), REQUEST, RESPONSE);
             builder.addService(ServerServiceDefinition.builder(method.getServiceName())
-                    .addMethod(method, new Exports(endpoint, config.maxClientTimeout()))
+                    .addMethod(method, new Exports(endpoint, settings.requestTimeout()))
                     .build());
         }
         server = builder.build();

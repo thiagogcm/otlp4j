@@ -1,14 +1,12 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.METRICS;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.Span;
@@ -35,12 +33,10 @@ class ExporterMetricsTest {
     private static final String DURATION = "otlp4j.exporter.export.duration";
     private static final String RETRIES = "otlp4j.exporter.export.retries";
 
-    private static final Provenance PROV =
-            new Provenance(ComponentId.parse("otlp"), ComponentKind.EXPORTER, TRACES);
 
     private final RecordingGatewayMetrics registry = new RecordingGatewayMetrics();
 
-    private static final Payload<TracesData> FOUR_SPANS = ExportRequests.encoded(Payload.of(TRACES, Fixtures.traceData(
+    private static final Payload<TracesData> FOUR_SPANS = ExportRequests.encoded(Payload.of(Fixtures.traceData(
             Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.SERVER),
             Fixtures.span("c", Span.Kind.SERVER), Fixtures.span("d", Span.Kind.SERVER))));
 
@@ -52,9 +48,9 @@ class ExporterMetricsTest {
 
     static Stream<Arguments> settledSends() {
         return Stream.of(
-                Arguments.of("accepted", DeliveryResult.accepted(PROV)),
-                Arguments.of("retryable", DeliveryResult.retryable("endpoint at capacity", PROV)),
-                Arguments.of("permanent", DeliveryResult.permanent("bad request", PROV)),
+                Arguments.of("accepted", DeliveryResult.accepted()),
+                Arguments.of("retryable", DeliveryResult.retryable("endpoint at capacity")),
+                Arguments.of("permanent", DeliveryResult.permanent("bad request")),
                 Arguments.of("retryable", null));
     }
 
@@ -75,7 +71,7 @@ class ExporterMetricsTest {
     @Test
     void partialSuccessSplitsItems() {
         new ExporterMetrics(registry, EXPORTER)
-                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 7L, DeliveryResult.partial(3, "too old", PROV));
+                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 7L, DeliveryResult.partial(3, "too old"));
 
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "accepted"))).isEqualTo(1);
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "permanent"))).isEqualTo(3);
@@ -87,7 +83,7 @@ class ExporterMetricsTest {
     @Test
     void overstatedPartialSuccessIsBounded() {
         new ExporterMetrics(registry, EXPORTER)
-                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 7L, DeliveryResult.partial(9, "all of them", PROV));
+                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 7L, DeliveryResult.partial(9, "all of them"));
 
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "accepted"))).isZero();
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "permanent"))).isEqualTo(4);
@@ -98,12 +94,12 @@ class ExporterMetricsTest {
     void eachExporterAndSignalReportsItsOwnSeries() {
         var other = ComponentId.parse("otlp/other");
         var metrics = new ExporterMetrics(registry, EXPORTER);
-        metrics.recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 1, DeliveryResult.accepted(PROV));
+        metrics.recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 1, DeliveryResult.accepted());
         metrics.recordRetry(TRACES);
         metrics.recordRetry(TRACES);
         metrics.recordRetry(METRICS);
         new ExporterMetrics(registry, other)
-                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 1, DeliveryResult.permanent("no", PROV));
+                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 1, DeliveryResult.permanent("no"));
 
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "accepted"))).isEqualTo(4);
         assertThat(registry.counterValue(ITEMS, series(EXPORTER, "permanent"))).isZero();

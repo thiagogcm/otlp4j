@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import dev.nthings.otlp4j.transport.OtlpExporter;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,8 +42,8 @@ class HeadersTest {
     @ParameterizedTest
     @ValueSource(strings = {"Content-Encoding", "content-type", "grpc-timeout", "te"})
     void messageHeadersCannotBeForwarded(String name) {
-        var config = OtlpExporterConfig.builder().forwardHeaders("x-tenant", name);
-        assertThatThrownBy(config::build)
+        var exporter = OtlpExporter.grpc();
+        assertThatThrownBy(() -> exporter.withForwardedHeaders("x-tenant", name))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining(name);
     }

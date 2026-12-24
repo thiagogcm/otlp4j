@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.google.protobuf.ByteString;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
@@ -247,7 +247,7 @@ class ProfilesRoundTripTest {
         var second = PROFILES.toDomain(request(profile(), shifted));
         assertThat(first).isNotEqualTo(second);
 
-        var merged = SignalDescriptor.PROFILES.merge(List.of(first, second));
+        var merged = Signal.PROFILES.merge(List.of(first, second));
 
         var received = PROFILES.toDomain(PROFILES.toProto(merged));
         assertThat(received.profiles()).containsExactly(first.profiles().getFirst(), second.profiles().getFirst());
@@ -258,7 +258,7 @@ class ProfilesRoundTripTest {
     void splittingPrunesEachPartsDictionary() {
         var batch = TransportFixtures.profiles(Fixtures.profile(ID, "alpha"), Fixtures.profile(ID, "beta"));
 
-        var parts = SignalDescriptor.PROFILES.split(batch, 1);
+        var parts = Signal.PROFILES.split(batch, 1);
 
         assertThat(PROFILES.toProto(parts.get(0)).getDictionary().getStringTableList())
                 .contains("alpha")

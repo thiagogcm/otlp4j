@@ -1,11 +1,12 @@
 package dev.nthings.otlp4j.service.internal;
 
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.DeliveryResult.Partial;
 import dev.nthings.otlp4j.core.result.DeliveryResult.Rejected;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.model.SignalData;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,28 +17,27 @@ import java.util.concurrent.FutureTask;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/// Delivers one payload to every peer and merges their results. The peers are guarded consumers, so a peer
-/// that fails answers with a rejection.
-public final class FanOutConsumer<T> implements SignalConsumer<T> {
+/// Delivers one payload to every peer and merges their results.
+public final class FanOutConsumer<T extends SignalData> implements Downstream<T> {
 
-    private final List<SignalConsumer<T>> peers;
+    private final List<Downstream<T>> peers;
 
     /// The peers that run on the caller's thread: those that answer at once, then one that may not.
-    private final List<SignalConsumer<T>> here;
+    private final List<Downstream<T>> here;
 
     /// The other peers, which get a thread each so that a slow one does not delay the rest.
-    private final List<SignalConsumer<T>> elsewhere;
+    private final List<Downstream<T>> elsewhere;
 
     /// @param peers the downstream consumers, at least one
-    public FanOutConsumer(List<SignalConsumer<T>> peers) {
+    public FanOutConsumer(List<Downstream<T>> peers) {
         this.peers = List.copyOf(peers);
         var waiting = this.peers.stream().filter(peer -> !peer.answersAtOnce()).toList();
         elsewhere = waiting.stream().skip(1).toList();
         here = Stream.concat(
-                this.peers.stream().filter(SignalConsumer::answersAtOnce), waiting.stream().limit(1)).toList();
+                this.peers.stream().filter(Downstream::answersAtOnce), waiting.stream().limit(1)).toList();
     }
 
-    public List<SignalConsumer<T>> peers() {
+    public List<Downstream<T>> peers() {
         return peers;
     }
 
@@ -59,7 +59,7 @@ public final class FanOutConsumer<T> implements SignalConsumer<T> {
             }
             return merge(results);
         } catch (ExecutionException failure) {
-            // The peers are guarded, so only a fatal error gets here.
+            // A peer answers with a result, so only a fatal error gets here.
             if (failure.getCause() instanceof Error fatal) {
                 throw fatal;
             }
@@ -68,6 +68,11 @@ public final class FanOutConsumer<T> implements SignalConsumer<T> {
             // Interrupts the deliveries that have not ended, which are left when this thread is interrupted.
             deliveries.forEach(delivery -> delivery.cancel(true));
         }
+    }
+
+    @Override
+    public boolean answersAtOnce() {
+        return peers.stream().allMatch(Downstream::answersAtOnce);
     }
 
     /// The one answer for a sender whose payload went to several peers.
@@ -95,16 +100,14 @@ public final class FanOutConsumer<T> implements SignalConsumer<T> {
                     .filter(Objects::nonNull)
                     .max(Comparator.<Duration>naturalOrder())
                     .orElse(null);
-            return new Rejected(decisive.disposition(), decisive.reason(), messages, decisive.cause(), retryAfter,
-                    decisive.provenance());
+            return new Rejected(decisive.disposition(), decisive.reason(), messages, decisive.cause(), retryAfter);
         }
-        var provenance = results.getFirst().provenance();
         var partials = only(Partial.class, results);
         if (partials.isEmpty()) {
-            return DeliveryResult.accepted(provenance);
+            return DeliveryResult.accepted();
         }
         var rejectedItems = partials.stream().mapToLong(Partial::rejectedItems).max().getAsLong();
-        return DeliveryResult.partial(rejectedItems, messages, provenance);
+        return DeliveryResult.partial(rejectedItems, messages);
     }
 
     private static <R extends DeliveryResult> List<R> only(Class<R> type, List<DeliveryResult> results) {

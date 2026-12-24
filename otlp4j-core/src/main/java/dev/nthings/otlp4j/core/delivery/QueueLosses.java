@@ -1,9 +1,9 @@
 package dev.nthings.otlp4j.core.delivery;
 
+import dev.nthings.otlp4j.core.delivery.storage.QueueId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.LossLedger;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.telemetry.LogThrottle;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -16,13 +16,13 @@ final class QueueLosses {
 
     private static final Logger log = LoggerFactory.getLogger(QueueLosses.class);
 
-    private final Provenance provenance;
+    private final QueueId id;
     private final QueueMetrics metrics;
     private final LogThrottle throttle = new LogThrottle();
     private final LossLedger ledger = new LossLedger();
 
-    QueueLosses(Provenance provenance, QueueMetrics metrics) {
-        this.provenance = provenance;
+    QueueLosses(QueueId id, QueueMetrics metrics) {
+        this.id = id;
         this.metrics = metrics;
     }
 
@@ -64,7 +64,7 @@ final class QueueLosses {
     /// Logs and counts a loss.
     void tell(long items, String reason) {
         throttle.warn(log).log("exporter {} ({}) lost {} items after acknowledging them: {}",
-                provenance.componentId(), provenance.signal(), items, reason);
+                id.exporter(), id.signal(), items, reason);
         metrics.lost(items);
     }
 

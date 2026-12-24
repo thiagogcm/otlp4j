@@ -1,22 +1,15 @@
 package dev.nthings.otlp4j.conformance;
 
-import dev.nthings.otlp4j.core.component.ComponentConfig;
-import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.service.Gateway;
-import dev.nthings.otlp4j.service.GatewayRuntime;
 import dev.nthings.otlp4j.testing.TlsTestMaterial;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
-import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
 import dev.nthings.otlp4j.transport.Tls;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Function;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 
@@ -28,49 +21,44 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 final class Gateways implements AfterAllCallback {
 
     /// The server's side of TLS. It trusts the client certificate of [ClientTls#CERTIFIED].
-    static final Tls SERVER_TLS = Tls.custom(
+    static final Tls SERVER_TLS = Tls.certificate(
             TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), TlsTestMaterial.caPem());
 
-    private static final ComponentId IN = ComponentId.parse("in");
-    private static final ComponentId OUT = ComponentId.parse("out");
-
-    private final List<GatewayRuntime> running = new CopyOnWriteArrayList<>();
+    private final List<Gateway> running = new CopyOnWriteArrayList<>();
 
     /// Reads the batch of every payload and accepts it.
     static ExporterFactory.Terminal accept() {
-        return (_, payload, provenance) -> {
+        return (_, payload) -> {
             payload.data();
-            return DeliveryResult.accepted(provenance);
+            return DeliveryResult.accepted();
         };
     }
 
     /// Gives every payload the same result.
-    static ExporterFactory.Terminal answer(Function<Provenance, DeliveryResult> result) {
-        return (_, _, provenance) -> result.apply(provenance);
+    static ExporterFactory.Terminal answer(DeliveryResult result) {
+        return (_, _) -> result;
     }
 
     /// Starts a gateway that delivers to `terminal`.
     ///
     /// @return the port of its receiver
-    int start(OtlpReceiverConfig.Builder receiver, ExporterFactory.Terminal terminal) {
-        return start(receiver, ExporterFactory.of("test", terminal), ComponentConfig.NONE);
+    int start(OtlpReceiver receiver, ExporterFactory.Terminal terminal) {
+        return start(receiver, ExporterFactory.ofConsumer("test", terminal));
     }
 
-    /// Starts a gateway that delivers to the exporter of `factory`.
+    /// Starts a gateway that delivers to `exporter`.
     ///
     /// @return the port of its receiver
-    <C extends ComponentConfig> int start(
-            OtlpReceiverConfig.Builder receiver, ExporterFactory<C> factory, C exporter) {
+    int start(OtlpReceiver receiver, ExporterFactory exporter) {
         var builder = Gateway.builder();
-        var in = builder.receiver(IN, new OtlpReceiverFactory(), receiver.ephemeralPort().build());
-        var out = builder.exporter(OUT, factory, exporter);
-        for (var signal : SignalDescriptor.values()) {
-            builder.pipeline(PipelineId.of(signal), path -> path.from(in).to(out));
+        var in = builder.receiver(receiver.withAnyPort());
+        var out = builder.exporter(exporter);
+        for (var signal : Signal.values()) {
+            builder.pipeline(signal).from(in).to(out);
         }
-        var gateway = builder.build();
+        var gateway = builder.start();
         running.add(gateway);
-        gateway.start();
-        return gateway.boundPort(IN).orElseThrow();
+        return gateway.port(in);
     }
 
     @Override

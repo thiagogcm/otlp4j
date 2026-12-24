@@ -1,7 +1,7 @@
 package dev.nthings.otlp4j.core.telemetry;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
@@ -41,8 +41,8 @@ public interface GatewayMetrics {
     }
 
     /// The attributes of an instrument that covers one signal of a component.
-    static Map<String, String> attributes(ComponentId component, SignalDescriptor<?> signal) {
-        return Map.of(COMPONENT, component.toString(), SIGNAL, signal.signalName());
+    static Map<String, String> attributes(ComponentId component, Signal<?> signal) {
+        return Map.of(COMPONENT, component.toString(), SIGNAL, signal.name());
     }
 
     /// Reports nothing.

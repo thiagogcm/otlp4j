@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Duration;
@@ -22,10 +21,10 @@ interface WireServer {
     /// Blocks until the port and the connections are closed.
     void stop(Duration limit) throws InterruptedException;
 
-    /// The address `config` binds. The wildcard hosts bind every interface, any other host its own.
-    static InetSocketAddress bindAddress(OtlpReceiverConfig config) {
-        return WILDCARD_HOSTS.contains(config.bindHost())
-                ? new InetSocketAddress(config.port())
-                : new InetSocketAddress(config.bindHost(), config.port());
+    /// The address `settings` bind. The wildcard hosts bind every interface, any other host its own.
+    static InetSocketAddress bindAddress(ReceiverSettings settings) {
+        return WILDCARD_HOSTS.contains(settings.bindHost())
+                ? new InetSocketAddress(settings.port())
+                : new InetSocketAddress(settings.bindHost(), settings.port());
     }
 }

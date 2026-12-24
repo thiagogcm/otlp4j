@@ -3,7 +3,7 @@ package dev.nthings.otlp4j.transport.internal.client;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.internal.protocol.DeliveryMetrics;
 import java.util.Map;
@@ -19,7 +19,7 @@ final class ExporterMetrics {
 
     private final GatewayMetrics registry;
     private final ComponentId exporter;
-    private final Map<SignalDescriptor<?>, SignalMetrics> bySignal = new ConcurrentHashMap<>();
+    private final Map<Signal<?>, SignalMetrics> bySignal = new ConcurrentHashMap<>();
 
     ExporterMetrics(GatewayMetrics registry, ComponentId exporter) {
         this.registry = registry;
@@ -47,15 +47,15 @@ final class ExporterMetrics {
     }
 
     /// Records an attempt after the first.
-    void recordRetry(SignalDescriptor<?> signal) {
+    void recordRetry(Signal<?> signal) {
         of(signal).retries().add(1);
     }
 
-    private SignalMetrics of(SignalDescriptor<?> signal) {
+    private SignalMetrics of(Signal<?> signal) {
         return bySignal.computeIfAbsent(signal, this::register);
     }
 
-    private SignalMetrics register(SignalDescriptor<?> signal) {
+    private SignalMetrics register(Signal<?> signal) {
         var attributes = GatewayMetrics.attributes(exporter, signal);
         return new SignalMetrics(
                 new DeliveryMetrics(registry, "otlp4j.exporter.export",

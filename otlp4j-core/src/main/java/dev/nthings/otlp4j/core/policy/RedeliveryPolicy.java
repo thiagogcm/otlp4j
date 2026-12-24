@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.policy;
 
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 
 /// How a delivery queue repeats a request that failed retryably. [RetryPolicy] governs the short loop within
@@ -10,12 +11,11 @@ import java.util.Objects;
 /// A request is given up as soon as the next wait would end after `maxElapsed`. The wait is the longer of the
 /// backoff and what the destination asked for.
 ///
-/// @param maxElapsed how long to go on, from the first attempt; `ChronoUnit.FOREVER.getDuration()` never
-///                   gives up
+/// @param maxElapsed how long to go on, from the first attempt
 public record RedeliveryPolicy(BackoffPolicy backoff, Duration maxElapsed) {
 
     private static final RedeliveryPolicy DEFAULT = new RedeliveryPolicy(
-            new BackoffPolicy(Duration.ofSeconds(5), 1.5, 0.5, Duration.ofSeconds(30)), Duration.ofMinutes(5));
+            BackoffPolicy.defaults().withDelays(Duration.ofSeconds(5), Duration.ofSeconds(30)), Duration.ofMinutes(5));
 
     /// Rejects nulls and an empty budget.
     public RedeliveryPolicy {
@@ -29,5 +29,18 @@ public record RedeliveryPolicy(BackoffPolicy backoff, Duration maxElapsed) {
     /// minutes.
     public static RedeliveryPolicy defaults() {
         return DEFAULT;
+    }
+
+    public RedeliveryPolicy withBackoff(BackoffPolicy backoff) {
+        return new RedeliveryPolicy(backoff, maxElapsed);
+    }
+
+    public RedeliveryPolicy withMaxElapsed(Duration maxElapsed) {
+        return new RedeliveryPolicy(backoff, maxElapsed);
+    }
+
+    /// Never gives up. The queue then holds its telemetry until the destination returns.
+    public RedeliveryPolicy withoutTimeLimit() {
+        return withMaxElapsed(ChronoUnit.FOREVER.getDuration());
     }
 }

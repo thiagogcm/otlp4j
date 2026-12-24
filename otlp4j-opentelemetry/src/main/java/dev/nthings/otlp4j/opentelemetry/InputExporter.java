@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.opentelemetry;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.TelemetryInput;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.model.SignalData;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import java.time.Duration;
 import java.util.List;
@@ -14,7 +15,7 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /// What the SDK exporters have in common: they submit to an input they borrow, and never stop it.
-abstract class InputExporter<T> {
+abstract class InputExporter<T extends SignalData> {
 
     private static final Duration FLUSH_TIMEOUT = Duration.ofSeconds(10);
 
@@ -43,7 +44,7 @@ abstract class InputExporter<T> {
         result.whenComplete(() -> submissions.remove(result));
         try {
             var batch = snapshot.get();
-            if (input.signal().itemCount(batch) == 0) {
+            if (batch.isEmpty()) {
                 return result.succeed();
             }
             Thread.ofVirtual().name("otlp4j-sdk-export").start(() -> deliver(batch, result));

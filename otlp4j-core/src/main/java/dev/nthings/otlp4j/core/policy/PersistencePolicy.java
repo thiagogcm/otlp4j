@@ -23,4 +23,9 @@ public record PersistencePolicy(Path directory, boolean fsync) {
     public static PersistencePolicy in(Path directory) {
         return new PersistencePolicy(directory, false);
     }
+
+    /// Also waits for the storage device before it acknowledges a payload, which then survives a crash of the machine.
+    public PersistencePolicy withFsync() {
+        return new PersistencePolicy(directory, true);
+    }
 }

@@ -1,17 +1,12 @@
 package dev.nthings.otlp4j.core.consumer;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.TracesData;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
@@ -27,10 +22,9 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(10)
 class UninterruptedConsumerTest {
 
-    private static final DeliveryResult ACCEPTED = DeliveryResult.accepted(
-            new Provenance(ComponentId.parse("file"), ComponentKind.EXPORTER, TRACES));
+    private static final DeliveryResult ACCEPTED = DeliveryResult.accepted();
 
-    private final Payload<TracesData> payload = Payload.of(TRACES, new TracesData(List.of()));
+    private final Payload<TracesData> payload = Payload.of(new TracesData(List.of()));
 
     @Test
     void aCallerThatIsInterruptedLeavesTheSharedChannelOpen(@TempDir Path directory) throws Exception {
@@ -42,11 +36,7 @@ class UninterruptedConsumerTest {
             var consumer = SignalConsumer.<TracesData>uninterrupted((context, data) -> {
                 entered.countDown();
                 callerHasLeft.await();
-                try {
-                    channel.write(ByteBuffer.wrap(new byte[] {1}));
-                } catch (IOException failure) {
-                    throw new UncheckedIOException(failure);
-                }
+                channel.write(ByteBuffer.wrap(new byte[] {1}));
                 written.countDown();
                 return ACCEPTED;
             });
@@ -64,8 +54,8 @@ class UninterruptedConsumerTest {
     }
 
     @Test
-    void theDelegatesResultAndExceptionReachTheCaller() throws InterruptedException {
-        var failure = new IllegalStateException("disk full");
+    void theDelegatesResultAndExceptionReachTheCaller() throws Exception {
+        var failure = new IOException("disk full");
 
         assertThat(SignalConsumer.<TracesData>uninterrupted((_, _) -> ACCEPTED)
                 .consume(ConsumeContext.defaults(), payload)).isEqualTo(ACCEPTED);

@@ -1,16 +1,15 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.transport.internal.protocol.DeliveryMetrics;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -22,28 +21,22 @@ import org.slf4j.LoggerFactory;
 ///
 /// Requests refused before they are decoded do not come here, so they are not measured: the number of
 /// their items is unknown.
-final class SignalSource<T> {
+final class SignalSource<T extends SignalData> {
 
     private static final Logger log = LoggerFactory.getLogger(SignalSource.class);
 
-    private final @Nullable SignalConsumer<T> consumer;
-    private final Provenance provenance;
+    private final @Nullable Downstream<T> consumer;
     private final @Nullable DeliveryMetrics metrics;
 
     /// @param consumer the routed consumer, or null when the signal is not routed
-    SignalSource(SignalDescriptor<T> signal, ComponentId receiver, @Nullable SignalConsumer<T> consumer,
+    SignalSource(Signal<T> signal, ComponentId receiver, @Nullable Downstream<T> consumer,
             GatewayMetrics metrics) {
-        this.provenance = new Provenance(receiver, ComponentKind.RECEIVER, signal);
-        this.consumer = consumer == null ? null : SignalConsumer.guarded(consumer, provenance);
+        this.consumer = consumer;
         // Without a registry a delivery must not pay for the clock or for counting the items.
         this.metrics = metrics == GatewayMetrics.noop() ? null : new DeliveryMetrics(
                 metrics, "otlp4j.receiver.request",
                 "items received in requests the receiver decoded",
                 "time from a decoded request to its result", receiver, signal);
-    }
-
-    ComponentId receiver() {
-        return provenance.componentId();
     }
 
     /// Delivers `payload`. Only an [Error] of the consumer and an interruption are thrown.
@@ -77,9 +70,9 @@ final class SignalSource<T> {
     /// [Error]. That one is not rethrown, because the client still needs an answer.
     DeliveryResult.Rejected rejection(Throwable failure) {
         try {
-            return DeliveryResult.fromFailure("dispatch failed", failure, provenance);
+            return DeliveryResult.fromFailure("dispatch failed", failure);
         } catch (Error fatal) {
-            return DeliveryResult.permanent("dispatch failed: " + fatal, fatal, provenance);
+            return DeliveryResult.permanent("dispatch failed: " + fatal, fatal);
         }
     }
 
@@ -90,6 +83,6 @@ final class SignalSource<T> {
                         Disposition.RETRYABLE, DeliveryReason.NO_CONSUMER,
                         "no consumer attached for " + payload.signal().batchType().getSimpleName()
                                 + "; route a consumer to accept it",
-                        null, null, provenance);
+                        null, null);
     }
 }

@@ -11,23 +11,16 @@ import org.jspecify.annotations.Nullable;
 /// partial success, or rejection of the whole payload.
 public sealed interface DeliveryResult {
 
-    /// The component that produced this result, and the signal it is for.
-    Provenance provenance();
-
     /// Every item was accepted.
-    record Accepted(Provenance provenance) implements DeliveryResult {
-
-        /// Rejects nulls and values that contradict each other.
-        public Accepted {
-            Objects.requireNonNull(provenance, "provenance");
-        }
+    record Accepted() implements DeliveryResult {
+        private static final Accepted INSTANCE = new Accepted();
     }
 
     /// Some items were rejected, and sending them again cannot help. No rejected items means that all were
     /// accepted and the message is a warning.
     ///
     /// @param rejectedItems the number of rejected items
-    record Partial(long rejectedItems, String message, Provenance provenance) implements DeliveryResult {
+    record Partial(long rejectedItems, String message) implements DeliveryResult {
 
         /// Rejects nulls and values that contradict each other.
         public Partial {
@@ -35,7 +28,6 @@ public sealed interface DeliveryResult {
                 throw new IllegalArgumentException("rejectedItems must be non-negative, got " + rejectedItems);
             }
             Objects.requireNonNull(message, "message");
-            Objects.requireNonNull(provenance, "provenance");
         }
     }
 
@@ -50,15 +42,13 @@ public sealed interface DeliveryResult {
             DeliveryReason reason,
             String message,
             @Nullable Throwable cause,
-            @Nullable Duration retryAfter,
-            Provenance provenance) implements DeliveryResult {
+            @Nullable Duration retryAfter) implements DeliveryResult {
 
         /// Rejects nulls and values that contradict each other.
         public Rejected {
             Objects.requireNonNull(disposition, "disposition");
             Objects.requireNonNull(reason, "reason");
             Objects.requireNonNull(message, "message");
-            Objects.requireNonNull(provenance, "provenance");
             if (retryAfter != null && disposition != Disposition.RETRYABLE) {
                 throw new IllegalArgumentException("retryAfter is only valid on a retryable rejection");
             }
@@ -74,57 +64,57 @@ public sealed interface DeliveryResult {
     }
 
     /// A full success.
-    static DeliveryResult accepted(Provenance provenance) {
-        return new Accepted(provenance);
+    static DeliveryResult accepted() {
+        return Accepted.INSTANCE;
     }
 
     /// A partial success.
     ///
     /// @param rejectedItems the number of rejected items
-    static DeliveryResult partial(long rejectedItems, String message, Provenance provenance) {
-        return new Partial(rejectedItems, message, provenance);
+    static DeliveryResult partial(long rejectedItems, String message) {
+        return new Partial(rejectedItems, message);
     }
 
     /// A rejection the sender may retry, for a failure of the producing component.
-    static Rejected retryable(String message, Provenance provenance) {
-        return retryable(message, null, provenance);
+    static Rejected retryable(String message) {
+        return retryable(message, null);
     }
 
     /// A rejection the sender may retry, for a failure of the producing component.
     ///
     /// @param cause      the failure behind it, or null
-    static Rejected retryable(String message, @Nullable Throwable cause, Provenance provenance) {
-        return new Rejected(Disposition.RETRYABLE, DeliveryReason.LOCAL_FAILURE, message, cause, null, provenance);
+    static Rejected retryable(String message, @Nullable Throwable cause) {
+        return new Rejected(Disposition.RETRYABLE, DeliveryReason.LOCAL_FAILURE, message, cause, null);
     }
 
     /// A rejection the sender may retry after `retryAfter`, because the producing component is overloaded.
     ///
     /// @param retryAfter how long the sender should wait
-    static Rejected throttled(Duration retryAfter, String message, Provenance provenance) {
+    static Rejected throttled(Duration retryAfter, String message) {
         return new Rejected(
-                Disposition.RETRYABLE, DeliveryReason.LOCAL_FAILURE, message, null, retryAfter, provenance);
+                Disposition.RETRYABLE, DeliveryReason.LOCAL_FAILURE, message, null, retryAfter);
     }
 
     /// A retryable rejection because the operation ran out of time.
-    static Rejected timedOut(String message, Provenance provenance) {
-        return new Rejected(Disposition.RETRYABLE, DeliveryReason.TIMEOUT, message, null, null, provenance);
+    static Rejected timedOut(String message) {
+        return new Rejected(Disposition.RETRYABLE, DeliveryReason.TIMEOUT, message, null, null);
     }
 
     /// A retryable rejection because the producing component is shutting down.
-    static Rejected shuttingDown(String message, Provenance provenance) {
-        return new Rejected(Disposition.RETRYABLE, DeliveryReason.SHUTDOWN, message, null, null, provenance);
+    static Rejected shuttingDown(String message) {
+        return new Rejected(Disposition.RETRYABLE, DeliveryReason.SHUTDOWN, message, null, null);
     }
 
     /// A rejection the sender must not retry, for a failure of the producing component.
-    static Rejected permanent(String message, Provenance provenance) {
-        return permanent(message, null, provenance);
+    static Rejected permanent(String message) {
+        return permanent(message, null);
     }
 
     /// A rejection the sender must not retry, for a failure of the producing component.
     ///
     /// @param cause      the failure behind it, or null
-    static Rejected permanent(String message, @Nullable Throwable cause, Provenance provenance) {
-        return new Rejected(Disposition.PERMANENT, DeliveryReason.LOCAL_FAILURE, message, cause, null, provenance);
+    static Rejected permanent(String message, @Nullable Throwable cause) {
+        return new Rejected(Disposition.PERMANENT, DeliveryReason.LOCAL_FAILURE, message, cause, null);
     }
 
     /// Turns a failure into a rejection. It is retryable unless the payload could not be decoded: a failure
@@ -135,25 +125,25 @@ public sealed interface DeliveryResult {
     /// the thread's interrupt flag.
     ///
     /// @param prefix     names the step that failed
-    static Rejected fromFailure(String prefix, Throwable failure, Provenance provenance) {
+    static Rejected fromFailure(String prefix, Throwable failure) {
         var cause = unwrap(failure);
         if (cause instanceof UndecodablePayloadException) {
-            return permanentFrom(prefix, cause, provenance);
+            return permanentFrom(prefix, cause);
         }
         var reason = cause instanceof TimeoutException ? DeliveryReason.TIMEOUT : DeliveryReason.LOCAL_FAILURE;
-        return new Rejected(Disposition.RETRYABLE, reason, prefix + ": " + cause, cause, null, provenance);
+        return new Rejected(Disposition.RETRYABLE, reason, prefix + ": " + cause, cause, null);
     }
 
     /// Turns a failure into a permanent rejection, for a caller that knows that another attempt would fail
     /// the same way. It treats the failure as [#fromFailure] does.
     ///
     /// @param prefix     names the step that failed
-    static Rejected permanentFrom(String prefix, Throwable failure, Provenance provenance) {
+    static Rejected permanentFrom(String prefix, Throwable failure) {
         var cause = unwrap(failure);
         var reason = cause instanceof UndecodablePayloadException
                 ? DeliveryReason.PROTOCOL_TRANSLATION
                 : DeliveryReason.LOCAL_FAILURE;
-        return new Rejected(Disposition.PERMANENT, reason, prefix + ": " + cause, cause, null, provenance);
+        return new Rejected(Disposition.PERMANENT, reason, prefix + ": " + cause, cause, null);
     }
 
     private static Throwable unwrap(Throwable failure) {

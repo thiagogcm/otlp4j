@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.protocol;
 
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import io.grpc.MethodDescriptor;
 import io.opentelemetry.proto.collector.logs.v1.LogsServiceGrpc;
 import io.opentelemetry.proto.collector.metrics.v1.MetricsServiceGrpc;
@@ -12,15 +12,15 @@ import java.util.Map;
 /// marshals, so that the transport can send and receive encoded bytes.
 public final class GrpcMethods {
 
-    private static final Map<SignalDescriptor<?>, String> SERVICES = Map.of(
-            SignalDescriptor.TRACES, TraceServiceGrpc.SERVICE_NAME,
-            SignalDescriptor.METRICS, MetricsServiceGrpc.SERVICE_NAME,
-            SignalDescriptor.LOGS, LogsServiceGrpc.SERVICE_NAME,
-            SignalDescriptor.PROFILES, ProfilesServiceGrpc.SERVICE_NAME);
+    private static final Map<Signal<?>, String> SERVICES = Map.of(
+            Signal.TRACES, TraceServiceGrpc.SERVICE_NAME,
+            Signal.METRICS, MetricsServiceGrpc.SERVICE_NAME,
+            Signal.LOGS, LogsServiceGrpc.SERVICE_NAME,
+            Signal.PROFILES, ProfilesServiceGrpc.SERVICE_NAME);
 
     private GrpcMethods() {}
 
-    public static <REQ, RESP> MethodDescriptor<REQ, RESP> export(SignalDescriptor<?> signal,
+    public static <REQ, RESP> MethodDescriptor<REQ, RESP> export(Signal<?> signal,
             MethodDescriptor.Marshaller<REQ> request, MethodDescriptor.Marshaller<RESP> response) {
         return MethodDescriptor.newBuilder(request, response)
                 .setType(MethodDescriptor.MethodType.UNARY)

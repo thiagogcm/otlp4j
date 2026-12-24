@@ -2,7 +2,8 @@ package dev.nthings.otlp4j.core.consumer;
 
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.SignalData;
 import java.time.Duration;
 
 /// Takes the telemetry of one signal from the application itself.
@@ -10,9 +11,9 @@ import java.time.Duration;
 /// The input has no queue. A submission is answered by the next component that takes responsibility for
 /// it: by the destination when the path to it is direct, or by a queue on the way as soon as it holds the
 /// batch. What fails after that is reported by [#flush].
-public interface TelemetryInput<T> {
+public interface TelemetryInput<T extends SignalData> {
 
-    SignalDescriptor<T> signal();
+    Signal<T> signal();
 
     /// Submits a batch without metadata or a deadline.
     default DeliveryResult submit(T data) throws InterruptedException {

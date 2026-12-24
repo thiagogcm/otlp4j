@@ -2,9 +2,9 @@ package dev.nthings.otlp4j.core.delivery.storage;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.policy.PersistencePolicy;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadCodec;
+import dev.nthings.otlp4j.model.SignalData;
 import java.io.Closeable;
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -38,7 +38,7 @@ import org.slf4j.LoggerFactory;
 ///
 /// A lock file keeps a second queue, of this process or another, out of the directory: both would deliver
 /// everything in it.
-public final class DiskStorage<T> implements QueueStorage<T> {
+public final class DiskStorage<T extends SignalData> implements QueueStorage<T> {
 
     private static final Logger log = LoggerFactory.getLogger(DiskStorage.class);
     private static final String LOCK = "lock";
@@ -78,11 +78,11 @@ public final class DiskStorage<T> implements QueueStorage<T> {
     /// The storage of the queue that `owner` identifies by its component id and signal. Sixteen segments
     /// make up the capacity, so that finished payloads do not hold much space for long, within bounds that
     /// keep both the number of open files and the rate of new ones low.
-    public static <T> DiskStorage<T> of(
-            PersistencePolicy policy, long capacityBytes, Provenance owner, PayloadCodec<T> codec) {
+    public static <T extends SignalData> DiskStorage<T> of(
+            PersistencePolicy policy, long capacityBytes, QueueId owner, PayloadCodec<T> codec) {
         // The suffix also keeps an id such as ".." from naming another directory.
-        var name = URLEncoder.encode(owner.componentId().toString(), StandardCharsets.UTF_8)
-                + "." + owner.signal().signalName();
+        var name = URLEncoder.encode(owner.exporter().toString(), StandardCharsets.UTF_8)
+                + "." + owner.signal().name();
         return new DiskStorage<>(policy.directory().resolve(name), policy.fsync(),
                 Math.clamp(capacityBytes / 16, MIB, 64 * MIB), codec);
     }

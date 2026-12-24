@@ -1,65 +1,55 @@
 package dev.nthings.otlp4j.transport;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
-import dev.nthings.otlp4j.core.policy.BackoffPolicy;
-import dev.nthings.otlp4j.core.policy.RetryPolicy;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.testing.TlsTestMaterial;
 import dev.nthings.otlp4j.testing.TransportFixtures;
-import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Timeout(60)
 @DisplayName("enforced mutual TLS")
 class MutualTlsTest {
 
+    private static final Tls SERVER = Tls.certificate(
+            TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), TlsTestMaterial.caPem());
+    private static final Tls CLIENT = Tls.certificate(
+            TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(), TlsTestMaterial.caPem());
+    private static final Tls CLIENT_WITHOUT_CERTIFICATE = Tls.trust(TlsTestMaterial.caPem());
+
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
 
-    @DisplayName("gRPC REQUIRE: a client presenting its certificate is accepted")
-    @Test
-    void grpcRequireAcceptsClientCert() throws InterruptedException {
-        var receiver = requireReceiver(OtlpProtocol.GRPC);
-        var exporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .endpoint("localhost", receiver.port())
-                        .tls(Tls.custom(TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(),
-                        TlsTestMaterial.caPem()))
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(exporter);
-
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
-                .isInstanceOf(DeliveryResult.Accepted.class);
+    private static DeliveryResult export(OtlpProtocol protocol, ClientAuth clientAuth, Tls client)
+            throws InterruptedException {
+        var server = cleanup.server(Loopback.receiver(protocol).withTls(SERVER).withClientAuth(clientAuth)
+                .open(SignalConsumers.of(TRACES, Consumers.accepting())));
+        return cleanup.client(Loopback.exporter(protocol, server.port()).withTls(client).open())
+                .export(TransportFixtures.richTraceData());
     }
 
-    @DisplayName("gRPC REQUIRE: a certless client is rejected at the handshake")
-    @Test
-    void grpcRequireRejectsCertlessClient() throws InterruptedException {
-        var receiver = requireReceiver(OtlpProtocol.GRPC);
-        var exporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .endpoint("localhost", receiver.port())
-                        .tls(Tls.trust(TlsTestMaterial.caPem()))
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(exporter);
+    @DisplayName("REQUIRE: a client presenting its certificate is accepted")
+    @ParameterizedTest
+    @EnumSource
+    void requireAcceptsAClientWithACertificate(OtlpProtocol protocol) throws InterruptedException {
+        assertThat(export(protocol, ClientAuth.REQUIRE, CLIENT)).isInstanceOf(DeliveryResult.Accepted.class);
+    }
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
+    @DisplayName("REQUIRE: a client without one is rejected at the handshake")
+    @ParameterizedTest
+    @EnumSource
+    void requireRejectsAClientWithoutACertificate(OtlpProtocol protocol) throws InterruptedException {
+        assertThat(export(protocol, ClientAuth.REQUIRE, CLIENT_WITHOUT_CERTIFICATE))
                 .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
                     // A failed handshake never reached an answering server, so it is retryable.
                     assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
@@ -67,111 +57,21 @@ class MutualTlsTest {
                 });
     }
 
-    @DisplayName("HTTP REQUIRE: a client presenting its certificate is accepted")
+    @DisplayName("OPTIONAL: a client without a certificate still succeeds")
     @Test
-    void httpRequireAcceptsClientCert() throws InterruptedException {
-        var receiver = requireReceiver(OtlpProtocol.HTTP);
-        var exporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP)
-                        .endpoint("localhost", receiver.port())
-                        .tls(Tls.custom(TlsTestMaterial.clientCertPem(), TlsTestMaterial.clientKeyPem(),
-                        TlsTestMaterial.caPem()))
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(exporter);
-
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
+    void optionalAcceptsAClientWithoutACertificate() throws InterruptedException {
+        assertThat(export(OtlpProtocol.GRPC, ClientAuth.OPTIONAL, CLIENT_WITHOUT_CERTIFICATE))
                 .isInstanceOf(DeliveryResult.Accepted.class);
     }
 
-    @DisplayName("HTTP REQUIRE: a certless client is rejected at the handshake")
-    @Test
-    void httpRequireRejectsCertlessClient() throws InterruptedException {
-        var receiver = requireReceiver(OtlpProtocol.HTTP);
-        var exporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP)
-                        .endpoint("localhost", receiver.port())
-                        .tls(Tls.trust(TlsTestMaterial.caPem()))
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(exporter);
-
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
-                .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
-                    // A failed handshake never reached an answering server, so it is retryable.
-                    assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-                    assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
-                });
-    }
-
-    @DisplayName("OPTIONAL: a certless client still succeeds")
-    @Test
-    void optionalAcceptsCertlessClient() throws InterruptedException {
-        var receiver = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder()
-                        .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(),
-                        TlsTestMaterial.caPem()))
-                        .clientAuth(ClientAuth.OPTIONAL)
-                        .ephemeralPort()
-                        .build())
-                .route(TRACES, Consumers.accepting())
-                .build()
-                .start();
-        cleanup.receiver(receiver);
-
-        var exporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .endpoint("localhost", receiver.port())
-                        .tls(Tls.trust(TlsTestMaterial.caPem()))
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(exporter);
-
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
-                .isInstanceOf(DeliveryResult.Accepted.class);
-    }
-
-    @DisplayName("REQUIRE without a trust anchor fails fast at start")
+    @DisplayName("REQUIRE without a trust anchor does not open")
     @Test
     void requireWithoutTrustAnchorFails() {
-        var receiver = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder()
-                        .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
-                        .clientAuth(ClientAuth.REQUIRE)
-                        .ephemeralPort()
-                        .build())
-                .route(TRACES, Consumers.accepting())
-                .build();
-        assertThatThrownBy(receiver::start)
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("trust anchor");
-    }
+        var receiver = Loopback.receiver(OtlpProtocol.GRPC)
+                .withTls(Tls.certificate(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem()))
+                .withClientAuth(ClientAuth.REQUIRE);
 
-    private OtlpReceiver requireReceiver(OtlpProtocol protocol) {
-        var config = OtlpReceiverConfig.builder()
-                .protocol(protocol)
-                .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(),
-                        TlsTestMaterial.caPem()))
-                .clientAuth(ClientAuth.REQUIRE)
-                .ephemeralPort()
-                .build();
-        var receiver = OtlpReceiver.builder()
-                .config(config)
-                .route(TRACES, Consumers.accepting())
-                .build()
-                .start();
-        cleanup.receiver(receiver);
-        return receiver;
+        assertThatIllegalArgumentException().isThrownBy(() -> receiver.open(SignalConsumers.none()))
+                .withMessageContaining("trust anchor");
     }
 }

@@ -3,18 +3,19 @@ package dev.nthings.otlp4j.core.delivery;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.ArrayDeque;
 import java.util.List;
 
 /// The payloads one delivery carries, in arrival order. Only the [Backlog] that created a batch changes
 /// it, and no longer once a worker has taken it.
-final class Batch<T> {
+final class Batch<T extends SignalData> {
 
     /// A payload in the queue.
     ///
     /// @param sequence its place in the order of arrival
     /// @param origins  the spans it comes from
-    record Arrival<T>(long sequence, StoredPayload<T> part, List<TraceContext> origins) {}
+    record Arrival<T extends SignalData>(long sequence, StoredPayload<T> part, List<TraceContext> origins) {}
 
     private final ClientMetadata metadata;
     private final long openedAt;

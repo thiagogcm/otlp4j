@@ -10,6 +10,7 @@ import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.model.LogRecord;
 import dev.nthings.otlp4j.model.LogsData;
 import dev.nthings.otlp4j.model.ProfilesData;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.testing.Fixtures;
 import java.util.List;
@@ -62,7 +63,7 @@ class PayloadItemCountParityTest {
         assertParity(PROFILES, batch, 3L);
     }
 
-    private static <T, REQ extends MessageLite> void assertParity(
+    private static <T extends SignalData, REQ extends MessageLite> void assertParity(
             RequestMapper<T, REQ> mapper, T batch, long expected) {
         var request = mapper.toProto(batch);
         var proto = new ProtoRequestPayload<>(mapper, request);

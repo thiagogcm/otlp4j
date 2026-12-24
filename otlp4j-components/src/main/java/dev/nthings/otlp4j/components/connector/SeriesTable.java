@@ -1,7 +1,5 @@
 package dev.nthings.otlp4j.components.connector;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
-
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.HistogramPoint;
@@ -39,11 +37,11 @@ final class SeriesTable {
 
     /// @param instanceId the value of [SeriesKey#INSTANCE_ID] on every point
     /// @param now        the start of the first window, in epoch nanoseconds
-    SeriesTable(SpanMetricsConnectorConfig config, String instanceId, long now) {
-        this.temporality = config.temporality();
-        this.maxSeries = config.maxSeries();
-        this.expirationNanos = TimeUnit.NANOSECONDS.convert(config.seriesExpiration());
-        this.boundsSeconds = config.durationBounds().stream().map(bound -> bound.toNanos() / 1e9).toList();
+    SeriesTable(SpanMetrics settings, String instanceId, long now) {
+        this.temporality = settings.temporality();
+        this.maxSeries = settings.maxSeries();
+        this.expirationNanos = TimeUnit.NANOSECONDS.convert(settings.seriesExpiration());
+        this.boundsSeconds = settings.durationBounds().stream().map(bound -> bound.toNanos() / 1e9).toList();
         this.instanceId = instanceId;
         this.windowStart = now;
     }
@@ -57,7 +55,7 @@ final class SeriesTable {
     /// reports the outcome of the emission with [#delivered] or, for a retryable refusal, [#restore].
     Emission emit(long now) {
         var end = Math.max(windowStart, now);
-        var payload = Payload.of(METRICS, metrics(end));
+        var payload = Payload.of(metrics(end));
         windowStart = end;
         if (temporality == AggregationTemporality.DELTA) {
             var ended = series;

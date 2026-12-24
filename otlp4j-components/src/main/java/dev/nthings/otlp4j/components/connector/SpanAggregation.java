@@ -15,9 +15,9 @@ final class SpanAggregation {
     private final List<String> dimensions;
     private final long[] boundsNanos;
 
-    SpanAggregation(SpanMetricsConnectorConfig config) {
-        this.dimensions = config.dimensions();
-        this.boundsNanos = config.durationBounds().stream().mapToLong(Duration::toNanos).toArray();
+    SpanAggregation(SpanMetrics settings) {
+        this.dimensions = settings.dimensions();
+        this.boundsNanos = settings.durationBounds().stream().mapToLong(Duration::toNanos).toArray();
     }
 
     /// The durations of the spans in `traces`, by series.

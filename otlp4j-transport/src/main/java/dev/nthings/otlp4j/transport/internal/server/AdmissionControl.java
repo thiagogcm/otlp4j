@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -22,10 +21,10 @@ final class AdmissionControl implements AutoCloseable {
     private int requests;
     private long bytes;
 
-    AdmissionControl(OtlpReceiverConfig config, GatewayMetrics metrics, ComponentId receiver) {
-        this.maxRequests = config.maxInFlightRequests();
-        this.maxBytes = config.maxInFlightBytes();
-        this.retryAfter = config.throttleRetryAfter();
+    AdmissionControl(ReceiverSettings settings, GatewayMetrics metrics, ComponentId receiver) {
+        this.maxRequests = settings.maxInFlightRequests();
+        this.maxBytes = settings.maxInFlightBytes();
+        this.retryAfter = settings.retryAfter();
         var attributes = GatewayMetrics.attributes(receiver);
         this.rejected = metrics.counter("otlp4j.receiver.admission.rejected", "{request}",
                 "requests rejected at admission because the receiver was at capacity", attributes);

@@ -3,8 +3,8 @@ package dev.nthings.otlp4j.core.delivery;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
 import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
-import dev.nthings.otlp4j.core.signal.PayloadSizer;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import java.util.List;
@@ -15,10 +15,10 @@ class PayloadSplitterTest {
 
     /// Ten bytes for the request and its grouping plus one hundred per span, so a part's weight is not
     /// the sum of its spans' weights.
-    private static final PayloadSizer SIZER = payload -> 10L + 100L * payload.itemCount();
+    private static final PayloadSizer<TracesData> SIZER = payload -> 10L + 100L * payload.itemCount();
 
-    private static List<WeighedPayload<TracesData>> split(int spans, long maxBytes, PayloadSizer sizer) {
-        return new PayloadSplitter(maxBytes, sizer).split(WeighedPayload.of(traces(spans), sizer));
+    private static List<WeighedPayload<TracesData>> split(int spans, long maxBytes, PayloadSizer<TracesData> sizer) {
+        return new PayloadSplitter<>(maxBytes, sizer).split(WeighedPayload.of(traces(spans), sizer));
     }
 
     @Test
@@ -34,7 +34,7 @@ class PayloadSplitterTest {
     @Test
     void aimsAtTheCapInsteadOfHalvingWhenWeightFollowsItemCount() {
         var weighings = new AtomicInteger();
-        PayloadSizer counting = payload -> {
+        PayloadSizer<TracesData> counting = payload -> {
             weighings.incrementAndGet();
             return SIZER.sizeOf(payload);
         };
@@ -50,7 +50,7 @@ class PayloadSplitterTest {
     void neverAimsAboveHalfBecauseItemsCanShareOverhead() {
         var weighings = new AtomicInteger();
         // A part keeps the whole shared overhead, so the payload's weight overstates what fits.
-        PayloadSizer sharedOverhead = payload -> {
+        PayloadSizer<TracesData> sharedOverhead = payload -> {
             weighings.incrementAndGet();
             return 900L + 10L * payload.itemCount();
         };
@@ -64,7 +64,7 @@ class PayloadSplitterTest {
     @Test
     void leavesAPayloadWholeWhenSplittingWouldMultiplyIt() {
         // Shared overhead fills all but ten bytes of every part, so 5,000 spans need 500 full parts.
-        PayloadSizer nearlyFull = payload -> 990L + payload.itemCount();
+        PayloadSizer<TracesData> nearlyFull = payload -> 990L + payload.itemCount();
 
         assertThat(split(5_000, 1_000, nearlyFull)).extracting(WeighedPayload::items).containsExactly(5_000L);
     }

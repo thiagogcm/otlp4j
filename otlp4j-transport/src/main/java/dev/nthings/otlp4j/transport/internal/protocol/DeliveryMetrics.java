@@ -2,7 +2,7 @@ package dev.nthings.otlp4j.transport.internal.protocol;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -22,7 +22,7 @@ public final class DeliveryMetrics {
 
     /// Registers `<prefix>.items` and `<prefix>.duration`.
     public DeliveryMetrics(GatewayMetrics metrics, String prefix, String itemsDescription, String durationDescription,
-            ComponentId component, SignalDescriptor<?> signal) {
+            ComponentId component, Signal<?> signal) {
         for (var outcome : Outcome.values()) {
             var attributes = new HashMap<>(GatewayMetrics.attributes(component, signal));
             attributes.put(GatewayMetrics.OUTCOME, outcome.name().toLowerCase(Locale.ROOT));

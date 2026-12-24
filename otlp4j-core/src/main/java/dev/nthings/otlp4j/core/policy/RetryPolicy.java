@@ -22,4 +22,22 @@ public record RetryPolicy(int maxAttempts, BackoffPolicy backoff, boolean respec
     public static RetryPolicy defaults() {
         return DEFAULT;
     }
+
+    /// A single attempt.
+    public static RetryPolicy none() {
+        return DEFAULT.withMaxAttempts(1);
+    }
+
+    public RetryPolicy withMaxAttempts(int maxAttempts) {
+        return new RetryPolicy(maxAttempts, backoff, respectServerRetryAfter);
+    }
+
+    public RetryPolicy withBackoff(BackoffPolicy backoff) {
+        return new RetryPolicy(maxAttempts, backoff, respectServerRetryAfter);
+    }
+
+    /// Whether to wait as long as the destination asks, or only for the backoff.
+    public RetryPolicy withRespectServerRetryAfter(boolean respect) {
+        return new RetryPolicy(maxAttempts, backoff, respect);
+    }
 }

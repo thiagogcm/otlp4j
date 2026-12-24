@@ -1,7 +1,7 @@
 package dev.nthings.otlp4j.transport;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.PROFILES;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.PROFILES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -10,10 +10,12 @@ import static org.awaitility.Awaitility.await;
 import com.google.rpc.Status;
 import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -28,9 +30,9 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,8 +44,8 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 @DisplayName("OTLP/HTTP receiver")
 class HttpReceiverWireTest {
 
-    private static final byte[] TRACE = ExportRequests.bytes(Payload.of(
-            SignalDescriptor.TRACES, Fixtures.traceData(Fixtures.span("op", Span.Kind.SERVER)))).toByteArray();
+    private static final OtlpReceiver RECEIVER = Loopback.receiver(OtlpProtocol.HTTP);
+    private static final byte[] TRACE = ExportRequests.bytes(Payload.of(Fixtures.traceData(Fixtures.span("op", Span.Kind.SERVER)))).toByteArray();
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
@@ -51,7 +53,7 @@ class HttpReceiverWireTest {
     @DisplayName("requests sent without waiting are answered in order")
     @Test
     void pipelinedRequests() throws Exception {
-        try (var client = new Client(receiver(OtlpReceiverConfig.builder()).port())) {
+        try (var client = new Client(serve(RECEIVER).port())) {
             client.send(concat(
                     head("/v1/traces", "Content-Length: " + TRACE.length), TRACE,
                     head("/v1/unknown", "Content-Length: 0"),
@@ -70,8 +72,8 @@ class HttpReceiverWireTest {
     @DisplayName("a JSON request reaches the consumer as the same telemetry")
     @Test
     void jsonRequest() throws Exception {
-        var received = new AtomicReference<TracesData>();
-        var port = receiver(OtlpReceiverConfig.builder(), TRACES, Consumers.record(TRACES, received)).port();
+        var received = new CopyOnWriteArrayList<TracesData>();
+        var port = serve(RECEIVER, TRACES, Consumers.collecting(received)).port();
         var body = """
                 {"resourceSpans": [{
                   "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "checkout"}}]},
@@ -96,7 +98,7 @@ class HttpReceiverWireTest {
 
             assertThat(client.receive().status()).isEqualTo(200);
         }
-        var resource = received.get().resourceSpans().getFirst();
+        var resource = received.getFirst().resourceSpans().getFirst();
         assertThat(resource.resource()).isEqualTo(Fixtures.checkoutResource());
         assertThat(resource.scopeSpans().getFirst().spans()).containsExactly(
                 Span.builder()
@@ -113,7 +115,7 @@ class HttpReceiverWireTest {
     @DisplayName("a request in JSON that is refused before it is decoded gets the reason in JSON")
     @Test
     void jsonErrors() throws Exception {
-        try (var client = new Client(receiver(OtlpReceiverConfig.builder().maxInboundMessageSizeBytes(8)).port())) {
+        try (var client = new Client(serve(RECEIVER.withMaxRequestBytes(8)).port())) {
             client.send(concat(
                     typedHead("/v1/unknown", "application/json", "Content-Length: 2"), "{}".getBytes(US_ASCII),
                     typedHead("/v1/traces", "application/json", "Content-Length: 9"), new byte[9]));
@@ -130,7 +132,7 @@ class HttpReceiverWireTest {
     @DisplayName("an oversized body is refused with 413, and the connection serves the next request")
     @Test
     void oversizedBody() throws Exception {
-        try (var client = new Client(receiver(OtlpReceiverConfig.builder().maxInboundMessageSizeBytes(1_000)).port())) {
+        try (var client = new Client(serve(RECEIVER.withMaxRequestBytes(1_000)).port())) {
             client.send(head("/v1/traces", "Transfer-Encoding: chunked"));
             for (var i = 0; i < 20; i++) {
                 client.send(concat("64\r\n".getBytes(US_ASCII), new byte[100], "\r\n".getBytes(US_ASCII)));
@@ -148,7 +150,7 @@ class HttpReceiverWireTest {
     @DisplayName("bytes that are not HTTP get 400, and the connection is closed")
     @Test
     void notHttp() throws Exception {
-        try (var client = new Client(receiver(OtlpReceiverConfig.builder()).port())) {
+        try (var client = new Client(serve(RECEIVER).port())) {
             client.send("hello, is this OTLP?\r\n\r\n".getBytes(US_ASCII));
 
             var refused = client.receive();
@@ -161,8 +163,8 @@ class HttpReceiverWireTest {
     @DisplayName("a client that stops sending in the middle of a request is disconnected")
     @Test
     void stalledRequest() throws Exception {
-        var config = OtlpReceiverConfig.builder().maxClientTimeout(Duration.ofMillis(200));
-        try (var client = new Client(receiver(config).port())) {
+        var server = serve(RECEIVER.withRequestTimeout(Duration.ofMillis(200)));
+        try (var client = new Client(server.port())) {
             client.send(concat(head("/v1/traces", "Content-Length: " + TRACE.length), new byte[] {TRACE[0]}));
 
             assertThat(client.isClosedByServer()).isTrue();
@@ -172,13 +174,13 @@ class HttpReceiverWireTest {
     @DisplayName("a request that is still arriving when shutdown begins is served")
     @Test
     void shutdownDuringArrival() throws Exception {
-        var receiver = receiver(OtlpReceiverConfig.builder());
-        var port = receiver.port();
+        var server = serve(RECEIVER);
+        var port = server.port();
         try (var client = new Client(port)) {
             client.send(head("/v1/traces", "Content-Length: " + TRACE.length, "Expect: 100-continue"));
             assertThat(client.receive().status()).isEqualTo(100);
 
-            var shutdown = Background.run(() -> receiver.shutdown(Duration.ofSeconds(20)));
+            var shutdown = Background.run(() -> server.shutdown(Duration.ofSeconds(20)));
             await().until(() -> refusesConnections(port));
             client.send(TRACE);
 
@@ -191,7 +193,7 @@ class HttpReceiverWireTest {
     @DisplayName("a gzip body that inflates past the limit is refused with 413, and one that is no gzip with 400")
     @Test
     void gzipBodies() throws Exception {
-        try (var client = new Client(receiver(OtlpReceiverConfig.builder().maxInboundMessageSizeBytes(64)).port())) {
+        try (var client = new Client(serve(RECEIVER.withMaxRequestBytes(64)).port())) {
             var zeros = gzip(new byte[10_000]);
             client.send(concat(head("/v1/traces", "Content-Encoding: gzip", "Content-Length: " + zeros.length), zeros));
             assertThat(client.receive().status()).isEqualTo(413);
@@ -207,7 +209,7 @@ class HttpReceiverWireTest {
     void atCapacityWithoutHint() throws Exception {
         var entered = new CountDownLatch(1);
         var gate = new CompletableFuture<DeliveryResult>();
-        var port = receiver(OtlpReceiverConfig.builder().maxInFlightRequests(1),
+        var port = serve(RECEIVER.withMaxInFlightRequests(1),
                 TRACES, Consumers.gated(entered::countDown, gate)).port();
         var request = concat(head("/v1/traces", "Content-Length: " + TRACE.length), TRACE);
         try (var first = new Client(port); var second = new Client(port)) {
@@ -219,7 +221,7 @@ class HttpReceiverWireTest {
             assertThat(refused.status()).isEqualTo(429);
             assertThat(refused.headers()).doesNotContainKey("retry-after");
 
-            gate.complete(DeliveryResult.accepted(Consumers.PROV));
+            gate.complete(DeliveryResult.accepted());
             assertThat(first.receive().status()).isEqualTo(200);
         }
     }
@@ -227,7 +229,7 @@ class HttpReceiverWireTest {
     @DisplayName("a profiles version this receiver cannot read is refused before the body is decoded")
     @Test
     void unreadableProfilesVersion() throws Exception {
-        var port = receiver(OtlpReceiverConfig.builder(), PROFILES, Consumers.accepting()).port();
+        var port = serve(RECEIVER, PROFILES, Consumers.accepting()).port();
         try (var client = new Client(port)) {
             client.send(concat(
                     head("/v1development/profiles", "OTLP-Profiles-Development-Version: 2", "Content-Length: 2"),
@@ -255,17 +257,13 @@ class HttpReceiverWireTest {
         }
     }
 
-    private static OtlpReceiver receiver(OtlpReceiverConfig.Builder config) {
-        return receiver(config, TRACES, Consumers.accepting());
+    private static OtlpServer serve(OtlpReceiver receiver) {
+        return serve(receiver, TRACES, Consumers.accepting());
     }
 
-    private static <T> OtlpReceiver receiver(
-            OtlpReceiverConfig.Builder config, SignalDescriptor<T> signal, SignalConsumer<T> consumer) {
-        return cleanup.receiver(OtlpReceiver.builder()
-                .config(config.protocol(OtlpProtocol.HTTP).ephemeralPort().build())
-                .route(signal, consumer)
-                .build()
-                .start());
+    private static <T extends SignalData> OtlpServer serve(
+            OtlpReceiver receiver, Signal<T> signal, SignalConsumer<T> consumer) {
+        return cleanup.server(receiver.open(SignalConsumers.of(signal, consumer)));
     }
 
     private static byte[] head(String path, String... headers) {

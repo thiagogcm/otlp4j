@@ -43,4 +43,18 @@ public record BatchPolicy(long minBytes, long maxBytes, Duration flushTimeout, L
     public static BatchPolicy defaults() {
         return DEFAULT;
     }
+
+    /// Sets both sizes, because one bounds the other.
+    public BatchPolicy withBytes(long minBytes, long maxBytes) {
+        return new BatchPolicy(minBytes, maxBytes, flushTimeout, metadataKeys);
+    }
+
+    public BatchPolicy withFlushTimeout(Duration flushTimeout) {
+        return new BatchPolicy(minBytes, maxBytes, flushTimeout, metadataKeys);
+    }
+
+    /// Keeps payloads apart that differ in one of these client headers.
+    public BatchPolicy withMetadataKeys(String... metadataKeys) {
+        return new BatchPolicy(minBytes, maxBytes, flushTimeout, List.of(metadataKeys));
+    }
 }

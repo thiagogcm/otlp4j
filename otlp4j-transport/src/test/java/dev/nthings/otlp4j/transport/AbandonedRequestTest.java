@@ -1,10 +1,9 @@
 package dev.nthings.otlp4j.transport;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.core.policy.BackoffPolicy;
-import dev.nthings.otlp4j.core.policy.RetryPolicy;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.model.Span;
@@ -33,14 +32,14 @@ class AbandonedRequestTest {
     /// Completes when the consumer, which never answers, is interrupted.
     private final CompletableFuture<Void> cancelled = new CompletableFuture<>();
 
-    @DisplayName("a request that outlasts maxClientTimeout is cancelled and its client told to retry")
+    @DisplayName("a request that outlasts the request timeout is cancelled and its client told to retry")
     @ParameterizedTest
     @EnumSource
     void receiverTimeLimit(OtlpProtocol protocol) throws Exception {
-        var receiver = receiver(protocol, Duration.ofMillis(200));
+        var server = server(protocol, Duration.ofMillis(200));
 
-        var result = exporter(protocol, receiver, Duration.ofSeconds(10))
-                .export(TRACES, BATCH);
+        var result = client(protocol, server, Duration.ofSeconds(10))
+                .export(BATCH);
 
         assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected ->
                 assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE));
@@ -51,41 +50,26 @@ class AbandonedRequestTest {
     @ParameterizedTest
     @EnumSource
     void clientGivesUp(OtlpProtocol protocol) throws Exception {
-        var receiver = receiver(protocol, Duration.ofSeconds(30));
+        var server = server(protocol, Duration.ofSeconds(30));
 
-        exporter(protocol, receiver, Duration.ofMillis(300)).export(TRACES, BATCH);
+        client(protocol, server, Duration.ofMillis(300)).export(BATCH);
 
         cancelled.get(5, TimeUnit.SECONDS);
     }
 
-    private OtlpReceiver receiver(OtlpProtocol protocol, Duration maxClientTimeout) {
-        return cleanup.receiver(OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder()
-                        .protocol(protocol)
-                        .ephemeralPort()
-                        .maxClientTimeout(maxClientTimeout)
-                        .build())
-                .route(TRACES, (context, payload) -> {
+    private OtlpServer server(OtlpProtocol protocol, Duration requestTimeout) {
+        return cleanup.server(Loopback.receiver(protocol).withRequestTimeout(requestTimeout)
+                .open(SignalConsumers.of(TRACES, (_, _) -> {
                     try {
                         return Consumers.await(new CompletableFuture<>());
                     } catch (InterruptedException interrupted) {
                         cancelled.complete(null);
                         throw interrupted;
                     }
-                })
-                .build()
-                .start());
+                })));
     }
 
-    private static OtlpExporter exporter(OtlpProtocol protocol, OtlpReceiver receiver, Duration timeout) {
-        return cleanup.client(OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .protocol(protocol)
-                        .endpoint("localhost", receiver.port())
-                        .timeout(timeout)
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start());
+    private static OtlpClient client(OtlpProtocol protocol, OtlpServer server, Duration timeout) {
+        return cleanup.client(Loopback.exporter(protocol, server.port()).withTimeout(timeout).open());
     }
 }

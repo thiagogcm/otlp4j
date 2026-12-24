@@ -3,7 +3,7 @@ package dev.nthings.otlp4j.opentelemetry;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.core.result.FlushReport;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.opentelemetry.SdkExportersTest.RecordingInput;
@@ -43,7 +43,7 @@ final class SdkProfileExporterTest {
     @DisplayName("each profile resolves against its own dictionary, unlike the SDK's own exporter")
     @Test
     void profilesWithDifferentDictionariesExportTogether() {
-        var input = new RecordingInput<>(SignalDescriptor.PROFILES);
+        var input = new RecordingInput<>(Signal.PROFILES);
         var exporter = SdkProfileExporters.profiles(input);
 
         var result = exporter.export(List.of(profile("reserveStock"), profile("chargeCard"))).join(5, TimeUnit.SECONDS);
@@ -64,7 +64,7 @@ final class SdkProfileExporterTest {
     @DisplayName("every SDK field reaches the domain profile as a value")
     @Test
     void mapsEveryField() {
-        var input = new RecordingInput<>(SignalDescriptor.PROFILES);
+        var input = new RecordingInput<>(Signal.PROFILES);
 
         SdkProfileExporters.profiles(input).export(List.of(profile("handle"))).join(5, TimeUnit.SECONDS);
 
@@ -105,7 +105,7 @@ final class SdkProfileExporterTest {
     @DisplayName("null references resolve to the zero values")
     @Test
     void nullReferencesResolveToZeroValues() {
-        var input = new RecordingInput<>(SignalDescriptor.PROFILES);
+        var input = new RecordingInput<>(Signal.PROFILES);
 
         SdkProfileExporters.profiles(input).export(List.of(
                 bareProfile(SampleData.create(0, List.of(), 0, List.of(1L), List.of()), List.of()))).join(5, TimeUnit.SECONDS);
@@ -120,7 +120,7 @@ final class SdkProfileExporterTest {
     @DisplayName("a reference outside its table fails the export instead of dropping the sample")
     @Test
     void aDanglingReferenceFailsTheExport() {
-        var input = new RecordingInput<>(SignalDescriptor.PROFILES);
+        var input = new RecordingInput<>(Signal.PROFILES);
 
         var result = SdkProfileExporters.profiles(input).export(List.of(
                 bareProfile(SampleData.create(7, List.of(), 0, List.of(1L), List.of()), List.of()))).join(5, TimeUnit.SECONDS);
@@ -132,7 +132,7 @@ final class SdkProfileExporterTest {
     @DisplayName("an empty export succeeds without reaching the input, until the exporter shuts down")
     @Test
     void anEmptyExportSubmitsNothing() {
-        var input = new RecordingInput<>(SignalDescriptor.PROFILES);
+        var input = new RecordingInput<>(Signal.PROFILES);
         var exporter = SdkProfileExporters.profiles(input);
 
         assertThat(exporter.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
@@ -145,7 +145,7 @@ final class SdkProfileExporterTest {
     @DisplayName("flush and shutdown reach the borrowed input")
     @Test
     void flushAndShutdownReachTheInput() {
-        var input = new RecordingInput<>(SignalDescriptor.PROFILES);
+        var input = new RecordingInput<>(Signal.PROFILES);
         var exporter = SdkProfileExporters.profiles(input);
 
         input.nextFlush = () -> new FlushReport(1, 0, 0, null);
@@ -160,7 +160,7 @@ final class SdkProfileExporterTest {
     @DisplayName("exporting leaves the SDK's payload buffer unread")
     @Test
     void theOriginalPayloadBufferIsNotConsumed() {
-        var input = new RecordingInput<>(SignalDescriptor.PROFILES);
+        var input = new RecordingInput<>(Signal.PROFILES);
         var profile = profile("handle");
 
         SdkProfileExporters.profiles(input).export(List.of(profile)).join(5, TimeUnit.SECONDS);
@@ -171,7 +171,7 @@ final class SdkProfileExporterTest {
     @DisplayName("a reference to the zero attribute is skipped")
     @Test
     void aNullAttributeReferenceIsSkipped() {
-        var input = new RecordingInput<>(SignalDescriptor.PROFILES);
+        var input = new RecordingInput<>(Signal.PROFILES);
 
         SdkProfileExporters.profiles(input).export(List.of(
                 bareProfile(SampleData.create(0, List.of(0), 0, List.of(1L), List.of()), List.of(0)))).join(5, TimeUnit.SECONDS);

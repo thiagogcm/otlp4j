@@ -1,14 +1,11 @@
 package dev.nthings.otlp4j.core.component;
 
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.Objects;
 
 /// The factory behind [ExporterFactory#of].
-///
-/// @param terminal delivers the payloads
-record FunctionExporterFactory(String type, ExporterFactory.Terminal terminal)
-        implements ExporterFactory<ComponentConfig.None> {
+record FunctionExporterFactory(String type, ExporterFactory.Terminal terminal) implements ExporterFactory {
 
     FunctionExporterFactory {
         Objects.requireNonNull(type, "type");
@@ -16,13 +13,7 @@ record FunctionExporterFactory(String type, ExporterFactory.Terminal terminal)
     }
 
     @Override
-    public ComponentConfig.None defaultConfig() {
-        return ComponentConfig.NONE;
-    }
-
-    @Override
-    public <T> Exporter<T> create(CreateContext ctx, ComponentConfig.None config, SignalDescriptor<T> signal) {
-        var provenance = new Provenance(ctx.id(), ComponentKind.EXPORTER, signal);
-        return (context, data) -> terminal.consume(context, data, provenance);
+    public <T extends SignalData> Exporter<T> create(ComponentContext ctx, Signal<T> signal) {
+        return terminal::consume;
     }
 }

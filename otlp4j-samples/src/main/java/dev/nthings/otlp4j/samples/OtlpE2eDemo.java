@@ -1,34 +1,21 @@
 package dev.nthings.otlp4j.samples;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
-
-import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorFactory;
-import dev.nthings.otlp4j.components.routing.FilterConfig;
-import dev.nthings.otlp4j.components.routing.FilterProcessorFactory;
-import dev.nthings.otlp4j.components.routing.MatchRule;
-import dev.nthings.otlp4j.components.routing.MatchSpec;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.component.ProcessorFactory;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
+import dev.nthings.otlp4j.components.connector.SpanMetrics;
+import dev.nthings.otlp4j.components.routing.Match;
+import dev.nthings.otlp4j.components.routing.ResourceFilter;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Metric;
-import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.NumberPoint;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Gateway;
-import dev.nthings.otlp4j.service.GatewayRuntime;
+import dev.nthings.otlp4j.service.GatewayBuilder;
+import dev.nthings.otlp4j.service.ReceiverHandle;
 import dev.nthings.otlp4j.transport.OtlpExporter;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.OtlpExporterFactory;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
-import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
@@ -48,8 +35,6 @@ public final class OtlpE2eDemo {
     private static final String ENVIRONMENT = "deployment.environment";
     private static final String SERVICE_NAME = "service.name";
     private static final String MONITOR_SERVICE = "synthetic-monitor";
-
-    private static final ComponentId IN = ComponentId.parse("in");
 
     private OtlpE2eDemo() {
     }
@@ -72,12 +57,18 @@ public final class OtlpE2eDemo {
     public static Result run() throws InterruptedException {
         var arrivedTraces = new AtomicReference<TracesData>();
         var arrivedMetrics = new CopyOnWriteArrayList<Metric>();
+        var backend = Gateway.builder();
+        var backendIn = backend.receiver(OtlpReceiver.grpc().withAnyPort());
+        backend.traces().from(backendIn).to("capture", arrivedTraces::set);
+        backend.metrics().from(backendIn).to("capture", batch -> arrivedMetrics.addAll(batch.metrics()));
+
         // The gateway closes first, and delivers what is still in its queues.
-        try (var backend = buildBackend(arrivedTraces, arrivedMetrics)) {
-            backend.start();
-            try (var gateway = buildGateway(port(backend))) {
-                gateway.start();
-                send(sampleTraces(), port(gateway));
+        try (var runningBackend = backend.start()) {
+            var gateway = Gateway.builder();
+            var gatewayIn = gateway.receiver(OtlpReceiver.grpc().withAnyPort());
+            wire(gateway, gatewayIn, toLocalhost(runningBackend.port(backendIn)));
+            try (var runningGateway = gateway.start()) {
+                send(sampleTraces(), toLocalhost(runningGateway.port(gatewayIn)));
             }
         }
         var traces = arrivedTraces.get();
@@ -88,82 +79,36 @@ public final class OtlpE2eDemo {
                 traces.spans().getFirst().attributes().getString(ENDUSER_ID));
     }
 
-    private static void send(TracesData traces, int port) throws InterruptedException {
-        try (var client = OtlpExporter.builder().config(toLocalhost(port)).build()) {
-            client.start();
+    private static void send(TracesData traces, OtlpExporter destination) throws InterruptedException {
+        try (var client = destination.open()) {
             // A failure on the wire is a rejected result, not an exception.
-            if (client.export(TRACES, traces) instanceof DeliveryResult.Rejected rejected) {
+            if (client.export(traces) instanceof DeliveryResult.Rejected rejected) {
                 throw new IllegalStateException("the gateway rejected the request: " + rejected.message());
             }
         }
     }
 
-    /// Builds a gateway that keeps the traces and metrics it receives.
-    private static GatewayRuntime buildBackend(AtomicReference<TracesData> traces, List<Metric> metrics) {
-        var capture = ExporterFactory.of("capture", (_, payload, provenance) -> {
-            switch (payload.data()) {
-                case TracesData batch -> traces.set(batch);
-                case MetricsData batch -> metrics.addAll(batch.metrics());
-                default -> throw new IllegalStateException("no pipeline carries " + payload.data());
-            }
-            return DeliveryResult.accepted(provenance);
-        });
-        var graph = Gateway.builder();
-        var in = graph.receiver(IN, new OtlpReceiverFactory(), onFreePort());
-        var out = graph.exporter(ComponentId.parse("capture"), capture);
-        graph.pipeline(PipelineId.of(TRACES), path -> path.from(in).to(out));
-        graph.pipeline(PipelineId.of(METRICS), path -> path.from(in).to(out));
-        return graph.build();
-    }
+    private static void wire(GatewayBuilder gateway, ReceiverHandle in, OtlpExporter backend) {
+        var out = gateway.exporter(backend);
+        var spanMetrics = gateway.connector(SpanMetrics.defaults());
 
-    private static GatewayRuntime buildGateway(int backendPort) {
-        var graph = Gateway.builder();
-        var in = graph.receiver(IN, new OtlpReceiverFactory(), onFreePort());
-        var dropMonitor = graph.processor(ComponentId.parse("drop-monitor"), new FilterProcessorFactory(),
-                new FilterConfig(MatchSpec.all(), MatchSpec.of(MatchRule.builder()
-                        .resourceAttribute(SERVICE_NAME, MONITOR_SERVICE)
-                        .build())));
-        var enrich = graph.processor(ComponentId.parse("enrich"),
-                ProcessorFactory.map("enrich", TRACES, OtlpE2eDemo::addEnvironment));
-        var redact = graph.processor(ComponentId.parse("redact"),
-                ProcessorFactory.map("redact", TRACES, OtlpE2eDemo::maskUserIds));
-        var keepServerSpans = graph.processor(ComponentId.parse("server-spans"),
-                ProcessorFactory.map("server-spans", TRACES,
-                        traces -> traces.filterSpans(span -> span.kind() == Span.Kind.SERVER)));
-        var dropEmpty = graph.processor(ComponentId.parse("drop-empty"),
-                ProcessorFactory.filter("drop-empty", TRACES, traces -> traces.spanCount() > 0));
-        var spanMetrics = graph.connector(ComponentId.parse("span_metrics"), new SpanMetricsConnectorFactory());
-        var out = graph.exporter(ComponentId.parse("out"), new OtlpExporterFactory(), toLocalhost(backendPort));
-
-        graph.pipeline(PipelineId.of(TRACES), path -> path
+        gateway.traces()
                 .from(in)
-                .via(dropMonitor, enrich, redact, keepServerSpans, dropEmpty)
-                .to(out, spanMetrics));
-        graph.pipeline(PipelineId.of(METRICS), path -> path.from(spanMetrics).to(out));
-        return graph.build();
+                .via(ResourceFilter.drop(Match.resourceAttribute(SERVICE_NAME, MONITOR_SERVICE)))
+                .map(traces -> traces.mapResources(resource -> resource.withAttribute(ENVIRONMENT, "demo")))
+                .map(OtlpE2eDemo::maskUserIds)
+                .map(traces -> traces.filterSpans(span -> span.kind() == Span.Kind.SERVER))
+                .filter(traces -> !traces.isEmpty())
+                .to(out, spanMetrics);
+        gateway.metrics().from(spanMetrics).to(out);
     }
 
-    private static OtlpReceiverConfig onFreePort() {
-        return OtlpReceiverConfig.defaults().withEphemeralPort();
-    }
-
-    private static OtlpExporterConfig toLocalhost(int port) {
-        return OtlpExporterConfig.builder().endpoint("localhost", port).build();
-    }
-
-    private static int port(GatewayRuntime gateway) {
-        return gateway.boundPort(IN).orElseThrow();
-    }
-
-    private static TracesData addEnvironment(TracesData traces) {
-        return traces.mapResources(
-                resource -> resource.withAttribute(ENVIRONMENT, AttributeValue.of("demo")));
+    private static OtlpExporter toLocalhost(int port) {
+        return OtlpExporter.grpc("http://localhost:" + port);
     }
 
     private static TracesData maskUserIds(TracesData traces) {
-        return traces.mapSpans(span -> span.attributes().contains(ENDUSER_ID)
-                ? span.toBuilder().attributes(span.attributes().with(ENDUSER_ID, "***")).build()
-                : span);
+        return traces.mapSpans(span -> span.mapAttributes(attributes -> attributes.replace(ENDUSER_ID, "***")));
     }
 
     /// The calls of all operations. The gateway reports them once, when it shuts down.
@@ -189,10 +134,9 @@ public final class OtlpE2eDemo {
     }
 
     private static TracesData.ResourceSpans resourceSpans(String serviceName, Span... spans) {
-        var resource = Resource.of(Attributes.builder().put(SERVICE_NAME, serviceName).build());
         var scope = InstrumentationScope.of("otlp4j-demo", "1.0.0");
         return new TracesData.ResourceSpans(
-                resource, "", List.of(new TracesData.ScopeSpans(scope, "", List.of(spans))));
+                Resource.ofService(serviceName), "", List.of(new TracesData.ScopeSpans(scope, "", List.of(spans))));
     }
 
     private static Span span(String name, Span.Kind kind) {

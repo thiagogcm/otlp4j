@@ -1,11 +1,11 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
-import static dev.nthings.otlp4j.core.delivery.DeliverySupport.PROV;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.QUEUE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.SPANS;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
-import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.queue;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -16,8 +16,8 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
@@ -50,7 +50,8 @@ class DeliveryQueueRedeliveryTest {
     private DeliveryQueue<TracesData> started(
             int consumers, RedeliveryPolicy redelivery, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
-                new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL, null, null), redelivery, SPANS, new MemoryStorage<>(), next, PROV,
+                new QueuePolicy(16, consumers, OverflowPolicy.FAIL, null, redelivery, null),
+                SPANS, new MemoryStorage<>(), next, QUEUE,
                 measured.metrics());
         q.start();
         started.add(q);
@@ -68,8 +69,8 @@ class DeliveryQueueRedeliveryTest {
     void aRetryableFailureIsRedeliveredUntilTheDestinationRecovers() {
         var next = new DeliverySupport.Recording();
         next.byAttempt(attempt -> attempt < 4
-                ? DeliveryResult.retryable("down", PROV)
-                : DeliveryResult.accepted(PROV));
+                ? DeliveryResult.retryable("down")
+                : DeliveryResult.accepted());
         var q = started(1, redelivery(5, 5, 5_000), next);
 
         assertThat(q.offer(ANYONE, traces(3))).isInstanceOf(DeliveryResult.Accepted.class);
@@ -84,7 +85,7 @@ class DeliveryQueueRedeliveryTest {
     @Test
     void aPermanentRejectionIsNotRetried() {
         var next = new DeliverySupport.Recording();
-        next.always(DeliveryResult.permanent("bad request", PROV));
+        next.always(DeliveryResult.permanent("bad request"));
         var q = started(1, redelivery(5, 5, 5_000), next);
 
         q.offer(ANYONE, traces(2));
@@ -98,7 +99,7 @@ class DeliveryQueueRedeliveryTest {
     @Test
     void aPartialSuccessIsNeverRetried() {
         var next = new DeliverySupport.Recording();
-        next.always(DeliveryResult.partial(1, "one bad span", PROV));
+        next.always(DeliveryResult.partial(1, "one bad span"));
         var q = started(1, redelivery(5, 5, 5_000), next);
 
         q.offer(ANYONE, traces(3));
@@ -112,7 +113,7 @@ class DeliveryQueueRedeliveryTest {
     @Test
     void aRequestThatOutlastsTheBudgetIsLostOnceInTheReportAndTheMetrics() {
         var next = new DeliverySupport.Recording();
-        next.always(DeliveryResult.retryable("still down", PROV));
+        next.always(DeliveryResult.retryable("still down"));
         var q = started(1, redelivery(10, 10, 120), next);
 
         q.offer(ANYONE, traces(4));
@@ -128,8 +129,8 @@ class DeliveryQueueRedeliveryTest {
     void aRetryAfterHintLongerThanTheBackoffIsHonoured() {
         var next = new DeliverySupport.Recording();
         next.byAttempt(attempt -> attempt == 1
-                ? DeliveryResult.throttled(Duration.ofMillis(250), "slow down", PROV)
-                : DeliveryResult.accepted(PROV));
+                ? DeliveryResult.throttled(Duration.ofMillis(250), "slow down")
+                : DeliveryResult.accepted());
         var q = started(1, redelivery(1, 1, 5_000), next);
 
         q.offer(ANYONE, traces(1));
@@ -143,7 +144,7 @@ class DeliveryQueueRedeliveryTest {
     @Test
     void aHintThatWouldPassTheBudgetGivesUpAtOnceInsteadOfSleepingThroughIt() {
         var next = new DeliverySupport.Recording();
-        next.always(DeliveryResult.throttled(Duration.ofHours(1), "come back tomorrow", PROV));
+        next.always(DeliveryResult.throttled(Duration.ofHours(1), "come back tomorrow"));
         var q = started(1, redelivery(1, 1, 300), next);
 
         q.offer(ANYONE, traces(2));
@@ -159,7 +160,7 @@ class DeliveryQueueRedeliveryTest {
     @Test
     void theWaitGrowsByTheMultiplierAndIsCappedAtTheMaximum() {
         var next = new DeliverySupport.Recording();
-        next.always(DeliveryResult.retryable("down", PROV));
+        next.always(DeliveryResult.retryable("down"));
         var policy = new RedeliveryPolicy(
                 new BackoffPolicy(Duration.ofMillis(40), 2.0, 0.0, Duration.ofMillis(80)), Duration.ofMillis(400));
         var q = started(1, policy, next);
@@ -177,7 +178,7 @@ class DeliveryQueueRedeliveryTest {
     @Test
     void jitterNeverPushesAWaitBeyondTheCap() {
         var next = new DeliverySupport.Recording();
-        next.always(DeliveryResult.retryable("down", PROV));
+        next.always(DeliveryResult.retryable("down"));
         var policy = new RedeliveryPolicy(
                 new BackoffPolicy(Duration.ofMillis(20), 1.0, 1.0, Duration.ofMillis(20)), Duration.ofMillis(400));
         var q = started(1, policy, next);
@@ -199,7 +200,7 @@ class DeliveryQueueRedeliveryTest {
         SignalConsumer<TracesData> next = (context, payload) -> {
             order.add(payload.itemCount());
             var failing = payload.itemCount() == 1 && failuresLeft.getAndDecrement() > 0;
-            return failing ? DeliveryResult.retryable("down", PROV) : DeliveryResult.accepted(PROV);
+            return failing ? DeliveryResult.retryable("down") : DeliveryResult.accepted();
         };
         var q = started(1, redelivery(20, 20, 5_000), next);
 
@@ -217,7 +218,7 @@ class DeliveryQueueRedeliveryTest {
         var attempts = new AtomicInteger();
         SignalConsumer<TracesData> next = (context, payload) -> {
             attempts.incrementAndGet();
-            return healthy.get() ? DeliveryResult.accepted(PROV) : DeliveryResult.retryable("down", PROV);
+            return healthy.get() ? DeliveryResult.accepted() : DeliveryResult.retryable("down");
         };
         var q = started(1, redelivery(10, 10, 60_000), next);
 
@@ -237,7 +238,7 @@ class DeliveryQueueRedeliveryTest {
         var attemptsByItems = new java.util.concurrent.ConcurrentHashMap<Long, AtomicInteger>();
         SignalConsumer<TracesData> next = (context, payload) -> {
             attemptsByItems.computeIfAbsent(payload.itemCount(), k -> new AtomicInteger()).incrementAndGet();
-            return DeliveryResult.retryable("down", PROV);
+            return DeliveryResult.retryable("down");
         };
         // A wait far longer than the test: only shutdown can end it.
         var q = started(1, redelivery(60_000, 60_000, 600_000), next);
@@ -280,7 +281,7 @@ class DeliveryQueueRedeliveryTest {
             // The two requests no worker will ever take are lost, and said to be.
             assertThat(measured.lost()).isEqualTo(6);
         } finally {
-            never.complete(DeliveryResult.accepted(PROV));
+            never.complete(DeliveryResult.accepted());
         }
     }
 
@@ -292,7 +293,7 @@ class DeliveryQueueRedeliveryTest {
             entered.countDown();
             try {
                 new CountDownLatch(1).await();
-                return DeliveryResult.accepted(PROV);
+                return DeliveryResult.accepted();
             } catch (InterruptedException abandoned) {
                 interrupted.countDown();
                 throw abandoned;
@@ -318,7 +319,7 @@ class DeliveryQueueRedeliveryTest {
                 throw new AssertionError("fatal downstream failure");
             }
             attemptsAtOne.incrementAndGet();
-            return DeliveryResult.retryable("down", PROV);
+            return DeliveryResult.retryable("down");
         };
         var q = started(2, redelivery(60_000, 60_000, 600_000), next);
 
@@ -336,8 +337,8 @@ class DeliveryQueueRedeliveryTest {
     @Test
     void withoutARedeliveryPolicyARequestGetsOneAttempt() {
         var next = new DeliverySupport.Recording();
-        next.always(DeliveryResult.retryable("down", PROV));
-        var q = queue(new DeliveryQueuePolicy(4, 1, OverflowPolicy.FAIL, null, null), next, new DeliverySupport.Measured());
+        next.always(DeliveryResult.retryable("down"));
+        var q = queue(new QueuePolicy(4, 1, OverflowPolicy.FAIL, null, null, null), next, new DeliverySupport.Measured());
         q.start();
         started.add(q);
 
@@ -351,7 +352,7 @@ class DeliveryQueueRedeliveryTest {
     @Test
     void theHeldBytesCoverPayloadsWaitingBeingDeliveredAndBeingRedelivered() {
         var next = new DeliverySupport.Recording();
-        next.always(DeliveryResult.retryable("down", PROV));
+        next.always(DeliveryResult.retryable("down"));
         var q = started(1, redelivery(60_000, 60_000, 600_000), next);
 
         q.offer(ANYONE, traces(1));
@@ -367,10 +368,10 @@ class DeliveryQueueRedeliveryTest {
         var deadUntil = System.nanoTime() + Duration.ofMillis(200).toNanos();
         SignalConsumer<TracesData> next = (ConsumeContext context, Payload<TracesData> payload) -> {
             if (System.nanoTime() < deadUntil) {
-                return DeliveryResult.retryable("outage", PROV);
+                return DeliveryResult.retryable("outage");
             }
             accepted.incrementAndGet();
-            return DeliveryResult.accepted(PROV);
+            return DeliveryResult.accepted();
         };
         var q = started(2, redelivery(10, 20, 5_000), next);
 

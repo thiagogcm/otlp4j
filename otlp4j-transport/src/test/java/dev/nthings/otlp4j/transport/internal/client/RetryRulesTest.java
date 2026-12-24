@@ -2,14 +2,10 @@ package dev.nthings.otlp4j.transport.internal.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.transport.internal.client.RetryRules.Decision;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcPushback;
 import io.grpc.Metadata;
@@ -21,8 +17,8 @@ import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource.Mode;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.EnumSource.Mode;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /// Which failures are worth a retry, and which wait applies.
@@ -136,18 +132,16 @@ class RetryRulesTest {
     @Test
     void waitAndResult() {
         var backoff = new BackoffPolicy(Duration.ofMillis(20), 2.0, 0.0, Duration.ofMillis(80));
-        var provenance = new Provenance(
-                ComponentId.parse("out"), ComponentKind.EXPORTER, SignalDescriptor.TRACES);
         var asked = new Decision(true, Duration.ofSeconds(3));
 
         assertThat(asked.waitAfter(2, backoff)).isEqualTo(Duration.ofSeconds(3));
         assertThat(Decision.RETRY.waitAfter(2, backoff)).isEqualTo(Duration.ofMillis(40));
 
-        var retryable = (DeliveryResult.Rejected) asked.toResult("busy", null, provenance);
+        var retryable = (DeliveryResult.Rejected) asked.toResult("busy", null);
         assertThat(retryable.disposition()).isEqualTo(Disposition.RETRYABLE);
         assertThat(retryable.retryAfter()).isEqualTo(Duration.ofSeconds(3));
         assertThat(retryable.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
-        var permanent = (DeliveryResult.Rejected) Decision.PERMANENT.toResult("no", null, provenance);
+        var permanent = (DeliveryResult.Rejected) Decision.PERMANENT.toResult("no", null);
         assertThat(permanent.disposition()).isEqualTo(Disposition.PERMANENT);
     }
 }

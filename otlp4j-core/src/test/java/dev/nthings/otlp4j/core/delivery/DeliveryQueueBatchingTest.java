@@ -1,7 +1,7 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
-import static dev.nthings.otlp4j.core.delivery.DeliverySupport.PROV;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.QUEUE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.SPANS;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
@@ -15,13 +15,13 @@ import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
+import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.PayloadSizer;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
@@ -56,9 +56,10 @@ class DeliveryQueueBatchingTest {
     }
 
     private DeliveryQueue<TracesData> started(
-            long capacity, BatchPolicy batch, PayloadSizer sizer, SignalConsumer<TracesData> next) {
+            long capacity, BatchPolicy batch, PayloadSizer<TracesData> sizer, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
-                new DeliveryQueuePolicy(capacity, 1, OverflowPolicy.FAIL, batch, null), null, sizer, new MemoryStorage<>(), next, PROV,
+                new QueuePolicy(capacity, 1, OverflowPolicy.FAIL, batch, null, null),
+                sizer, new MemoryStorage<>(), next, QUEUE,
                 measured.metrics());
         q.start();
         started.add(q);
@@ -130,7 +131,7 @@ class DeliveryQueueBatchingTest {
         var delivered = new CopyOnWriteArrayList<Map.Entry<ClientMetadata, Long>>();
         var q = started(100, batches(50, 50, NEVER, "X-Tenant"), SPANS, (context, payload) -> {
             delivered.add(Map.entry(context.metadata(), payload.itemCount()));
-            return DeliveryResult.accepted(PROV);
+            return DeliveryResult.accepted();
         });
 
         q.offer(from(headers(Map.of("x-tenant", List.of("a"), "x-request", List.of("1")))), traces(1));
@@ -159,10 +160,10 @@ class DeliveryQueueBatchingTest {
         var delivered = new CopyOnWriteArrayList<List<TraceContext>>();
         var spans = IntStream.range(0, 4).mapToObj(i -> new TraceContext(Map.of("traceparent", "span-" + i))).toList();
         // The four payloads outgrow the cap once merged, so the batch is delivered as two requests.
-        PayloadSizer superlinear = payload -> payload.itemCount() * payload.itemCount();
+        PayloadSizer<TracesData> superlinear = payload -> payload.itemCount() * payload.itemCount();
         var q = started(100, batches(4, 4, NEVER), superlinear, (context, payload) -> {
             delivered.add(context.origins());
-            return DeliveryResult.accepted(PROV);
+            return DeliveryResult.accepted();
         });
 
         spans.forEach(span -> q.offer(from(ClientMetadata.empty(), span), traces(1)));
@@ -177,7 +178,7 @@ class DeliveryQueueBatchingTest {
         var span = new TraceContext(Map.of("traceparent", "span"));
         var q = started(100, batches(1, 4, NEVER), SPANS, (context, payload) -> {
             delivered.add(context.origins());
-            return DeliveryResult.accepted(PROV);
+            return DeliveryResult.accepted();
         });
 
         q.offer(from(ClientMetadata.empty(), span), traces(8));
@@ -228,7 +229,7 @@ class DeliveryQueueBatchingTest {
     @Test
     void aMergeThatOutgrowsTheCapIsDeliveredInSmallerRequests() {
         // Merging can cost more than the sum of the parts, as rebuilding a profiles dictionary does.
-        PayloadSizer superlinear = payload -> payload.itemCount() * payload.itemCount();
+        PayloadSizer<TracesData> superlinear = payload -> payload.itemCount() * payload.itemCount();
         var q = started(100, batches(8, 8, NEVER), superlinear, next);
 
         for (var i = 0; i < 8; i++) {
@@ -243,8 +244,8 @@ class DeliveryQueueBatchingTest {
     private static final class Undecodable implements Payload<TracesData> {
 
         @Override
-        public SignalDescriptor<TracesData> signal() {
-            return SignalDescriptor.TRACES;
+        public Signal<TracesData> signal() {
+            return Signal.TRACES;
         }
 
         @Override
@@ -264,7 +265,7 @@ class DeliveryQueueBatchingTest {
 
         @Override
         public Payload<TracesData> withData(TracesData replacement) {
-            return Payload.of(SignalDescriptor.TRACES, replacement);
+            return Payload.of(replacement);
         }
     }
 }

@@ -2,7 +2,7 @@ package dev.nthings.otlp4j.core.delivery;
 
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.FIVE_SECONDS;
-import static dev.nthings.otlp4j.core.delivery.DeliverySupport.PROV;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.QUEUE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.SPANS;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
@@ -18,14 +18,13 @@ import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.delivery.storage.DiskStorage;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadCodec;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
@@ -38,7 +37,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -60,10 +58,11 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(60)
 class PersistentQueueTest {
 
-    private static final RedeliveryPolicy PATIENT = new RedeliveryPolicy(
-            new BackoffPolicy(Duration.ofMillis(5), 1.0, 0.0, Duration.ofMillis(5)), ChronoUnit.FOREVER.getDuration());
-    private static final DeliveryResult ACCEPTED = DeliveryResult.accepted(PROV);
-    private static final DeliveryResult OUTAGE = DeliveryResult.retryable("outage", PROV);
+    private static final RedeliveryPolicy PATIENT = RedeliveryPolicy.defaults()
+            .withBackoff(new BackoffPolicy(Duration.ofMillis(5), 1.0, 0.0, Duration.ofMillis(5)))
+            .withoutTimeLimit();
+    private static final DeliveryResult ACCEPTED = DeliveryResult.accepted();
+    private static final DeliveryResult OUTAGE = DeliveryResult.retryable("outage");
     /// Large enough that a test writes one segment.
     private static final long ONE_SEGMENT = 1024 * 1024;
 
@@ -92,7 +91,7 @@ class PersistentQueueTest {
     };
 
     private static Payload<TracesData> named(String... names) {
-        return Payload.of(SignalDescriptor.TRACES, TracesData.of(Resource.EMPTY, InstrumentationScope.of("lib"),
+        return Payload.of(TracesData.of(Resource.EMPTY, InstrumentationScope.of("lib"),
                 Stream.of(names).map(name -> Span.builder().name(name).build()).toList()));
     }
 
@@ -127,9 +126,9 @@ class PersistentQueueTest {
     }
 
     private DeliveryQueue<TracesData> queue(
-            Path directory, DeliveryQueuePolicy policy, long segmentBytes, SignalConsumer<TracesData> next) {
-        var queue = new DeliveryQueue<>(policy, PATIENT, SPANS,
-                new DiskStorage<>(directory, true, segmentBytes, NAMES), next, PROV, measured.metrics());
+            Path directory, QueuePolicy policy, long segmentBytes, SignalConsumer<TracesData> next) {
+        var queue = new DeliveryQueue<>(policy, SPANS,
+                new DiskStorage<>(directory, true, segmentBytes, NAMES), next, QUEUE, measured.metrics());
         running.add(queue);
         queue.start();
         return queue;
@@ -139,13 +138,13 @@ class PersistentQueueTest {
         return queue(directory, unbatched(1000, OverflowPolicy.FAIL), ONE_SEGMENT, destination.consumer());
     }
 
-    private static DeliveryQueuePolicy unbatched(long capacity, OverflowPolicy overflow) {
-        return new DeliveryQueuePolicy(capacity, 1, overflow, null, null);
+    private static QueuePolicy unbatched(long capacity, OverflowPolicy overflow) {
+        return new QueuePolicy(capacity, 1, overflow, null, PATIENT, null);
     }
 
-    private static DeliveryQueuePolicy batchedUpTo(long maxBytes) {
-        return new DeliveryQueuePolicy(1000, 1, OverflowPolicy.FAIL,
-                new BatchPolicy(maxBytes, maxBytes, Duration.ofHours(1), List.of()), null);
+    private static QueuePolicy batchedUpTo(long maxBytes) {
+        return new QueuePolicy(1000, 1, OverflowPolicy.FAIL,
+                new BatchPolicy(maxBytes, maxBytes, Duration.ofHours(1), List.of()), PATIENT, null);
     }
 
     private static void accept(DeliveryQueue<TracesData> queue, String... names) {
@@ -237,7 +236,7 @@ class PersistentQueueTest {
         // nor report a loss of what that run delivers.
         var down = new Destination();
         var next = queue(directory, down);
-        never.complete(DeliveryResult.permanent("too late", PROV));
+        never.complete(DeliveryResult.permanent("too late"));
         await().until(() -> down.attempts.get() > 0);
         down.up.set(true);
         flushed(next);
@@ -247,8 +246,8 @@ class PersistentQueueTest {
 
     @Test
     void recoveredPayloadsKeepTheirTenantAndAreBatchedByIt() throws Exception {
-        var batching = new DeliveryQueuePolicy(1000, 1, OverflowPolicy.FAIL,
-                new BatchPolicy(1000, 1000, Duration.ofHours(1), List.of("x-tenant", "x-empty")), null);
+        var batching = new QueuePolicy(1000, 1, OverflowPolicy.FAIL,
+                new BatchPolicy(1000, 1000, Duration.ofHours(1), List.of("x-tenant", "x-empty")), PATIENT, null);
         var queue = queue(directory, batching, ONE_SEGMENT, new Destination().consumer());
         var acme = new ClientMetadata(
                 Map.of("x-tenant", List.of("acme", "é"), "x-empty", List.of(), "authorization", List.of("secret")));
@@ -292,7 +291,7 @@ class PersistentQueueTest {
         // The destination takes no more than two spans, which is why the limit was lowered.
         var up = Destination.up();
         var restarted = queue(crash(), batchedUpTo(2), ONE_SEGMENT, (context, payload) -> payload.itemCount() > 2
-                ? DeliveryResult.permanent("too large", PROV)
+                ? DeliveryResult.permanent("too large")
                 : up.consumer().consume(context, payload));
 
         assertThat(flushed(restarted).isSuccess()).isTrue();
@@ -306,7 +305,7 @@ class PersistentQueueTest {
         var down = new Destination();
         var queue = queue(directory, unbatched(3, OverflowPolicy.DROP_OLDEST), ONE_SEGMENT, (context, payload) ->
                 rejecting.getAndSet(false)
-                        ? DeliveryResult.permanent("bad", PROV)
+                        ? DeliveryResult.permanent("bad")
                         : down.consumer().consume(context, payload));
         accept(queue, "rejected");
         flushed(queue);
@@ -328,7 +327,7 @@ class PersistentQueueTest {
         var stuck = new CompletableFuture<DeliveryResult>();
         var delivered = new CopyOnWriteArrayList<String>();
         // Every segment is full after one payload.
-        var queue = queue(directory, new DeliveryQueuePolicy(1000, 2, OverflowPolicy.FAIL, null, null), 1,
+        var queue = queue(directory, new QueuePolicy(1000, 2, OverflowPolicy.FAIL, null, PATIENT, null), 1,
                 (context, payload) -> {
                     if (names(payload).contains("stuck")) {
                         return stuck.join();
@@ -452,8 +451,8 @@ class PersistentQueueTest {
         var queue = queue(directory, new Destination());
         accept(queue, "a");
 
-        var second = new DeliveryQueue<>(unbatched(10, OverflowPolicy.FAIL), PATIENT, SPANS,
-                new DiskStorage<>(directory, false, ONE_SEGMENT, NAMES), Destination.up().consumer(), PROV,
+        var second = new DeliveryQueue<>(unbatched(10, OverflowPolicy.FAIL), SPANS,
+                new DiskStorage<>(directory, false, ONE_SEGMENT, NAMES), Destination.up().consumer(), QUEUE,
                 new DeliverySupport.Measured().metrics());
 
         assertThatThrownBy(second::start).isInstanceOf(UncheckedIOException.class)
@@ -479,8 +478,8 @@ class PersistentQueueTest {
     @Test
     void concurrentSendersAndWorkersNeitherLoseNorRepeatAPayloadAcrossARestart() throws Exception {
         var names = IntStream.range(0, 4000).mapToObj(i -> "span-" + i).toList();
-        var batching = new DeliveryQueuePolicy(100_000, 4, OverflowPolicy.FAIL,
-                new BatchPolicy(20, 50, Duration.ofMillis(5), List.of()), null);
+        var batching = new QueuePolicy(100_000, 4, OverflowPolicy.FAIL,
+                new BatchPolicy(20, 50, Duration.ofMillis(5), List.of()), PATIENT, null);
         var destination = Destination.up();
         var queue = queue(directory, batching, 4096, destination.consumer());
         var senders = new ArrayList<Thread>();

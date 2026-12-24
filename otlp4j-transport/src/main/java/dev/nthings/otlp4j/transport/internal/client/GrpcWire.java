@@ -1,10 +1,10 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
 import com.google.protobuf.InvalidProtocolBufferException;
+import dev.nthings.otlp4j.codec.ExportResponses;
 import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.transport.Compression;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcMethods;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
 import io.grpc.CallOptions;
@@ -63,31 +63,31 @@ final class GrpcWire implements Wire {
     };
 
     private final ManagedChannel channel;
-    private final Map<SignalDescriptor<?>, MethodDescriptor<byte[], byte[]>> methods = new HashMap<>();
+    private final Map<Signal<?>, MethodDescriptor<byte[], byte[]>> methods = new HashMap<>();
     private final CallOptions options;
     private final boolean respectHints;
 
-    GrpcWire(OtlpExporterConfig config) {
-        var tls = NettyTls.client(config.tls(), GrpcSslContexts::configure);
+    GrpcWire(ExporterSettings settings) {
+        var tls = NettyTls.client(settings.tls(), GrpcSslContexts::configure);
         var compressors = CompressorRegistry.newEmptyInstance();
         compressors.register(GZIP_ENCODED);
-        var builder = NettyChannelBuilder.forAddress(config.host(), config.port())
+        var builder = NettyChannelBuilder.forAddress(settings.host(), settings.port())
                 .userAgent(USER_AGENT)
-                .maxInboundMessageSize(Math.toIntExact(config.maxResponseBytes()))
+                .maxInboundMessageSize(Math.toIntExact(settings.maxResponseBytes()))
                 .compressorRegistry(compressors)
                 .idleTimeout(IDLE_LIMIT.toSeconds(), TimeUnit.SECONDS)
                 // Connect to the endpoint itself, as OTLP/HTTP does, and not to a proxy the JVM names.
                 .proxyDetector(_ -> null)
-                // OtlpClient retries for both protocols.
+                // ExportDelivery retries for both protocols.
                 .disableRetry()
                 // The callbacks never block, so they can run on the connection's event loop.
                 .directExecutor();
         channel = (tls == null ? builder.usePlaintext() : builder.sslContext(tls)).build();
-        options = config.compression() == Compression.GZIP
+        options = settings.compression() == Compression.GZIP
                 ? CallOptions.DEFAULT.withCompression(GZIP_ENCODED.getMessageEncoding())
                 : CallOptions.DEFAULT;
-        respectHints = config.retry().respectServerRetryAfter();
-        SignalDescriptor.values().forEach(signal -> methods.put(signal, GrpcMethods.export(signal, BYTES, BYTES)));
+        respectHints = settings.retry().respectServerRetryAfter();
+        Signal.values().forEach(signal -> methods.put(signal, GrpcMethods.export(signal, BYTES, BYTES)));
     }
 
     @Override
@@ -130,7 +130,7 @@ final class GrpcWire implements Wire {
 
     private static Outcome settled(Request request, byte[] response) {
         try {
-            return new Outcome.Settled(request.resultOf(response));
+            return new Outcome.Settled(ExportResponses.decode(response));
         } catch (InvalidProtocolBufferException e) {
             // The endpoint has the data, so another attempt would only duplicate it.
             return new Outcome.Failed(RetryRules.Decision.PERMANENT,

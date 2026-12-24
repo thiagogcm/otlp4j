@@ -2,11 +2,11 @@ package dev.nthings.otlp4j.core.signal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.TracesData;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,7 +21,7 @@ class PayloadTest {
                 Resource.of(Attributes.builder().put("service.name", "checkout").build()),
                 InstrumentationScope.of("replacement"),
                 List.of(Span.builder().name("pay").build(), Span.builder().name("ship").build()));
-        Payload<TracesData> payload = Payload.of(SignalDescriptor.TRACES, first);
+        Payload<TracesData> payload = Payload.of(first);
 
         var replacement = payload.withData(second);
         assertThat(replacement.data().spans()).extracting(Span::name).containsExactly("pay", "ship");

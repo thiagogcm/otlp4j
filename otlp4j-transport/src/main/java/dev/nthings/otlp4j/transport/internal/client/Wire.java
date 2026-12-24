@@ -1,11 +1,8 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
-import com.google.protobuf.InvalidProtocolBufferException;
-import dev.nthings.otlp4j.codec.ExportResponses;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -23,20 +20,9 @@ interface Wire {
 
     /// An export request that every attempt sends unchanged.
     ///
-    /// @param body       the encoded, and when configured compressed, message
-    /// @param headers    the request headers by lower-case name
-    /// @param provenance the exporter and signal the result is attributed to
-    record Request(byte[] body, Map<String, List<String>> headers, Provenance provenance) {
-
-        SignalDescriptor<?> signal() {
-            return provenance.signal();
-        }
-
-        /// Reads the encoded response of an endpoint that took the request.
-        DeliveryResult resultOf(byte[] response) throws InvalidProtocolBufferException {
-            return ExportResponses.decode(response, provenance);
-        }
-    }
+    /// @param body    the encoded, and when configured compressed, message
+    /// @param headers the request headers by lower-case name
+    record Request(byte[] body, Map<String, List<String>> headers, Signal<?> signal) {}
 
     /// How one attempt ended.
     sealed interface Outcome {

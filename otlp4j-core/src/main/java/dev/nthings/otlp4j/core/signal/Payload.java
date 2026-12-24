@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.signal;
 
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -10,14 +11,14 @@ import java.util.List;
 /// reading its resources do not need that.
 ///
 /// @param <T> the signal's domain batch type
-public interface Payload<T> {
+public interface Payload<T extends SignalData> {
 
-    /// A payload that carries `data`.
-    static <T> Payload<T> of(SignalDescriptor<T> signal, T data) {
-        return new DomainPayload<>(signal, data);
+    /// A payload that carries `batch`.
+    static <T extends SignalData> Payload<T> of(T batch) {
+        return new DomainPayload<>(Signal.of(batch), batch);
     }
 
-    SignalDescriptor<T> signal();
+    Signal<T> signal();
 
     /// The batch. The first call may decode it.
     T data();

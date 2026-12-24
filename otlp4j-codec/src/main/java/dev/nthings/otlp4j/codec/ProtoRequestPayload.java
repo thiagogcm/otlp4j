@@ -2,15 +2,16 @@ package dev.nthings.otlp4j.codec;
 
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.List;
 import java.util.Objects;
 
 /// A received request. It becomes a batch only when a component asks for [#data()], so that a gateway that only
 /// forwards telemetry does not pay for mapping it.
-final class ProtoRequestPayload<T, REQ extends MessageLite> implements Payload<T> {
+final class ProtoRequestPayload<T extends SignalData, REQ extends MessageLite> implements Payload<T> {
 
     private final RequestMapper<T, REQ> mapper;
     private final REQ request;
@@ -26,7 +27,7 @@ final class ProtoRequestPayload<T, REQ extends MessageLite> implements Payload<T
     }
 
     @Override
-    public SignalDescriptor<T> signal() {
+    public Signal<T> signal() {
         return mapper.signal();
     }
 

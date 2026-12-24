@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -24,7 +24,7 @@ class AdmissionControlMetricsTest {
     void cappedControlReportsRejectionsAndInFlight() {
         var registry = new RecordingGatewayMetrics();
         var admission = new AdmissionControl(
-                OtlpReceiverConfig.builder().maxInFlightRequests(1).build(), registry, RECEIVER);
+                ReceiverSettings.defaults(OtlpProtocol.GRPC).with(draft -> draft.maxInFlightRequests = 1), registry, RECEIVER);
 
         var permit = admission.tryAcquire(40);
         assertThat(permit).isNotNull();
@@ -43,7 +43,7 @@ class AdmissionControlMetricsTest {
     @Test
     void uncappedWithRegistryStillObserves() {
         var registry = new RecordingGatewayMetrics();
-        var admission = new AdmissionControl(OtlpReceiverConfig.builder().build(), registry, RECEIVER);
+        var admission = new AdmissionControl(ReceiverSettings.defaults(OtlpProtocol.GRPC), registry, RECEIVER);
 
         var permit = admission.tryAcquire(123);
         assertThat(permit).isNotNull();
@@ -60,7 +60,7 @@ class AdmissionControlMetricsTest {
     void closeUnregistersGaugesIdempotently() {
         var registry = new RecordingGatewayMetrics();
         var admission = new AdmissionControl(
-                OtlpReceiverConfig.builder().maxInFlightBytes(1000).build(), registry, RECEIVER);
+                ReceiverSettings.defaults(OtlpProtocol.GRPC).with(draft -> draft.maxInFlightBytes = 1000), registry, RECEIVER);
 
         var permit = admission.tryAcquire(50);
         assertThat(permit).isNotNull();

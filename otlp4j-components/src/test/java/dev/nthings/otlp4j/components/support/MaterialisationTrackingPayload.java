@@ -1,13 +1,14 @@
 package dev.nthings.otlp4j.components.support;
 
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /// A payload that records whether its domain batch was asked for.
-public final class MaterialisationTrackingPayload<T> implements Payload<T> {
+public final class MaterialisationTrackingPayload<T extends SignalData> implements Payload<T> {
 
     private final Payload<T> delegate;
     private final AtomicBoolean dataRequested = new AtomicBoolean();
@@ -21,7 +22,7 @@ public final class MaterialisationTrackingPayload<T> implements Payload<T> {
     }
 
     @Override
-    public SignalDescriptor<T> signal() {
+    public Signal<T> signal() {
         return delegate.signal();
     }
 

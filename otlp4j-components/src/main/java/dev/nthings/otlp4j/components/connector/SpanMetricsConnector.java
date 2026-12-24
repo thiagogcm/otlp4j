@@ -1,24 +1,19 @@
 package dev.nthings.otlp4j.components.connector;
 
-import dev.nthings.otlp4j.core.component.ComponentKind;
+import dev.nthings.otlp4j.core.component.ComponentContext;
+import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.component.Connector;
-import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.consumer.Deadline;
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.result.LossLedger;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Metric.AggregationTemporality;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -42,10 +37,10 @@ final class SpanMetricsConnector implements Connector<TracesData> {
 
     private static final Logger log = LoggerFactory.getLogger(SpanMetricsConnector.class);
 
-    private final Provenance provenance;
-    private final SpanMetricsConnectorConfig config;
+    private final ComponentId id;
+    private final SpanMetrics settings;
     private final SpanAggregation aggregation;
-    private final SignalConsumer<MetricsData> next;
+    private final Downstream<MetricsData> next;
     private final Clock clock;
     private final ScheduledExecutorService timer;
     private final ReentrantLock emitting = new ReentrantLock();
@@ -55,13 +50,13 @@ final class SpanMetricsConnector implements Connector<TracesData> {
     private final SeriesTable series;
     private boolean closed;
 
-    SpanMetricsConnector(CreateContext ctx, SpanMetricsConnectorConfig config, SignalConsumer<MetricsData> next) {
-        this.provenance = new Provenance(ctx.id(), ComponentKind.CONNECTOR, SignalDescriptor.TRACES);
-        this.config = config;
-        this.aggregation = new SpanAggregation(config);
-        this.next = SignalConsumer.guarded(next, provenance);
-        this.clock = ctx.base().clock();
-        this.series = new SeriesTable(config, UUID.randomUUID().toString(), now());
+    SpanMetricsConnector(ComponentContext ctx, SpanMetrics settings, Downstream<MetricsData> next) {
+        this.id = ctx.id();
+        this.settings = settings;
+        this.aggregation = new SpanAggregation(settings);
+        this.next = next;
+        this.clock = ctx.clock();
+        this.series = new SeriesTable(settings, UUID.randomUUID().toString(), now());
         this.timer = Executors.newSingleThreadScheduledExecutor(
                 Thread.ofVirtual().name("span-metrics-" + ctx.id()).factory());
     }
@@ -71,16 +66,22 @@ final class SpanMetricsConnector implements Connector<TracesData> {
         var arrived = aggregation.of(data.data());
         synchronized (series) {
             if (closed) {
-                return DeliveryResult.shuttingDown("span metrics connector is shutting down", provenance);
+                return DeliveryResult.shuttingDown("span metrics connector is shutting down");
             }
             series.add(arrived, now());
         }
-        return DeliveryResult.accepted(provenance);
+        return DeliveryResult.accepted();
+    }
+
+    /// The spans are only aggregated here.
+    @Override
+    public boolean answersAtOnce() {
+        return true;
     }
 
     @Override
     public void start() {
-        var interval = TimeUnit.NANOSECONDS.convert(config.interval());
+        var interval = TimeUnit.NANOSECONDS.convert(settings.interval());
         timer.scheduleWithFixedDelay(this::emitPeriodically, interval, interval, TimeUnit.NANOSECONDS);
     }
 
@@ -90,7 +91,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
             emit(ConsumeContext.defaults(), false);
         } catch (Throwable failure) {
             // Escaping would end the periodic emission without a trace.
-            log.error("Span metrics connector {} failed to emit", provenance.componentId(), failure);
+            log.error("Span metrics connector {} failed to emit", id, failure);
         } finally {
             emitting.unlock();
         }
@@ -103,7 +104,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
             throw new TimeoutException("an earlier emission has not ended");
         }
         try {
-            emit(within(budget.remaining()), true);
+            emit(ConsumeContext.within(budget.remaining()), true);
             return losses.take();
         } finally {
             emitting.unlock();
@@ -124,7 +125,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
         timer.shutdown();
         emitting.lock();
         try {
-            emit(within(allowance), true);
+            emit(ConsumeContext.within(allowance), true);
         } finally {
             emitting.unlock();
         }
@@ -150,7 +151,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
         var result = next.consume(context, payload);
         if (!(result instanceof DeliveryResult.Accepted)) {
             log.warn("Span metrics connector {} emitted {} metric points, with the result {}",
-                    provenance.componentId(), payload.itemCount(), result);
+                    id, payload.itemCount(), result);
         }
         // A partial success without rejected items is a warning about points that were all accepted.
         if (result instanceof DeliveryResult.Accepted
@@ -166,13 +167,9 @@ final class SpanMetricsConnector implements Connector<TracesData> {
                 series.restore(emission);
             }
         }
-        if (reported || !(retryable || config.temporality() == AggregationTemporality.CUMULATIVE)) {
+        if (reported || !(retryable || settings.temporality() == AggregationTemporality.CUMULATIVE)) {
             losses.record(payload.itemCount(), result);
         }
-    }
-
-    private static ConsumeContext within(Duration budget) {
-        return ConsumeContext.of(ClientMetadata.empty(), Deadline.after(budget, Clock.systemUTC()));
     }
 
     private long now() {

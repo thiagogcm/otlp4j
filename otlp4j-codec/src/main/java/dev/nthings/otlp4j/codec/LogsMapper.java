@@ -2,22 +2,22 @@ package dev.nthings.otlp4j.codec;
 
 import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Parser;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.LogRecord;
 import dev.nthings.otlp4j.model.LogsData;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
-import io.opentelemetry.proto.logs.v1.SeverityNumber;
 import io.opentelemetry.proto.logs.v1.ResourceLogs;
 import io.opentelemetry.proto.logs.v1.ScopeLogs;
+import io.opentelemetry.proto.logs.v1.SeverityNumber;
 import java.util.ArrayList;
 import java.util.List;
 
 final class LogsMapper implements RequestMapper<LogsData, ExportLogsServiceRequest> {
 
     @Override
-    public SignalDescriptor<LogsData> signal() {
-        return SignalDescriptor.LOGS;
+    public Signal<LogsData> signal() {
+        return Signal.LOGS;
     }
 
     @Override

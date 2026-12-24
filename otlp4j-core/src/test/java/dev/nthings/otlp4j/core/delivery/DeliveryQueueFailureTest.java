@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
-import static dev.nthings.otlp4j.core.delivery.DeliverySupport.PROV;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.queue;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
@@ -12,8 +11,8 @@ import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.model.TracesData;
@@ -30,8 +29,8 @@ import org.junit.jupiter.api.Test;
 /// The flush barrier under concurrency and timeouts, and what a broken downstream does to the queue.
 class DeliveryQueueFailureTest {
 
-    private static DeliveryQueuePolicy policy(int consumers) {
-        return new DeliveryQueuePolicy(16, consumers, OverflowPolicy.FAIL, null, null);
+    private static QueuePolicy policy(int consumers) {
+        return new QueuePolicy(16, consumers, OverflowPolicy.FAIL, null, null, null);
     }
 
     private static void assertTimesOut(ThrowingCallable operation) {
@@ -62,19 +61,19 @@ class DeliveryQueueFailureTest {
             var caller = Thread.startVirtualThread(flush);
             await().atMost(2, TimeUnit.SECONDS).until(() -> caller.getState() == Thread.State.TIMED_WAITING);
             q.offer(ANYONE, traces(3));
-            second.complete(DeliveryResult.partial(1, "earlier rejection", PROV));
+            second.complete(DeliveryResult.partial(1, "earlier rejection"));
             assertThat(laterEntered.await(2, TimeUnit.SECONDS)).isTrue();
             assertThat(flush.isDone()).isFalse();
 
-            first.complete(DeliveryResult.accepted(PROV));
+            first.complete(DeliveryResult.accepted());
             assertThat(flush.get(2, TimeUnit.SECONDS).rejectedItems()).isEqualTo(1);
             assertThat(later).isNotDone();
-            later.complete(DeliveryResult.partial(2, "later rejection", PROV));
+            later.complete(DeliveryResult.partial(2, "later rejection"));
             assertThat(flushed(q).rejectedItems()).isEqualTo(2);
         } finally {
-            first.complete(DeliveryResult.accepted(PROV));
-            second.complete(DeliveryResult.accepted(PROV));
-            later.complete(DeliveryResult.accepted(PROV));
+            first.complete(DeliveryResult.accepted());
+            second.complete(DeliveryResult.accepted());
+            later.complete(DeliveryResult.accepted());
             stopped(q);
         }
     }
@@ -84,7 +83,7 @@ class DeliveryQueueFailureTest {
         var next = new DeliverySupport.Recording();
         var gate = new CountDownLatch(1);
         next.gate(gate);
-        next.always(DeliveryResult.permanent("late failure", PROV));
+        next.always(DeliveryResult.permanent("late failure"));
         var q = queue(policy(1), next, new DeliverySupport.Measured());
         q.start();
 
@@ -160,7 +159,7 @@ class DeliveryQueueFailureTest {
             assertThat(received.await(2, TimeUnit.SECONDS)).isTrue();
             assertTimesOut(() -> q.drainAndStop(TimeBudget.of(Duration.ofMillis(20))));
         } finally {
-            delivered.complete(DeliveryResult.accepted(PROV));
+            delivered.complete(DeliveryResult.accepted());
         }
 
         assertThat(flushed(q).isSuccess()).isTrue();

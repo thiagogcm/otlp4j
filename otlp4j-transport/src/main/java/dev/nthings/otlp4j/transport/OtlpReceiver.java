@@ -1,123 +1,183 @@
 package dev.nthings.otlp4j.transport;
 
 import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.NetworkBound;
+import dev.nthings.otlp4j.core.component.Receiver;
+import dev.nthings.otlp4j.core.component.ReceiverFactory;
 import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
-import dev.nthings.otlp4j.transport.internal.server.OtlpServer;
+import dev.nthings.otlp4j.transport.internal.server.ExportServer;
+import dev.nthings.otlp4j.transport.internal.server.ReceiverSettings;
 import java.io.IOException;
-import java.time.Clock;
+import java.io.UncheckedIOException;
 import java.time.Duration;
-import java.util.Objects;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 
-/// Receives telemetry over OTLP, for an application that owns the receiver. In a gateway, use
-/// [OtlpReceiverFactory].
-public final class OtlpReceiver implements AutoCloseable {
+/// A receiver that serves OTLP on one port, over gRPC or HTTP.
+///
+/// It is an immutable value: every `with` method returns a changed copy.
+///
+/// ```java
+/// var receiver = OtlpReceiver.grpc().withBindHost("0.0.0.0").withTls(Tls.certificate(cert, key));
+/// ```
+///
+/// In a gateway it feeds pipelines, as in `pipeline.from(gateway.receiver(receiver))`, with every signal on the same
+/// port. An application that needs no gateway calls [#open] with what is to get the telemetry.
+///
+/// Unless set otherwise, it serves plaintext to clients on the same host, on port 4317 for gRPC and 4318 for HTTP, and
+/// takes requests of up to 64 MiB and 30 seconds, any number at a time. It reads gzip requests without a setting for it.
+public final class OtlpReceiver implements ReceiverFactory {
 
-    private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(10);
+    private final ReceiverSettings settings;
 
-    private final OtlpServer server;
-
-    OtlpReceiver(ComponentId id, OtlpReceiverConfig config, SignalConsumers consumers, ComponentContext context) {
-        this.server = new OtlpServer(id, config, consumers, context);
+    private OtlpReceiver(ReceiverSettings settings) {
+        this.settings = settings;
     }
 
-    /// A receiver builder, for OTLP/gRPC on localhost port 4317 unless configured otherwise. Building a receiver
-    /// binds no port.
-    public static Builder builder() {
-        return new Builder();
+    /// A receiver of OTLP/gRPC, on port 4317.
+    public static OtlpReceiver grpc() {
+        return of(OtlpProtocol.GRPC);
     }
 
-    /// Binds the port and starts serving. Calls after the first successful start change nothing.
+    /// A receiver of OTLP/HTTP with binary protobuf or JSON, on port 4318.
+    public static OtlpReceiver http() {
+        return of(OtlpProtocol.HTTP);
+    }
+
+    /// A receiver of a protocol that is not known until run time, on its default port.
+    public static OtlpReceiver of(OtlpProtocol protocol) {
+        return new OtlpReceiver(ReceiverSettings.defaults(protocol));
+    }
+
+    public OtlpReceiver withPort(int port) {
+        return with(draft -> draft.port = port);
+    }
+
+    /// Binds any free port, which the running gateway or [OtlpServer] tells.
+    public OtlpReceiver withAnyPort() {
+        return withPort(0);
+    }
+
+    /// Sets the address to bind: `0.0.0.0` or `::` for every interface, and by default `localhost`.
+    public OtlpReceiver withBindHost(String host) {
+        return with(draft -> draft.bindHost = host);
+    }
+
+    /// Serves over TLS. It needs a [certificate][Tls#certificate].
+    public OtlpReceiver withTls(Tls tls) {
+        return with(draft -> draft.tls = tls);
+    }
+
+    /// Sets what to ask of a client's certificate. Anything but [ClientAuth#NONE] needs trust material in the [Tls],
+    /// without which the receiver does not start.
+    public OtlpReceiver withClientAuth(ClientAuth clientAuth) {
+        return with(draft -> draft.clientAuth = clientAuth);
+    }
+
+    /// Sets the largest request, after decompression.
+    public OtlpReceiver withMaxRequestBytes(int bytes) {
+        return with(draft -> draft.maxRequestBytes = bytes);
+    }
+
+    /// Sets the longest time a request may take. It caps the deadline of a gRPC client. OTLP/HTTP has none, so there it
+    /// bounds how long a request may take to arrive, and then how long it may take to be served.
+    public OtlpReceiver withRequestTimeout(Duration timeout) {
+        return with(draft -> draft.requestTimeout = timeout);
+    }
+
+    /// Sets the most requests served at a time, or `0` for no limit.
+    public OtlpReceiver withMaxInFlightRequests(int requests) {
+        return with(draft -> draft.maxInFlightRequests = requests);
+    }
+
+    /// Sets the most decoded bytes of requests served at a time, or `0` for no limit.
+    public OtlpReceiver withMaxInFlightBytes(long bytes) {
+        return with(draft -> draft.maxInFlightBytes = bytes);
+    }
+
+    /// Sets the wait to ask of a client that is refused at the limits on requests in flight.
+    public OtlpReceiver withRetryAfter(Duration wait) {
+        return with(draft -> draft.retryAfter = wait);
+    }
+
+    private OtlpReceiver with(Consumer<ReceiverSettings.Draft> change) {
+        return new OtlpReceiver(settings.with(change));
+    }
+
+    /// Opens a server of its own, outside any gateway.
     ///
-    /// @throws IllegalStateException when the port cannot be bound, and after a shutdown
+    /// ```java
+    /// var server = OtlpReceiver.http().open(SignalConsumers.of(Signal.LOGS, this::store));
+    /// ```
+    ///
+    /// @param consumers who gets the telemetry of each signal. That of a signal without a consumer is refused, and its
+    ///                  sender may send it again
+    /// @throws UncheckedIOException     when the port cannot be bound
     /// @throws IllegalArgumentException when the TLS material is incomplete or invalid
-    public OtlpReceiver start() {
+    public OtlpServer open(SignalConsumers consumers) {
+        return open(ComponentContext.of(type()), consumers);
+    }
+
+    /// Opens a server that reports its metrics and spans as `ctx` says.
+    ///
+    /// @throws UncheckedIOException     when the port cannot be bound
+    /// @throws IllegalArgumentException when the TLS material is incomplete or invalid
+    public OtlpServer open(ComponentContext ctx, SignalConsumers consumers) {
+        var server = new ExportServer(ctx, settings, consumers);
         try {
             server.start();
         } catch (IOException failure) {
-            throw new IllegalStateException("failed to start receiver", failure);
+            throw new UncheckedIOException(failure);
         }
-        return this;
+        return new OtlpServer(server);
     }
 
-    public boolean isStarted() {
-        return server.isStarted();
-    }
-
-    /// The bound port, or `0` before the start.
-    public int port() {
-        return server.port();
-    }
-
-    /// Stops serving and waits for the requests in flight.
-    ///
-    /// @throws TimeoutException when they outlast `timeout`; they are still answered, for up to 30 seconds
-    public void shutdown(Duration timeout) throws InterruptedException, TimeoutException {
-        server.shutdown(TimeBudget.of(timeout));
-    }
-
-    /// Shuts down within ten seconds.
     @Override
-    public void close() {
-        Closing.within(CLOSE_TIMEOUT, this::shutdown);
+    public String type() {
+        return "otlp";
     }
 
-    /// Builds an [OtlpReceiver].
-    public static final class Builder {
+    @Override
+    public Receiver create(ComponentContext ctx, SignalConsumers consumers) {
+        return new Component(new ExportServer(ctx, settings, consumers));
+    }
 
-        private OtlpReceiverConfig config = OtlpReceiverConfig.defaults();
-        private final SignalConsumers.Builder routes = SignalConsumers.builder();
-        private ComponentId id = ComponentId.parse("otlp");
-        private Clock clock = Clock.systemUTC();
-        private GatewayMetrics metrics = GatewayMetrics.noop();
-        private GatewayTracing tracing = GatewayTracing.noop();
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof OtlpReceiver that && settings.equals(that.settings);
+    }
 
-        private Builder() {}
+    @Override
+    public int hashCode() {
+        return settings.hashCode();
+    }
 
-        /// The transport settings; [OtlpReceiverConfig#defaults()] when not set.
-        public Builder config(OtlpReceiverConfig config) {
-            this.config = Objects.requireNonNull(config, "config");
-            return this;
+    @Override
+    public String toString() {
+        return "OtlpReceiver(" + settings.protocol() + " " + settings.bindHost() + ":" + settings.port() + ")";
+    }
+
+    private record Component(ExportServer server) implements Receiver, NetworkBound {
+
+        @Override
+        public void start() throws IOException {
+            server.start();
         }
 
-        /// Sets who gets the telemetry of a signal. That of a signal without a route is refused, and its sender may
-        /// send it again.
-        public <T> Builder route(SignalDescriptor<T> signal, SignalConsumer<T> consumer) {
-            routes.add(signal, consumer);
-            return this;
+        @Override
+        public void shutdown(TimeBudget budget) throws InterruptedException, TimeoutException {
+            server.shutdown(budget);
         }
 
-        /// The id the receiver's results, metrics and spans are attributed to; `otlp` when not set.
-        public Builder componentId(ComponentId id) {
-            this.id = Objects.requireNonNull(id, "id");
-            return this;
+        @Override
+        public int port() {
+            return server.port();
         }
 
-        public Builder clock(Clock clock) {
-            this.clock = Objects.requireNonNull(clock, "clock");
-            return this;
-        }
-
-        /// Where the receiver reports its metrics; nowhere when not set.
-        public Builder metrics(GatewayMetrics metrics) {
-            this.metrics = Objects.requireNonNull(metrics, "metrics");
-            return this;
-        }
-
-        /// Where the receiver records a span for each request; nowhere when not set.
-        public Builder tracing(GatewayTracing tracing) {
-            this.tracing = Objects.requireNonNull(tracing, "tracing");
-            return this;
-        }
-
-        public OtlpReceiver build() {
-            return new OtlpReceiver(id, config, routes.build(), new ComponentContext(metrics, tracing, clock));
+        @Override
+        public String toString() {
+            return "OtlpReceiver(" + port() + ")";
         }
     }
 }

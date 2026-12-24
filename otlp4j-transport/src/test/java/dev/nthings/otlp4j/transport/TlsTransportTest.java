@@ -1,10 +1,9 @@
 package dev.nthings.otlp4j.transport;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.core.policy.BackoffPolicy;
-import dev.nthings.otlp4j.core.policy.RetryPolicy;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
@@ -13,17 +12,23 @@ import dev.nthings.otlp4j.testing.TlsTestMaterial;
 import dev.nthings.otlp4j.testing.TransportFixtures;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Timeout(60)
 @DisplayName("transport TLS")
 class TlsTransportTest {
+
+    private static final Tls IN_MEMORY =
+            Tls.certificate(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem());
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
@@ -34,7 +39,7 @@ class TlsTransportTest {
         var cert = new byte[] {1};
         var key = new byte[] {2};
         var trust = new byte[] {3};
-        var tls = (Tls.Inline) Tls.custom(cert, key, trust);
+        var tls = (Tls.Inline) Tls.certificate(cert, key, trust);
 
         cert[0] = 9;
         key[0] = 9;
@@ -51,108 +56,48 @@ class TlsTransportTest {
         assertThat(tls.trust()).containsExactly(3);
 
         assertThat(tls)
-                .isEqualTo(Tls.custom(new byte[] {1}, new byte[] {2}, new byte[] {3}))
-                .hasSameHashCodeAs(Tls.custom(new byte[] {1}, new byte[] {2}, new byte[] {3}));
+                .isEqualTo(Tls.certificate(new byte[] {1}, new byte[] {2}, new byte[] {3}))
+                .hasSameHashCodeAs(Tls.certificate(new byte[] {1}, new byte[] {2}, new byte[] {3}));
     }
 
-    @DisplayName("in-memory server TLS with a trusting client round-trips over gRPC")
-    @Test
-    void inlineTlsRoundTripsGrpc() throws InterruptedException {
-        var received = new AtomicReference<TracesData>();
-        var receiver = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder()
-                        .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
-                        .ephemeralPort()
-                        .build())
-                .route(TRACES, Consumers.record(TRACES, received))
-                .build()
-                .start();
-        cleanup.receiver(receiver);
-
-        var exporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .endpoint("localhost", receiver.port())
-                        .tls(Tls.trust(TlsTestMaterial.caPem()))
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(exporter);
+    @DisplayName("a client that trusts the server's certificate round-trips, with material in memory or in files")
+    @ParameterizedTest
+    @EnumSource
+    void aTrustingClientRoundTrips(OtlpProtocol protocol, @TempDir Path directory) throws Exception {
+        var received = new CopyOnWriteArrayList<TracesData>();
+        var inFiles = Tls.certificate(
+                write(directory, "server-cert.pem", TlsTestMaterial.serverCertPem()),
+                write(directory, "server-key.pem", TlsTestMaterial.serverKeyPem()));
+        var authority = write(directory, "ca.pem", TlsTestMaterial.caPem());
         var sent = TransportFixtures.richTraceData();
 
-        assertThat(exporter.export(TRACES, sent))
+        assertThat(export(protocol, IN_MEMORY, Tls.trust(TlsTestMaterial.caPem()), sent, received))
                 .isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(received.get()).isEqualTo(sent);
-    }
-
-    @DisplayName("file-based server TLS with a trusting client round-trips over HTTP")
-    @Test
-    void customTlsRoundTripsHttp(@TempDir Path dir) throws Exception {
-        var certFile = write(dir, "server-cert.pem", TlsTestMaterial.serverCertPem());
-        var keyFile = write(dir, "server-key.pem", TlsTestMaterial.serverKeyPem());
-        var caFile = write(dir, "ca.pem", TlsTestMaterial.caPem());
-
-        var received = new AtomicReference<TracesData>();
-        var receiver = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder()
-                        .protocol(OtlpProtocol.HTTP)
-                        .tls(Tls.custom(certFile, keyFile, null))
-                        .ephemeralPort()
-                        .build())
-                .route(TRACES, Consumers.record(TRACES, received))
-                .build()
-                .start();
-        cleanup.receiver(receiver);
-
-        var exporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .protocol(OtlpProtocol.HTTP)
-                        .endpoint("localhost", receiver.port())
-                        .tls(Tls.trust(caFile))
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(exporter);
-        var sent = TransportFixtures.richTraceData();
-
-        assertThat(exporter.export(TRACES, sent))
+        assertThat(export(protocol, inFiles, Tls.trust(authority), sent, received))
                 .isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(received.get()).isEqualTo(sent);
+
+        assertThat(received).containsExactly(sent, sent);
     }
 
     @DisplayName("an untrusted client fails the TLS handshake")
     @Test
     void untrustedClientFailsHandshake() throws InterruptedException {
-        var receiver = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder()
-                        .tls(Tls.custom(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem(), null))
-                        .ephemeralPort()
-                        .build())
-                .route(TRACES, Consumers.accepting())
-                .build()
-                .start();
-        cleanup.receiver(receiver);
+        var result = export(OtlpProtocol.GRPC, IN_MEMORY, Tls.systemTrust(), TransportFixtures.richTraceData(),
+                new ArrayList<>());
 
-        var exporter = OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .endpoint("localhost", receiver.port())
-                        .tls(Tls.systemTrust())
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), false))
-                        .build())
-                .build()
-                .start();
-        cleanup.client(exporter);
+        assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
+            // A failed handshake never reached an answering server, so it is retryable.
+            assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
+            assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
+        });
+    }
 
-        assertThat(exporter.export(TRACES, TransportFixtures.richTraceData()))
-                .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
-                    // A failed handshake never reached an answering server, so it is retryable.
-                    assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-                    assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
-                });
+    private static DeliveryResult export(
+            OtlpProtocol protocol, Tls server, Tls client, TracesData batch, List<TracesData> received)
+            throws InterruptedException {
+        var running = cleanup.server(Loopback.receiver(protocol).withTls(server)
+                .open(SignalConsumers.of(TRACES, Consumers.collecting(received))));
+        return cleanup.client(Loopback.exporter(protocol, running.port()).withTls(client).open()).export(batch);
     }
 
     private static Path write(Path dir, String name, byte[] bytes) throws Exception {

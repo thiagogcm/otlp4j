@@ -3,7 +3,7 @@ package dev.nthings.otlp4j.codec;
 import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Parser;
 import com.google.protobuf.UnsafeByteOperations;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfilesData;
@@ -21,8 +21,8 @@ import org.jspecify.annotations.Nullable;
 final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfilesServiceRequest> {
 
     @Override
-    public SignalDescriptor<ProfilesData> signal() {
-        return SignalDescriptor.PROFILES;
+    public Signal<ProfilesData> signal() {
+        return Signal.PROFILES;
     }
 
     @Override

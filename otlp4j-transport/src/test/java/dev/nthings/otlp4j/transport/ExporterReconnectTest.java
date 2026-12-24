@@ -1,8 +1,9 @@
 package dev.nthings.otlp4j.transport;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -44,25 +45,21 @@ class ExporterReconnectTest {
         try (var reserved = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             port = reserved.getLocalPort();
         }
-        var exporter = exporter(protocol, port, 3);
+        var client = client(protocol, port, 3);
         for (var i = 0; i < 5; i++) {
-            assertThat(export(exporter)).isInstanceOf(DeliveryResult.Rejected.class);
+            assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Rejected.class);
         }
 
-        cleanup.receiver(OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder().protocol(protocol).port(port).build())
-                .route(TRACES, Consumers.accepting())
-                .build()
-                .start());
+        cleanup.server(OtlpReceiver.of(protocol).withPort(port).open(SignalConsumers.of(TRACES, Consumers.accepting())));
 
-        assertThat(export(exporter)).isInstanceOf(DeliveryResult.Accepted.class);
+        assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
     }
 
     @DisplayName("OTLP/HTTP: exports share a connection, and one the endpoint drops is replaced")
     @Test
     void httpConnectionReuse() throws Exception {
         try (var endpoint = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
-            var exporter = exporter(OtlpProtocol.HTTP, endpoint.getLocalPort(), 2);
+            var client = client(OtlpProtocol.HTTP, endpoint.getLocalPort(), 2);
             var served = CompletableFuture.supplyAsync(() -> {
                 try (var first = endpoint.accept()) {
                     answer(first);
@@ -81,7 +78,7 @@ class ExporterReconnectTest {
             });
 
             for (var i = 0; i < 3; i++) {
-                assertThat(export(exporter)).isInstanceOf(DeliveryResult.Accepted.class);
+                assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
             }
             assertThat(served.get(5, TimeUnit.SECONDS)).isTrue();
         }
@@ -102,20 +99,9 @@ class ExporterReconnectTest {
         in.readNBytes(Integer.parseInt(length));
     }
 
-    private static DeliveryResult export(OtlpExporter exporter) throws Exception {
-        return exporter.export(TRACES, BATCH);
-    }
-
-    private static OtlpExporter exporter(OtlpProtocol protocol, int port, int maxAttempts) {
-        var backoff = new BackoffPolicy(Duration.ofMillis(50), 1.0, 0.0, Duration.ofMillis(50));
-        return cleanup.client(OtlpExporter.builder()
-                .config(OtlpExporterConfig.builder()
-                        .protocol(protocol)
-                        .endpoint("localhost", port)
-                        .timeout(Duration.ofSeconds(5))
-                        .retryPolicy(new RetryPolicy(maxAttempts, backoff, false))
-                        .build())
-                .build()
-                .start());
+    private static OtlpClient client(OtlpProtocol protocol, int port, int maxAttempts) {
+        var retry = new RetryPolicy(
+                maxAttempts, new BackoffPolicy(Duration.ofMillis(50), 1.0, 0.0, Duration.ofMillis(50)), false);
+        return cleanup.client(Loopback.exporter(protocol, port).withRetry(retry).open());
     }
 }

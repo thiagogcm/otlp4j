@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.codec.WireEncoding;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.internal.server.HttpExports.Opened;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
@@ -88,12 +87,12 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
     /// Makes `channel` serve HTTP requests.
     ///
     /// @param draining whether the server takes no more requests
-    static void open(Channel channel, HttpExports exports, OtlpReceiverConfig config, BooleanSupplier draining) {
-        var connection = new HttpConnection(exports, config.maxClientTimeout(), draining);
+    static void open(Channel channel, HttpExports exports, ReceiverSettings settings, BooleanSupplier draining) {
+        var connection = new HttpConnection(exports, settings.requestTimeout(), draining);
         channel.pipeline().addLast(
                 new HttpServerCodec(),
                 connection.new Arrival(),
-                new Aggregator(config.maxInboundMessageSizeBytes()),
+                new Aggregator(settings.maxRequestBytes()),
                 new IdleStateHandler(0, 0, IDLE_SECONDS),
                 connection);
     }

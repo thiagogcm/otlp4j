@@ -1,7 +1,8 @@
 package dev.nthings.otlp4j.core.delivery;
 
+import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
 import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
-import dev.nthings.otlp4j.core.signal.PayloadSizer;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,13 +21,13 @@ import java.util.List;
 ///
 /// @param maxBytes the weight to stay within
 /// @param sizer    weighs each part
-record PayloadSplitter(long maxBytes, PayloadSizer sizer) {
+record PayloadSplitter<T extends SignalData>(long maxBytes, PayloadSizer<T> sizer) {
 
     /// How many times its own weight a payload may cost to split. An ordinary split weighs about twice
     /// the payload; items sharing overhead that takes up most of the cap can approach this.
     private static final int MAX_SPLIT_COST = 64;
 
-    <T> List<WeighedPayload<T>> split(WeighedPayload<T> whole) {
+    List<WeighedPayload<T>> split(WeighedPayload<T> whole) {
         if (whole.bytes() <= maxBytes || whole.items() <= 1) {
             return List.of(whole);
         }
@@ -37,7 +38,7 @@ record PayloadSplitter(long maxBytes, PayloadSizer sizer) {
 
     /// Adds the parts of `candidate` to `parts` and returns the weight left to spend, negative once the
     /// split has cost too much.
-    private <T> long split(WeighedPayload<T> candidate, long budget, List<WeighedPayload<T>> parts) {
+    private long split(WeighedPayload<T> candidate, long budget, List<WeighedPayload<T>> parts) {
         var items = candidate.items();
         if (candidate.bytes() <= maxBytes || items <= 1) {
             parts.add(candidate);

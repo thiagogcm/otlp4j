@@ -1,24 +1,19 @@
 package dev.nthings.otlp4j.samples;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
-
-import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Pipeline;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.OtlpExporterFactory;
-import java.time.Duration;
-import java.util.List;
+import dev.nthings.otlp4j.transport.OtlpExporter;
+import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /// An application that submits its own telemetry to a pipeline, which masks user ids and exports over OTLP/gRPC.
 ///
-/// `OTEL_EXPORTER_OTLP_ENDPOINT` selects the destination, `http://localhost:4317` by default.
+/// The standard `OTEL_EXPORTER_OTLP_*` variables select the destination, `http://localhost:4317` by default.
 public final class EmbeddedPipelineDemo {
 
     private static final Logger log = LoggerFactory.getLogger(EmbeddedPipelineDemo.class);
@@ -28,48 +23,38 @@ public final class EmbeddedPipelineDemo {
     }
 
     public static void main(String[] args) throws InterruptedException {
-        var endpoint = System.getenv().getOrDefault("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317");
-        if (!endpoint.contains("://")) {
-            endpoint = "http://" + endpoint;
-        }
-        var exporterConfig = OtlpExporterConfig.builder().endpoint(endpoint).build();
-
-        try (var traces = Pipeline.builder(TRACES)
-                .filter(batch -> batch.spanCount() > 0)
+        var exporter = OtlpExporter.fromEnvironment();
+        try (var traces = Pipeline.traces()
+                .filter(batch -> !batch.isEmpty())
                 .map(EmbeddedPipelineDemo::redactEnduserId)
-                .to(new OtlpExporterFactory(), exporterConfig)
-                .build()) {
-            traces.start();
+                .to(exporter)
+                .start()) {
             var batch = sampleTraces();
             var result = traces.submit(batch);
-            log.info("submitted {} spans to {}: {}", batch.spanCount(), endpoint, result);
-            traces.shutdown(Duration.ofSeconds(5));
+            log.info("submitted {} spans to {}: {}", batch.spanCount(), exporter.endpoint(), result);
         }
     }
 
     static TracesData redactEnduserId(TracesData traces) {
-        return traces.mapSpans(span -> span.attributes().contains(ENDUSER_ID)
-                ? span.toBuilder()
-                        .attributes(span.attributes().with(ENDUSER_ID, "***"))
-                        .build()
-                : span);
+        return traces.mapSpans(span -> span.mapAttributes(
+                attributes -> attributes.replace(ENDUSER_ID, "***")));
     }
 
     static TracesData sampleTraces() {
-        var resource = Resource.of(Attributes.builder().put("service.name", "otlp4j-demo").build());
         var scope = InstrumentationScope.of("otlp4j-demo", "1.0.0");
+        var end = Instant.now();
         var span = Span.builder()
                 .traceId("0102030405060708090a0b0c0d0e0f10")
                 .spanId("0102030405060708")
                 .name("GET /checkout")
                 .kind(Span.Kind.SERVER)
-                .startEpochNanos(1_000L)
-                .endEpochNanos(2_000L)
+                .startTime(end.minusMillis(20))
+                .endTime(end)
                 .attributes(Attributes.builder()
                         .put("http.request.method", "GET")
-                        .put(ENDUSER_ID, AttributeValue.of("alice@example.com"))
+                        .put(ENDUSER_ID, "alice@example.com")
                         .build())
                 .build();
-        return TracesData.of(resource, scope, List.of(span));
+        return TracesData.of(Resource.ofService("otlp4j-demo"), scope, span);
     }
 }

@@ -1,20 +1,14 @@
 package dev.nthings.otlp4j.service;
 
-import static java.util.stream.Collectors.toCollection;
-
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.core.signal.SignalPair;
 import dev.nthings.otlp4j.service.validation.Diagnostic;
 import dev.nthings.otlp4j.service.validation.DiagnosticCode;
 import dev.nthings.otlp4j.service.validation.GraphValidationException;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 /// Finds what the handle types cannot rule out in a gateway's wiring: missing endpoints, unsupported
-/// signals, misused connectors, unused components and cycles.
+/// signals, connectors with a loose end, unused components and cycles.
 final class GraphValidator {
 
     private final Topology topology;
@@ -28,7 +22,7 @@ final class GraphValidator {
     static void validate(Topology topology) {
         var validator = new GraphValidator(topology);
         topology.pipelines().forEach(validator::pipeline);
-        topology.components(ConnectorHandle.class).forEach(validator::connector);
+        topology.components().forEach(validator::component);
         validator.unreferenced();
         topology.cycles().forEach(validator::cycle);
         if (!validator.diagnostics.isEmpty()) {
@@ -37,7 +31,7 @@ final class GraphValidator {
     }
 
     private void pipeline(PipelineSpec pipeline) {
-        if (pipeline.components().isEmpty()) {
+        if (pipeline.sources().isEmpty() && pipeline.stages().isEmpty() && pipeline.sinks().isEmpty()) {
             report(DiagnosticCode.EMPTY_PIPELINE, pipeline, "pipeline is empty");
             return;
         }
@@ -47,87 +41,60 @@ final class GraphValidator {
         if (pipeline.sinks().isEmpty()) {
             report(DiagnosticCode.PIPELINE_NO_EXPORTERS, pipeline, "pipeline has no exporters");
         }
-        // Whether a connector supports the signal depends on the pipelines on both of its sides.
+        // The types of the other handles carry the signal.
         for (var source : pipeline.sources()) {
-            if (source instanceof ReceiverHandle receiver) {
-                signalSupport(DiagnosticCode.RECEIVER_SIGNAL_UNSUPPORTED, "receiver", receiver, pipeline);
+            if (source instanceof ReceiverHandle receiver && !receiver.factory().supports(pipeline.signal())) {
+                unsupported(DiagnosticCode.RECEIVER_SIGNAL_UNSUPPORTED, receiver.key(), pipeline);
             }
         }
-        for (var exporter : pipeline.sinks(ExporterHandle.class)) {
-            signalSupport(DiagnosticCode.EXPORTER_SIGNAL_UNSUPPORTED, "exporter", exporter, pipeline);
+        for (var stage : pipeline.stages()) {
+            if (!stage.factory().supports(pipeline.signal())) {
+                unsupported(DiagnosticCode.PROCESSOR_SIGNAL_UNSUPPORTED, stage.key(), pipeline);
+            }
         }
-        var seen = new HashSet<ProcessorHandle>();
-        for (var processor : pipeline.processors()) {
-            if (seen.add(processor)) {
-                signalSupport(DiagnosticCode.PROCESSOR_SIGNAL_UNSUPPORTED, "processor", processor, pipeline);
-            } else {
-                diagnostics.add(Diagnostic.of(DiagnosticCode.DUPLICATE_PROCESSOR_IN_PIPELINE,
-                        "processor " + processor + " appears more than once in this pipeline",
-                        processor.id(), pipeline.id()));
+        for (var sink : pipeline.sinks()) {
+            if (sink instanceof ExporterHandle exporter && !exporter.factory().supports(pipeline.signal())) {
+                unsupported(DiagnosticCode.EXPORTER_SIGNAL_UNSUPPORTED, exporter.key(), pipeline);
             }
         }
     }
 
-    private void signalSupport(DiagnosticCode code, String kind, ComponentHandle component, PipelineSpec pipeline) {
-        if (!component.supports(pipeline.signal())) {
-            diagnostics.add(Diagnostic.of(code,
-                    kind + " " + component + " does not support " + pipeline.signal(),
-                    component.id(), pipeline.id()));
-        }
+    private void unsupported(DiagnosticCode code, ComponentKey component, PipelineSpec pipeline) {
+        diagnostics.add(Diagnostic.of(
+                code, component + " does not support " + pipeline.signal(), component.id(), pipeline.id()));
     }
 
-    /// One connector instance bridges exactly one signal pair, so the pipelines on its two sides must add
-    /// up to one pair that it supports.
-    private void connector(ConnectorHandle connector) {
-        var inputs = signals(topology.feeding(connector));
-        var outputs = signals(topology.fedBy(connector));
-        if (inputs.isEmpty() && outputs.isEmpty()) {
-            return; // reported as unreferenced
+    /// A connector carries telemetry only when a pipeline ends in it and it feeds another.
+    private void component(ComponentHandle component) {
+        if (!(component instanceof ConnectorHandle<?, ?> connector)) {
+            return;
         }
-        if (outputs.isEmpty()) {
+        var fed = topology.isFed(connector);
+        var feeds = !topology.fedBy(connector).isEmpty();
+        if (fed && !feeds) {
             report(DiagnosticCode.CONNECTOR_USED_AS_EXPORTER_ONLY, connector,
-                    "connector " + connector + " is routed as an exporter but never as a receiver");
-            return;
+                    connector.key() + " ends a pipeline but feeds none");
         }
-        if (inputs.isEmpty()) {
+        if (feeds && !fed) {
             report(DiagnosticCode.CONNECTOR_USED_AS_RECEIVER_ONLY, connector,
-                    "connector " + connector + " is routed as a receiver but never as an exporter");
-            return;
+                    connector.key() + " feeds a pipeline but ends none");
         }
-        for (var from : inputs) {
-            for (var to : outputs) {
-                if (!connector.supportedPairs().contains(new SignalPair<>(from, to))) {
-                    report(DiagnosticCode.CONNECTOR_PAIR_UNSUPPORTED, connector,
-                            "connector " + connector + " does not support the pair " + from + " -> " + to);
-                }
-            }
-        }
-        if (inputs.size() > 1 || outputs.size() > 1) {
-            report(DiagnosticCode.CONNECTOR_MULTIPLE_DISTINCT_PAIRS, connector,
-                    "connector " + connector + " bridges more than one distinct signal pair (inputs " + inputs
-                            + ", outputs " + outputs + "); one connector bridges one pair, so register a "
-                            + "connector per pair");
-        }
-    }
-
-    private static Set<SignalDescriptor<?>> signals(List<PipelineSpec> pipelines) {
-        return pipelines.stream().map(PipelineSpec::signal).collect(toCollection(LinkedHashSet::new));
     }
 
     private void unreferenced() {
         var referenced = new HashSet<Object>();
-        topology.pipelines().forEach(pipeline -> referenced.addAll(pipeline.components()));
-        for (var component : topology.components(ComponentHandle.class)) {
+        topology.pipelines().forEach(pipeline -> pipeline.handles().forEach(referenced::add));
+        for (var component : topology.components()) {
             if (!referenced.contains(component)) {
                 report(DiagnosticCode.ORPHANED_COMPONENT, component,
-                        "component " + component + " is configured but never referenced");
+                        component.key() + " is registered but no pipeline uses it");
             }
         }
     }
 
     private void cycle(Topology.Cycle cycle) {
         diagnostics.add(Diagnostic.of(DiagnosticCode.CYCLE_DETECTED,
-                "connector " + cycle.connector() + " routes pipeline " + cycle.from().id() + " into pipeline "
+                cycle.connector().key() + " routes pipeline " + cycle.from().id() + " into pipeline "
                         + cycle.into().id() + ", which already feeds it",
                 cycle.connector().id(), cycle.from().id()));
     }

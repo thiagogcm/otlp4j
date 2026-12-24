@@ -5,16 +5,18 @@ import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.codec.ExportResponses;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.component.ComponentContext;
+import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
 import dev.nthings.otlp4j.core.telemetry.LogThrottle;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.transport.internal.protocol.Interruption;
 import java.time.Clock;
 import java.time.Duration;
@@ -27,7 +29,7 @@ import org.slf4j.LoggerFactory;
 
 /// Serves the export requests of one signal, whichever protocol carried them: it admits, decodes and dispatches
 /// each, and tells the protocol what to [reply][Reply].
-final class ExportEndpoint<T> {
+final class ExportEndpoint<T extends SignalData> {
 
     private static final Logger log = LoggerFactory.getLogger(ExportEndpoint.class);
 
@@ -53,7 +55,8 @@ final class ExportEndpoint<T> {
         }
     }
 
-    private final SignalDescriptor<T> signal;
+    private final ComponentId receiver;
+    private final Signal<T> signal;
     private final SignalSource<T> source;
     private final AdmissionControl admission;
     private final Clock clock;
@@ -63,24 +66,25 @@ final class ExportEndpoint<T> {
     private final LogThrottle malformed = new LogThrottle();
     private final LogThrottle refused = new LogThrottle();
 
-    ExportEndpoint(SignalDescriptor<T> signal, SignalSource<T> source, AdmissionControl admission,
+    ExportEndpoint(Signal<T> signal, SignalSource<T> source, AdmissionControl admission,
             ComponentContext context) {
+        this.receiver = context.id();
         this.signal = signal;
         this.source = source;
         this.admission = admission;
         this.clock = context.clock();
         this.tracing = context.tracing();
         this.malformedRequests = context.metrics().counter("otlp4j.receiver.request.malformed", "{request}",
-                "requests a receiver could not decode", GatewayMetrics.attributes(source.receiver(), signal));
+                "requests a receiver could not decode", GatewayMetrics.attributes(receiver, signal));
     }
 
-    SignalDescriptor<T> signal() {
+    Signal<T> signal() {
         return signal;
     }
 
     /// Why a request with these headers is refused before its body is read, or null to read it.
     @Nullable String refusal(Map<String, List<String>> headers) {
-        return signal == SignalDescriptor.PROFILES
+        return signal == Signal.PROFILES
                 ? ProfilesDevelopmentVersion.rejection(
                         headers.getOrDefault(ProfilesDevelopmentVersion.HEADER, List.of()))
                 : null;
@@ -99,11 +103,11 @@ final class ExportEndpoint<T> {
         if (permit == null) {
             atCapacity.warn(log).log(
                     "receiver {} is at capacity with {} requests and {} bytes in flight, and refused a {} request",
-                    source.receiver(), admission.inFlightRequests(), admission.inFlightBytes(), signal);
+                    receiver, admission.inFlightRequests(), admission.inFlightBytes(), signal);
             return new Reply.AtCapacity(admission.retryAfter());
         }
         try (permit) {
-            var span = tracing.receive(source.receiver(), signal, headers);
+            var span = tracing.receive(receiver, signal, headers);
             DeliveryResult result;
             try {
                 Payload<T> payload = ExportRequests.decode(signal, body, encoding);
@@ -113,7 +117,7 @@ final class ExportEndpoint<T> {
             } catch (InvalidProtocolBufferException e) {
                 malformedRequests.add(1);
                 malformed.warn(log).log("receiver {} could not decode a {} request: {}",
-                        source.receiver(), signal, e.getMessage());
+                        receiver, signal, e.getMessage());
                 var message = "malformed request: " + e.getMessage();
                 span.fail(message);
                 return new Reply.Malformed(message);
@@ -139,7 +143,7 @@ final class ExportEndpoint<T> {
             // Only the failure of a component is a fault to find, and its stack trace says where.
             refused.warn(log)
                     .setCause(rejection.reason() == DeliveryReason.LOCAL_FAILURE ? rejection.cause() : null)
-                    .log("receiver {} refused a {} request: {}", source.receiver(), signal, rejection.message());
+                    .log("receiver {} refused a {} request: {}", receiver, signal, rejection.message());
             return new Reply.Refused(rejection);
         }
         return new Reply.Answered(ExportResponses.encode(signal, result, encoding));

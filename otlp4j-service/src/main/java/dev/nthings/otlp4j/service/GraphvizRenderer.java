@@ -24,20 +24,15 @@ final class GraphvizRenderer {
         return "digraph gateway {\n" + String.join("", edges) + "}";
     }
 
-    /// The labels of what a payload passes, in order. Each pipeline has its own instance of a processor, and
-    /// each signal its own instance of an exporter, so their labels say which one it is.
+    /// The labels of what a payload passes, in order. Each signal has its own instance of an exporter, so the label of
+    /// an exporter says which one it is.
     private static List<List<String>> stages(PipelineSpec pipeline) {
         var stages = new ArrayList<List<String>>();
-        stages.add(pipeline.sources().stream().map(source -> switch (source) {
-            case ReceiverHandle receiver -> "receiver " + receiver;
-            case ConnectorHandle connector -> "connector " + connector;
-        }).toList());
-        for (var processor : pipeline.processors()) {
-            stages.add(List.of("processor " + processor + " [" + pipeline.id() + "]"));
-        }
+        stages.add(pipeline.sources().stream().map(source -> ((ComponentHandle) source).key().toString()).toList());
+        pipeline.stages().forEach(stage -> stages.add(List.of(stage.key().toString())));
         stages.add(pipeline.sinks().stream().map(sink -> switch (sink) {
-            case ExporterHandle exporter -> "exporter " + exporter + " (" + pipeline.signal() + ")";
-            case ConnectorHandle connector -> "connector " + connector;
+            case ExporterHandle exporter -> exporter.key() + " (" + pipeline.signal() + ")";
+            case ConnectorHandle<?, ?> connector -> connector.key().toString();
         }).toList());
         return stages;
     }

@@ -1,23 +1,20 @@
 package dev.nthings.otlp4j.service;
 
-import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.component.CreateContext;
-import dev.nthings.otlp4j.core.component.Receiver;
 import dev.nthings.otlp4j.core.component.ReceiverFactory;
-import dev.nthings.otlp4j.core.consumer.SignalConsumers;
+import dev.nthings.otlp4j.model.SignalData;
 
-/// A registered receiver, which can feed pipelines.
-public sealed class ReceiverHandle extends ComponentHandle implements PipelineSource permits InputHandle {
+/// A registered receiver, which can feed pipelines of any signal it supports. [Gateway#port] tells where it listens.
+public final class ReceiverHandle extends ComponentHandle implements PipelineSource<SignalData> {
 
-    <C extends ComponentConfig> ReceiverHandle(
-            ComponentId id, GatewayBuilder owner, ReceiverFactory<C> factory, C config) {
-        super(id, owner, ComponentKind.RECEIVER, factory, config);
+    private final ReceiverFactory factory;
+
+    ReceiverHandle(ComponentId id, GatewayBuilder owner, ReceiverFactory factory) {
+        super(new ComponentKey(ComponentKind.RECEIVER, id), owner);
+        this.factory = factory;
     }
 
-    @SuppressWarnings("unchecked")
-    final Receiver create(CreateContext ctx, SignalConsumers consumers) {
-        return ((ReceiverFactory<ComponentConfig>) factory()).create(ctx, config(), consumers);
+    ReceiverFactory factory() {
+        return factory;
     }
 }
