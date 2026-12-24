@@ -6,10 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
+import dev.nthings.otlp4j.core.component.TimeBudget;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.TelemetryInput;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
+import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.HistogramPoint;
@@ -33,6 +37,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import org.assertj.core.data.Offset;
@@ -57,6 +62,9 @@ class SpanMetricsConnectorTest {
 
     @AfterEach
     void stop() {
+        if (gateway == null) {
+            return;
+        }
         try {
             gateway.shutdown(Duration.ofSeconds(10));
         } catch (GatewayLifecycleException expected) {
@@ -158,6 +166,33 @@ class SpanMetricsConnectorTest {
         assertThat(flushAt(minute(2)).isSuccess()).isTrue();
 
         assertThat(windows(emitted.getLast())).containsExactly(tuple(T0, minute(2), 3L));
+    }
+
+    @DisplayName("a delta window whose emission is interrupted is part of the next one")
+    @Test
+    void interruptedDeltaIsMergedIntoTheNext() throws Exception {
+        var entered = new CountDownLatch(1);
+        var connector = SpanMetrics.defaults().withTemporality(AggregationTemporality.DELTA)
+                .create(ComponentContext.of("span_metrics"), (_, payload) -> {
+                    if (entered.getCount() > 0) {
+                        entered.countDown();
+                        new CountDownLatch(1).await();
+                    }
+                    emitted.add(payload.data());
+                    return DeliveryResult.accepted();
+                });
+        connector.consume(ConsumeContext.defaults(), Payload.of(TracesData.of(
+                service("checkout"), InstrumentationScope.EMPTY, span("pay"), span("pay"))));
+        var flush = new FutureTask<>(() -> connector.flush(TimeBudget.of(Duration.ofSeconds(10))));
+        var flusher = Thread.ofVirtual().start(flush);
+        entered.await();
+
+        flusher.interrupt();
+
+        assertThatThrownBy(flush::get).hasCauseInstanceOf(InterruptedException.class);
+        assertThat(connector.flush(TimeBudget.of(Duration.ofSeconds(10))).isSuccess()).isTrue();
+        assertThat(emitted).flatExtracting(SpanMetricsConnectorTest::calls)
+                .extracting(SpanMetricsConnectorTest::value).containsExactly(2L);
     }
 
     @DisplayName("a destination that refuses the last window makes the shutdown fail")
