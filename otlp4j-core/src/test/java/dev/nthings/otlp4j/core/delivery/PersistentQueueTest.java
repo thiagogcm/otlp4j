@@ -300,6 +300,19 @@ class PersistentQueueTest {
     }
 
     @Test
+    void aRedeliveryDoesNotRepeatTheRequestsOfThePayloadThatHadArrived() throws Exception {
+        accept(queue(directory, batchedUpTo(1000), ONE_SEGMENT, new Destination().consumer()), "a", "b", "c", "d", "e");
+
+        var up = Destination.up();
+        var attempts = new AtomicLong();
+        var restarted = queue(crash(), batchedUpTo(2), ONE_SEGMENT, (context, payload) ->
+                attempts.incrementAndGet() % 2 == 0 ? OUTAGE : up.consumer().consume(context, payload));
+
+        assertThat(flushed(restarted).isSuccess()).isTrue();
+        assertThat(up.accepted).containsExactly("a", "b", "c", "d", "e");
+    }
+
+    @Test
     void whatWasEvictedOrRejectedDoesNotComeBack() throws Exception {
         var rejecting = new AtomicBoolean(true);
         var down = new Destination();

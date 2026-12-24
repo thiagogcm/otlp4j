@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.core.delivery;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
+import dev.nthings.otlp4j.core.delivery.RequestDelivery.Outcome;
 import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
 import dev.nthings.otlp4j.core.delivery.storage.QueueStorage;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
@@ -10,9 +11,12 @@ import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.SignalData;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,7 +27,10 @@ import org.slf4j.LoggerFactory;
 /// because the merged encoding outgrew the sum of its parts, the batch is halved until they do, down to a
 /// payload alone as it arrived. A payload that cannot be merged therefore never takes the others down.
 ///
-/// A payload leaves the storage once its request is finished.
+/// A payload leaves the storage once its request is finished. When a request is to be delivered again, the
+/// batch ends there: what is left of it goes back to the queue, which gives the worker other work meanwhile.
+/// The payloads are read again for the next attempt, so that a queue on disk holds no more in memory during
+/// an outage than what its workers are delivering.
 final class BatchDelivery<T extends SignalData> {
 
     private static final Logger log = LoggerFactory.getLogger(BatchDelivery.class);
@@ -57,15 +64,26 @@ final class BatchDelivery<T extends SignalData> {
         this.stop = stop;
     }
 
-    /// Delivers every payload of `batch`, unless the queue stops and a durable storage keeps the rest.
+    /// Delivers the payloads of `batch`, until one is to be delivered again later or the queue stops and a
+    /// durable storage keeps the rest.
     ///
+    /// @return what is to be delivered again, or null when the queue is finished with the batch
     /// @throws Error when the destination failed fatally; what was not delivered is then lost, or kept
-    void deliver(Batch<T> batch) {
+    @Nullable Batch<T> deliver(Batch<T> batch) {
+        // The oldest payloads first.
         var groups = new ArrayDeque<List<Loaded<T>>>();
         try {
-            var loaded = load(batch.arrivals());
-            if (!loaded.isEmpty()) {
-                groups.push(loaded);
+            var arrivals = batch.arrivals();
+            var failed = batch.redelivery();
+            var retried = load(arrivals.subList(0, failed == null ? 0 : failed.payloads()));
+            var others = load(arrivals.subList(failed == null ? 0 : failed.payloads(), arrivals.size()));
+            if (!others.isEmpty()) {
+                groups.push(others);
+            }
+            if (retried.isEmpty()) {
+                failed = null;
+            } else {
+                groups.push(retried);
             }
             while (!groups.isEmpty() && !keepsTheRest()) {
                 var group = groups.element();
@@ -74,14 +92,28 @@ final class BatchDelivery<T extends SignalData> {
                     groups.pop();
                     groups.push(group.subList(group.size() / 2, group.size()));
                     groups.push(group.subList(0, group.size() / 2));
-                } else {
-                    var context = new ConsumeContext(batch.metadata(), Deadline.never(), origins(group));
-                    if (merged.stream().allMatch(request -> requests.deliver(request, context))) {
-                        storage.remove(stored(group));
-                        groups.pop();
+                    continue;
+                }
+                var context = new ConsumeContext(batch.metadata(), Deadline.never(), origins(group));
+                for (var next = failed == null ? 0 : failed.settled(); next < merged.size(); next++) {
+                    var attempts = failed == null ? Batch.Attempts.none() : failed.attempts();
+                    failed = null;
+                    switch (requests.deliver(merged.get(next), context, attempts)) {
+                        case Outcome.Settled _ -> { }
+                        case Outcome.Kept _ -> {
+                            return null;
+                        }
+                        case Outcome.Again again -> {
+                            var left = groups.stream().flatMap(List::stream).map(Loaded::arrival).toList();
+                            return batch.remaining(left, new Batch.Redelivery(
+                                    group.size(), next, again.attempts(), dueAfter(again.delay())));
+                        }
                     }
                 }
+                storage.remove(stored(group));
+                groups.pop();
             }
+            return null;
         } catch (Error fatal) {
             if (!storage.isDurable()) {
                 losses.failed(groups.stream().map(group -> items(stored(group))).toList(), fatal,
@@ -89,6 +121,11 @@ final class BatchDelivery<T extends SignalData> {
             }
             throw fatal;
         }
+    }
+
+    /// The time to go on, kept within what [System#nanoTime] values can be compared over.
+    private static long dueAfter(Duration delay) {
+        return System.nanoTime() + Math.min(TimeUnit.NANOSECONDS.convert(delay), Long.MAX_VALUE / 2);
     }
 
     private boolean keepsTheRest() {

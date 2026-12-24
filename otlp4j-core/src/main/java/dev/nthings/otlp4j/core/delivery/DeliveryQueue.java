@@ -45,6 +45,12 @@ import org.slf4j.LoggerFactory;
 /// and a successful retry must not later show up as a loss. `DROP_NEWEST` and `DROP_OLDEST` acknowledge
 /// the payload and discard data, so those drops are losses of the queue.
 ///
+/// ## Redelivery
+///
+/// A request that failed retryably waits in the queue for its next attempt, not in a worker, so that a
+/// destination that refuses one partition does not keep the workers from the others. The [Backlog] decides what
+/// they may take meanwhile.
+///
 /// ## Flush
 ///
 /// A flush closes the batches waiting at that moment, so that later payloads start new ones, and waits
@@ -53,7 +59,7 @@ import org.slf4j.LoggerFactory;
 ///
 /// ## Shutdown
 ///
-/// Without a durable storage, shutdown delivers what waits, one attempt each, and loses what the time does
+/// Without a durable storage, shutdown delivers what is queued, one attempt each, and loses what the time does
 /// not suffice for. With one it only lets the attempts already running end, and leaves everything else to
 /// the next start, whose redelivery budget starts afresh. A request that was delivered but not recorded as
 /// finished when the process ended is delivered again.
@@ -63,6 +69,8 @@ final class DeliveryQueue<T extends SignalData> {
     private static final Duration FULL_QUEUE_RETRY_AFTER = Duration.ofMillis(100);
     private static final String EVICTED = "evicted from a full delivery queue by DROP_OLDEST";
     private static final String DISCARDED = "discarded because the delivery queue is full";
+    private static final String LATE = "the delivery queue did not drain before its shutdown deadline";
+    private static final String ABANDONED = "abandoned at shutdown: " + LATE;
 
     private final QueuePolicy policy;
     private final PayloadSplitter<T> splitter;
@@ -280,25 +288,48 @@ final class DeliveryQueue<T extends SignalData> {
     private void deliverBatches() {
         try {
             for (var batch = take(); batch != null; batch = take()) {
-                metrics.waited(System.nanoTime() - batch.openedAt());
+                if (batch.redelivery() == null) {
+                    metrics.waited(System.nanoTime() - batch.openedAt());
+                }
+                @Nullable Batch<T> remaining = null;
                 try {
-                    delivery.deliver(batch);
+                    remaining = delivery.deliver(batch);
                 } catch (Error fatal) {
                     closeAfter(fatal);
                     throw fatal;
                 } finally {
                     // Last, so that a flush this completes sees every loss.
-                    finish(List.of(batch));
+                    settle(batch, remaining);
                 }
             }
         } catch (InterruptedException e) {
+            // Only a stop that ran out of time interrupts a worker, which may have postponed a batch since.
             Thread.currentThread().interrupt();
+            if (storage.isDurable()) {
+                finish(takeWaiting());
+            } else {
+                abandonWaiting(e, ABANDONED);
+            }
+        }
+    }
+
+    /// @param remaining what is to be delivered again, or null when the queue is finished with the batch
+    private void settle(Batch<T> batch, @Nullable Batch<T> remaining) {
+        if (remaining == null) {
+            finish(List.of(batch));
+            return;
+        }
+        lock.lock();
+        try {
+            backlog.postpone(batch, remaining);
+        } finally {
+            lock.unlock();
         }
     }
 
     /// Waits for a batch to deliver, or returns null once admission has closed and none is left. An idle
-    /// worker sleeps until it is signalled, except that while batches are filling at least one sleeps no
-    /// longer than the oldest one's flush timeout.
+    /// worker sleeps until it is signalled, except that while batches are filling or postponed at least one
+    /// sleeps no longer than until the next one is ready.
     private @Nullable Batch<T> take() throws InterruptedException {
         lock.lockInterruptibly();
         try {
@@ -341,21 +372,31 @@ final class DeliveryQueue<T extends SignalData> {
     /// consumer left. What waits is lost to the same failure, or left to the next start when the storage is
     /// durable.
     private void closeAfter(Error fatal) {
-        stopAccepting();
+        List<Batch<T>> waiting;
+        lock.lock();
+        try {
+            stopAccepting();
+            waiting = backlog.takeAll();
+        } finally {
+            lock.unlock();
+        }
         var reason = "delivery worker died of a fatal error: " + fatal;
         if (storage.isDurable()) {
             // A flush must not report that everything was delivered.
             losses.interrupted(fatal);
             log.error("the queue of exporter {} ({}) stopped and keeps its payloads for the next start: {}",
                     id.exporter(), id.signal(), reason);
-            finish(takeWaiting());
+            finish(waiting);
         } else {
-            abandonWaiting(fatal, reason);
+            abandon(waiting, fatal, reason);
         }
     }
 
     private void abandonWaiting(Throwable cause, String reason) {
-        var abandoned = takeWaiting();
+        abandon(takeWaiting(), cause, reason);
+    }
+
+    private void abandon(List<Batch<T>> abandoned, Throwable cause, String reason) {
         losses.failed(abandoned.stream().map(Batch::items).toList(), cause, reason);
         finish(abandoned);
     }
@@ -413,9 +454,8 @@ final class DeliveryQueue<T extends SignalData> {
         try {
             return flush(budget);
         } catch (InterruptedException | TimeoutException unfinished) {
+            abandonWaiting(new IllegalStateException(LATE, unfinished), ABANDONED);
             workers.forEach(Thread::interrupt);
-            var late = "the delivery queue did not drain before its shutdown deadline";
-            abandonWaiting(new IllegalStateException(late, unfinished), "abandoned at shutdown: " + late);
             throw unfinished;
         }
     }
@@ -444,13 +484,14 @@ final class DeliveryQueue<T extends SignalData> {
     private void stopAccepting() {
         lock.lock();
         try {
+            // First, so that a request whose wait this ends gets one attempt, not several.
+            stop.raise();
             accepting = false;
-            backlog.closeAll();
+            backlog.stop();
             work.signalAll();
         } finally {
             lock.unlock();
         }
-        stop.raise();
     }
 
     /// The bytes acknowledged and not yet finished with: waiting for a worker, being delivered, or waiting
