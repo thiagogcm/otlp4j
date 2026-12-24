@@ -115,32 +115,30 @@ class DeliveryQueueFailureTest {
     }
 
     @Test
-    void aFatalWorkerErrorLosesWhatIsQueuedAndClosesAdmission() throws InterruptedException {
-        var fatal = new AssertionError("fatal downstream failure");
-        var entered = new CountDownLatch(1);
-        var release = new CompletableFuture<Void>();
+    void anErrorOfTheDestinationCostsItsRequestAndNotTheQueue() {
+        var error = new OutOfMemoryError("Java heap space");
         var measured = new DeliverySupport.Measured();
-        SignalConsumer<TracesData> next = (context, payload) -> {
-            entered.countDown();
-            release.join();
-            throw fatal;
+        var delivered = new AtomicInteger();
+        SignalConsumer<TracesData> next = (_, payload) -> {
+            if (payload.itemCount() == 2) {
+                throw error;
+            }
+            delivered.addAndGet((int) payload.itemCount());
+            return DeliveryResult.accepted();
         };
         var q = queue(policy(1), next, measured);
         q.start();
 
-        q.offer(ANYONE, traces(1));
-        assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
         q.offer(ANYONE, traces(2));
-        release.complete(null);
-
+        q.offer(ANYONE, traces(1));
         var report = flushed(q);
-        assertThat(report.rejectedItems()).isEqualTo(3);
-        assertThat(report.failedBatches()).isEqualTo(2);
-        assertThat(report.firstFailure()).isSameAs(fatal);
-        assertThat(measured.lost()).isEqualTo(3);
-        assertThat(q.heldBytes()).isZero();
-        assertThat(q.offer(ANYONE, traces(1))).isInstanceOfSatisfying(DeliveryResult.Rejected.class, refusal ->
-                assertThat(refusal.reason()).isEqualTo(DeliveryReason.SHUTDOWN));
+
+        assertThat(report.rejectedItems()).isEqualTo(2);
+        assertThat(report.firstFailure()).isSameAs(error);
+        assertThat(measured.lost()).isEqualTo(2);
+        assertThat(q.offer(ANYONE, traces(3))).isInstanceOf(DeliveryResult.Accepted.class);
+        assertThat(flushed(q).isSuccess()).isTrue();
+        assertThat(delivered).hasValue(4);
         stopped(q);
     }
 

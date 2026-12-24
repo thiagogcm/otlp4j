@@ -86,6 +86,7 @@ With the defaults, a gateway with little traffic exports a payload up to 200 mil
 | `Partial`                   | Done: redelivering would send the accepted items twice                               |
 | `Rejected` with `PERMANENT` | Lost at once                                                                         |
 | `Rejected` with `RETRYABLE` | Wait for the larger of the jittered backoff and the retry-after hint, then try again |
+| An `Error`                  | As `Rejected` with `RETRYABLE`, and logged as an error                               |
 
 The queue gives up a request as soon as the next wait would pass the budget, so a hint longer than the remaining budget gives up immediately. A policy `withoutTimeLimit()` never gives up: the queue then holds its data until the destination returns, and the overflow policy decides what happens to the telemetry that no longer fits. A flush waits for a redelivering request, up to the flush deadline.
 
@@ -185,6 +186,8 @@ The heap holds about 100 bytes for each waiting submission, plus the requests be
 ## Memory
 
 The sum of the capacities of the queues in memory bounds the telemetry held for delivery. Add the working memory of the requests being received, encoded, merged, and compressed, and keep the total well below the maximum heap. A receiver's admission limits cover a payload only until it is acknowledged. A [memory limiter](components.md#memory-limiting) protects the heap when other work in the process competes for it.
+
+When the heap runs out all the same, the queue goes on: an export that fails for lack of memory is [redelivered](#redelivery). The JVM and the network library may not recover as well. Start a process that something restarts with `-XX:+ExitOnOutOfMemoryError`, and keep telemetry that must not be lost [on disk](#persistence).
 
 ## Shutdown
 

@@ -20,7 +20,8 @@ import org.slf4j.LoggerFactory;
 /// Without a [RedeliveryPolicy] a request gets one attempt. With one, a retryable rejection calls for
 /// [another][Outcome.Again]. Any other answer ends the request, a partial success too, because the accepted
 /// items would be delivered twice. The request is given up as soon as the next wait would pass the policy's
-/// budget.
+/// budget. An [Error] counts as a retryable rejection, so that running out of memory once costs an attempt and
+/// not the queue.
 ///
 /// Once the queue stops, a request gets no further attempt after a failure, and stays where it is when the
 /// storage is durable.
@@ -70,7 +71,18 @@ final class RequestDelivery<T extends SignalData> {
 
     /// @param earlier the attempts made at the request before this one
     Outcome deliver(Payload<T> request, ConsumeContext context, Batch.Attempts earlier) {
-        var result = attempt(request, context);
+        return conclude(request.itemCount(), attempt(request, context), earlier);
+    }
+
+    /// What follows from an error that came before the destination got the request.
+    ///
+    /// @param items   the items of the request
+    /// @param earlier the attempts made at the request before this one
+    Outcome failed(long items, Error failure, Batch.Attempts earlier) {
+        return conclude(items, rejection(failure), earlier);
+    }
+
+    private Outcome conclude(long items, DeliveryResult result, Batch.Attempts earlier) {
         var attempts = new Batch.Attempts(earlier.made() + 1, earlier.startedAt());
         // Read once, so that one attempt gets one answer. A stop that begins after this ends the wait, after
         // which the request is kept or gets its last attempt.
@@ -79,20 +91,20 @@ final class RequestDelivery<T extends SignalData> {
             // What the storage cannot record any more is delivered again, so a rejection is no loss yet.
             return stopping && durable && storageClosed.getAsBoolean()
                     ? new Outcome.Kept()
-                    : settled(request, result, null);
+                    : settled(items, result, null);
         }
         if (stopping && durable) {
             return new Outcome.Kept();
         }
         if (redelivery == null) {
-            return settled(request, result, null);
+            return settled(items, result, null);
         }
         if (stopping) {
-            return settled(request, result, "redelivery stopped by shutdown after " + attempts.made() + " attempts");
+            return settled(items, result, "redelivery stopped by shutdown after " + attempts.made() + " attempts");
         }
         var wait = waitAfter(attempts.made(), redelivery.backoff(), rejected.retryAfter());
         if (wait.compareTo(redelivery.maxElapsed().minusNanos(System.nanoTime() - attempts.startedAt())) > 0) {
-            return settled(request, result, "redelivery budget of " + redelivery.maxElapsed() + " exhausted after "
+            return settled(items, result, "redelivery budget of " + redelivery.maxElapsed() + " exhausted after "
                     + attempts.made() + " attempts, the next wait of " + wait + " would pass it");
         }
         log.debug("exporter {} ({}) redelivers a request in {} ms, after attempt {}: {}",
@@ -100,8 +112,8 @@ final class RequestDelivery<T extends SignalData> {
         return new Outcome.Again(attempts, wait);
     }
 
-    private Outcome settled(Payload<T> request, DeliveryResult result, @Nullable String gaveUp) {
-        losses.settled(request.itemCount(), result, gaveUp);
+    private Outcome settled(long items, DeliveryResult result, @Nullable String gaveUp) {
+        losses.settled(items, result, gaveUp);
         return new Outcome.Settled();
     }
 
@@ -113,13 +125,26 @@ final class RequestDelivery<T extends SignalData> {
 
     private DeliveryResult attempt(Payload<T> request, ConsumeContext context) {
         try {
+            return answer(request, context);
+        } catch (Error failure) {
+            return rejection(failure);
+        }
+    }
+
+    private DeliveryResult answer(Payload<T> request, ConsumeContext context) {
+        try {
             var result = destination.consume(context, request);
             return result != null
                     ? result
                     : DeliveryResult.permanent("downstream returned a null delivery result");
         } catch (Throwable failure) {
-            // Rethrows a fatal error, which ends this worker and the queue with it.
             return DeliveryResult.fromFailure("delivery queue drain", failure);
         }
+    }
+
+    private Rejected rejection(Error failure) {
+        log.error("exporter {} ({}) ran into an error while it delivered a request",
+                id.exporter(), id.signal(), failure);
+        return DeliveryResult.retryable("delivery queue drain: " + failure, failure);
     }
 }
