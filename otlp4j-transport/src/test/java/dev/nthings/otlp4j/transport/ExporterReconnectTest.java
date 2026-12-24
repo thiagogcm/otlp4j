@@ -17,8 +17,12 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +57,26 @@ class ExporterReconnectTest {
         cleanup.server(OtlpReceiver.of(protocol).withPort(port).open(SignalConsumers.of(TRACES, Consumers.accepting())));
 
         assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
+    }
+
+    @DisplayName("a connection that goes silent without closing is replaced after the export that times out on it")
+    @ParameterizedTest
+    @EnumSource
+    void silentConnection(OtlpProtocol protocol) throws Exception {
+        var received = new CopyOnWriteArrayList<TracesData>();
+        var receiver = cleanup.server(Loopback.receiver(protocol)
+                .open(SignalConsumers.of(TRACES, Consumers.collecting(received))));
+        try (var network = new Network(receiver.port())) {
+            var client = cleanup.client(Loopback.exporter(protocol, network.port())
+                    .withTimeout(Duration.ofSeconds(2)).open());
+            assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
+
+            network.forgetConnections();
+
+            assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Rejected.class);
+            assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
+            assertThat(received).hasSize(2);
+        }
     }
 
     @DisplayName("OTLP/HTTP: exports share a connection, and one the endpoint drops is replaced")
@@ -103,5 +127,51 @@ class ExporterReconnectTest {
         var retry = new RetryPolicy(
                 maxAttempts, new BackoffPolicy(Duration.ofMillis(50), 1.0, 0.0, Duration.ofMillis(50)), false);
         return cleanup.client(Loopback.exporter(protocol, port).withRetry(retry).open());
+    }
+
+    /// Carries connections to an endpoint, and can stop carrying the open ones without closing them, as a load balancer
+    /// does that forgets them.
+    private static final class Network implements AutoCloseable {
+
+        private final ServerSocket entrance = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
+        private final List<Socket> sockets = new CopyOnWriteArrayList<>();
+        private final Set<Socket> forgotten = ConcurrentHashMap.newKeySet();
+
+        Network(int endpoint) throws IOException {
+            Background.run(() -> {
+                while (true) {
+                    var near = entrance.accept();
+                    var far = new Socket(InetAddress.getLoopbackAddress(), endpoint);
+                    sockets.addAll(List.of(near, far));
+                    Background.run(() -> carry(near, far));
+                    Background.run(() -> carry(far, near));
+                }
+            });
+        }
+
+        int port() {
+            return entrance.getLocalPort();
+        }
+
+        void forgetConnections() {
+            forgotten.addAll(sockets);
+        }
+
+        private void carry(Socket from, Socket to) throws IOException {
+            var buffer = new byte[8192];
+            for (int read; (read = from.getInputStream().read(buffer)) >= 0; ) {
+                if (!forgotten.contains(from)) {
+                    to.getOutputStream().write(buffer, 0, read);
+                }
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            entrance.close();
+            for (var socket : sockets) {
+                socket.close();
+            }
+        }
     }
 }
