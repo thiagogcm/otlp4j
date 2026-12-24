@@ -10,10 +10,13 @@ import java.util.HexFormat;
 /// @param value how many of the 2^56 possible numbers are rejected
 record Threshold(long value) {
 
-    /// Keeps everything.
+    /// Rejects no trace.
     static final Threshold NONE = new Threshold(0);
 
     private static final long RANGE = 1L << 4 * OtelTraceState.MAX_DIGITS;
+
+    /// Rejects every trace.
+    static final Threshold ALL = new Threshold(RANGE);
 
     /// The hexadecimal digits a threshold is rounded to, besides leading `f` digits. OpenTelemetry recommends four.
     private static final int PRECISION = 4;
@@ -35,6 +38,11 @@ record Threshold(long value) {
         var roundedBits = 4 * Math.max(0, OtelTraceState.MAX_DIGITS - PRECISION - leading);
         var half = 1L << roundedBits >> 1;
         return new Threshold((exact + half) >> roundedBits << roundedBits);
+    }
+
+    /// As [#of], and [#ALL] for a ratio of 0.
+    static Threshold ofShare(double ratio) {
+        return ratio == 0 ? ALL : of(ratio);
     }
 
     boolean keeps(long randomness) {

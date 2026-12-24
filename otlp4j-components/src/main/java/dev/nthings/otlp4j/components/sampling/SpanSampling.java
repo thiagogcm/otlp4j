@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.components.sampling;
 
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.TracesData;
 import java.util.HexFormat;
 
 /// Applies a [Threshold] to spans.
@@ -17,11 +18,18 @@ final class SpanSampling {
         return randomness(span, OtelTraceState.parse(span.traceState()));
     }
 
+    /// The number that decides about a trace, which all its spans carry or none does.
+    static long randomness(TracesData trace) {
+        return randomness(trace.spans().getFirst());
+    }
+
     private static long randomness(Span span, OtelTraceState state) {
         var digits = state.randomness() != null ? state.randomness() : span.traceId();
-        return digits.isEmpty()
-                ? ALWAYS_KEPT
-                : HexFormat.fromHexDigitsToLong(digits, digits.length() - OtelTraceState.MAX_DIGITS, digits.length());
+        return digits.isEmpty() ? ALWAYS_KEPT : lastBits(digits);
+    }
+
+    private static long lastBits(String digits) {
+        return HexFormat.fromHexDigitsToLong(digits, digits.length() - OtelTraceState.MAX_DIGITS, digits.length());
     }
 
     /// Records in a span that `threshold` kept it, for the backend to estimate how many spans it stands for.

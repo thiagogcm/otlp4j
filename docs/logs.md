@@ -7,7 +7,7 @@ otlp4j logs through [SLF4J](https://www.slf4j.org/). Add an SLF4J provider, such
 | Level | What it tells you | Examples |
 | --- | --- | --- |
 | Error | A part of the gateway stopped working | The queue of an exporter cannot use its disk |
-| Warn | Telemetry was refused or lost, or a component is failing | A destination is unreachable, a request is malformed, the memory limiter refuses telemetry, a component outlives its time to stop |
+| Warn | Telemetry was refused or lost, or a component is failing | A destination is unreachable, a request is malformed, the memory limiter refuses telemetry, a rule of a tail sampler throws, a component outlives its time to stop |
 | Info | The gateway changed state | Started and stopped, the address of each receiver and destination, a destination that works again |
 | Debug | What happened to single requests | Each retry with its cause and wait, each error answer, the graph of the gateway, the time each component took to start and stop |
 

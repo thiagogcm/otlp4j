@@ -16,7 +16,7 @@ Public library modules use explicit JPMS exports. Reference types are non-null b
 | Receiving OTLP                               | `OtlpReceiver`, `OtlpServer`, `ClientAuth`                                         | [Receiving OTLP](receiving.md)                                 |
 | Protocol and TLS of either                   | `OtlpProtocol`, `Tls`                                                              | [Transport](transport.md)                                      |
 | Queue in front of any exporter               | `OtlpQueue`, `QueuePolicy`                                                         | [Extending otlp4j](extending.md#queue-your-own-exporter)       |
-| Built-in processors and connectors           | `MemoryLimiter`, `ResourceFilter`, `Match`, `ProbabilitySampler`, `SpanMetrics`    | [Built-in components](components.md)                           |
+| Built-in processors and connectors           | `MemoryLimiter`, `ResourceFilter`, `Match`, `ProbabilitySampler`, `TailSampler`, `TraceRule`, `TraceMatch`, `SpanMetrics` | [Built-in components](components.md)                           |
 | SDK exporter adaptation                      | `SdkExporters`, `SdkProfileExporters`                                              | [SDK integration](sdk-integration.md)                          |
 | Gateway metrics and spans in OpenTelemetry   | `OpenTelemetryGatewayMetrics`, `OpenTelemetryGatewayTracing`                       | [Observe a gateway](observability.md)                          |
 | Telemetry values                             | `SignalData` and the other types in `dev.nthings.otlp4j.model`                     | [Domain model](model.md)                                       |

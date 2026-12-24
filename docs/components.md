@@ -2,12 +2,12 @@
 
 Add `otlp4j-components` for reusable processors and the span metrics connector. Each is an immutable value that you hand to a [pipeline](pipelines.md) or [gateway](gateways.md). Its `with` methods return a changed copy. Batching is part of the [exporter queue](queues.md#batching), not a component.
 
-| Component               | Create it with                                | Add it with      | Signals           |
-| ----------------------- | --------------------------------------------- | ---------------- | ----------------- |
-| Memory limiting         | `MemoryLimiter.defaults()`                    | `via(...)`       | All four          |
-| Filtering and routing   | `ResourceFilter.keep(match)` or `drop(match)` | `via(...)`       | All four          |
-| [Sampling](sampling.md) | `ProbabilitySampler.keep(ratio)`              | `via(...)`       | Traces            |
-| Span metrics            | `SpanMetrics.defaults()`                      | `connector(...)` | Traces to metrics |
+| Component               | Create it with                                              | Add it with      | Signals           |
+| ----------------------- | ----------------------------------------------------------- | ---------------- | ----------------- |
+| Memory limiting         | `MemoryLimiter.defaults()`                                  | `via(...)`       | All four          |
+| Filtering and routing   | `ResourceFilter.keep(match)` or `drop(match)`               | `via(...)`       | All four          |
+| [Sampling](sampling.md) | `ProbabilitySampler.keep(ratio)` or `TailSampler.of(rules)` | `via(...)`       | Traces            |
+| Span metrics            | `SpanMetrics.defaults()`                                    | `connector(...)` | Traces to metrics |
 
 ## Memory limiting
 
