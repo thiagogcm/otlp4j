@@ -166,12 +166,12 @@ class ExporterFailureTest {
 
     @ParameterizedTest
     @EnumSource
-    @DisplayName("a supplied header that is not valid is permanent and not the destination's doing")
+    @DisplayName("a supplied header that is not valid is retryable, because the next one may be, and is not the destination's doing")
     void invalidSuppliedHeader(OtlpProtocol protocol) throws InterruptedException {
         try (var backend = FakeBackend.start(protocol, Answer.ACCEPTED)) {
             var rejected = rejected(export(backend.destination().withHeaders(() -> Map.of("bad header", "x"))));
 
-            assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
+            assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.reason()).isNotEqualTo(DeliveryReason.DOWNSTREAM);
         }
     }

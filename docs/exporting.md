@@ -55,7 +55,9 @@ An export request takes its headers from three sources. When a name is in severa
 | `withHeaders(supplier)`                       | Read on every export                           | A credential that rotates    |
 | `withForwardedHeaders(names...)`              | Sent by the client whose telemetry is exported | A tenant id                  |
 
-Header names are case-insensitive. Concurrent exports call the supplier concurrently, so it must be thread-safe. An invalid header from the supplier makes the export a permanent rejection.
+Header names are case-insensitive. Concurrent exports call the supplier concurrently, so it must be thread-safe.
+
+A supplier that throws, or supplies an invalid header, makes the export a retryable rejection. The [queue](queues.md#redelivery) then calls it again for each redelivery, so telemetry survives a short failure of the service that issues the token.
 
 ### Forward client headers
 

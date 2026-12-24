@@ -6,8 +6,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 public final class ExportHeaders {
+
+    /// The supplier of the configuration failed, or supplied a header that cannot be sent. The next call may not.
+    static final class SupplierException extends RuntimeException {
+
+        private SupplierException(RuntimeException cause) {
+            super(cause);
+        }
+    }
 
     private ExportHeaders() {}
 
@@ -15,15 +24,15 @@ public final class ExportHeaders {
     /// headers of the configuration, its supplier, the forwarded headers of `client`, and `trace`.
     ///
     /// @param trace the headers that carry the trace of the export
-    /// @throws IllegalArgumentException when a supplied or forwarded header cannot be sent
+    /// @throws SupplierException        when the supplier does not give headers that can be sent
+    /// @throws IllegalArgumentException when a forwarded header cannot be sent
     static Map<String, List<String>> resolve(
             ExporterSettings settings, ClientMetadata client, Map<String, String> trace) {
         var resolved = new HashMap<String, List<String>>();
         settings.headers().forEach((name, value) -> resolved.put(name, List.of(value)));
         var supplier = settings.headerSupplier();
         if (supplier != null) {
-            Headers.requireValid(supplier.get())
-                    .forEach((name, value) -> resolved.put(name.toLowerCase(Locale.ROOT), List.of(value)));
+            supplied(supplier).forEach((name, value) -> resolved.put(name.toLowerCase(Locale.ROOT), List.of(value)));
         }
         resolved.putAll(forwarded(settings.forwardedHeaders(), client));
         if (trace.containsKey("traceparent")) {
@@ -32,6 +41,14 @@ public final class ExportHeaders {
         }
         trace.forEach((name, value) -> resolved.put(name, List.of(value)));
         return resolved;
+    }
+
+    private static Map<String, String> supplied(Supplier<Map<String, String>> supplier) {
+        try {
+            return Headers.requireValid(supplier.get());
+        } catch (RuntimeException failure) {
+            throw new SupplierException(failure);
+        }
     }
 
     /// The headers among `names` that the client sent, with every value it sent for them.
