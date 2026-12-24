@@ -76,7 +76,7 @@ The default reactor excludes JMH benchmarks. Build and run them through `just be
 
 ### Native images
 
-Both commands below need a GraalVM 25 JDK on `JAVA_HOME`. They are separate from JPMS runtime-image packaging.
+Both commands below need the JDK of the [GraalVM release that otlp4j supports](transport.md#native-images) on `JAVA_HOME`. They are separate from JPMS runtime-image packaging.
 
 | Task                                                                 | Command                                             |
 | -------------------------------------------------------------------- | --------------------------------------------------- |
@@ -91,7 +91,7 @@ Without `just`, the native conformance run is:
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-A native image can build and still fail when it runs, because it has no reflection, resources, or generated classes beyond what the build could see. Run the conformance tests natively after upgrading gRPC, Netty, protobuf, Jackson, or the OpenTelemetry SDK, and after changing how the codec, the transport, or the OpenTelemetry adapters use them. The `Native image` workflow does so for pull requests that touch those parts, on the latest GraalVM 25 release.
+A native image can build and still fail when it runs, because it has no reflection, resources, or generated classes beyond what the build could see. Run the conformance tests natively after upgrading gRPC, Netty, protobuf, Jackson, or the OpenTelemetry SDK, and after changing how the codec, the transport, or the OpenTelemetry adapters use them. The `Native image` workflow does so for pull requests that touch those parts, on the supported GraalVM release.
 
 When a native test fails and its JVM counterpart passes, prefer a direct call over reflection. Where a dependency leaves no such choice, add reachability metadata under the module's `META-INF/native-image/`.
 
