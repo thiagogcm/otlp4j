@@ -14,7 +14,7 @@ The bundled components report these instruments. An item is a span, a metric dat
 | `otlp4j.receiver.admission.rejected` | Counter | `{request}` | component | Requests refused at [admission](receiving.md#admission-and-size-limits) |
 | `otlp4j.receiver.admission.in_flight.requests` | Gauge | `{request}` | component | Requests in flight |
 | `otlp4j.receiver.admission.in_flight.bytes` | Gauge | `By` | component | Decompressed request bytes in flight |
-| `otlp4j.processor.dropped.items` | Counter | `{item}` | component, signal | Items the [filter](components.md#filtering-and-routing) discarded |
+| `otlp4j.processor.dropped.items` | Counter | `{item}` | component, signal | Items the [filter](components.md#filtering-and-routing) or a [sampler](sampling.md) discarded |
 | `otlp4j.processor.refused.items` | Counter | `{item}` | component, signal | Items the [memory limiter](components.md#memory-limiting) refused |
 | `otlp4j.exporter.queue.bytes` | Gauge | `By` | component, signal | Encoded bytes acknowledged and not yet delivered or given up |
 | `otlp4j.exporter.queue.wait.duration` | Histogram | `s` | component, signal | Time the oldest payload of a batch waited for its first delivery |
@@ -47,7 +47,7 @@ The [symptom table](observability.md#investigate-a-problem) tells which metric t
 
 - **A queue ends the wait of the sender.** With a queue, `receiver.request.duration` ends when the request is queued. Without one it includes the export.
 - **Redelivery repeats items.** An item that the queue exports again counts in `export.items` each time. Leave out `retryable` to count only final results.
-- **Received and exported items can differ.** The filter drops items, which `processor.dropped.items` counts. Your own processors can drop items too, connectors derive new ones, and each exporter in a fan-out counts its own.
+- **Received and exported items can differ.** The filter and the samplers drop items, which `processor.dropped.items` counts. Your own processors can drop items too, connectors derive new ones, and each exporter in a fan-out counts its own.
 - **Unread requests have no items.** A request that is refused at admission, malformed, or too large is not in `receiver.request.items`.
 - **Application inputs report nothing.** The code that submits a batch gets its result directly.
 

@@ -2,11 +2,12 @@
 
 Add `otlp4j-components` for reusable processors and the span metrics connector. Each is an immutable value that you hand to a [pipeline](pipelines.md) or [gateway](gateways.md). Its `with` methods return a changed copy. Batching is part of the [exporter queue](queues.md#batching), not a component.
 
-| Component             | Create it with                                | Add it with      | Signals           |
-| --------------------- | --------------------------------------------- | ---------------- | ----------------- |
-| Memory limiting       | `MemoryLimiter.defaults()`                    | `via(...)`       | All four          |
-| Filtering and routing | `ResourceFilter.keep(match)` or `drop(match)` | `via(...)`       | All four          |
-| Span metrics          | `SpanMetrics.defaults()`                      | `connector(...)` | Traces to metrics |
+| Component               | Create it with                                | Add it with      | Signals           |
+| ----------------------- | --------------------------------------------- | ---------------- | ----------------- |
+| Memory limiting         | `MemoryLimiter.defaults()`                    | `via(...)`       | All four          |
+| Filtering and routing   | `ResourceFilter.keep(match)` or `drop(match)` | `via(...)`       | All four          |
+| [Sampling](sampling.md) | `ProbabilitySampler.keep(ratio)`              | `via(...)`       | Traces            |
+| Span metrics            | `SpanMetrics.defaults()`                      | `connector(...)` | Traces to metrics |
 
 ## Memory limiting
 
@@ -131,6 +132,6 @@ The connector reads every span. A request that the gateway would otherwise forwa
 
 ### What the numbers cover
 
-- **Only the spans that arrive.** Place the connector before any stage that samples or filters spans, unless the metrics should leave those spans out. Spans that an SDK did not sample are missing from the counts.
+- **Only the spans that arrive.** Place the connector [before any stage that samples](sampling.md#measure-before-you-sample) or filters spans, unless the metrics should leave those spans out. Spans that an SDK did not sample are missing from the counts.
 - **Repeated requests count again.** A sender that retries a request sends its spans twice, and the connector does not detect that.
 - **All clients together.** The metrics carry no [client headers](exporting.md#forward-client-headers), so the destination cannot tell tenants from them. For metrics per tenant, [filter by header](#filtering-and-routing) into one connector for each tenant.

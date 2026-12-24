@@ -6,7 +6,7 @@ Use the OpenTelemetry Java SDK to produce application telemetry. Use otlp4j when
 
 | Concern | OpenTelemetry Java SDK | otlp4j | OpenTelemetry Collector |
 | --- | --- | --- | --- |
-| Main responsibility | Record, sample, aggregate, and export application telemetry | Receive, transform, route, buffer, and export telemetry | Receive, process, and export telemetry across services |
+| Main responsibility | Record, sample, aggregate, and export application telemetry | Receive, transform, [sample](sampling.md), route, buffer, and export telemetry | Receive, process, and export telemetry across services |
 | Runtime | Library in the instrumented application | Library in a host JVM | Independently deployed process |
 | Typical input | Instrumentation APIs | Domain batches, SDK adapter callbacks, or OTLP | OTLP and other protocols available in the chosen distribution |
 | Assembly | Providers, SDK processors, and exporters | Java pipeline or gateway builders | Collector configuration and available components |
