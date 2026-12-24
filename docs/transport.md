@@ -123,4 +123,4 @@ Add consumers for more signals with `with(signal, consumer)`. The server refuses
 
 ## Native images
 
-An application that uses the transport builds as a GraalVM 25 native image without options for it. The `otlp4j-transport` JAR turns on shared arenas (`-H:+SharedArenaSupport`), without which Netty cannot free the memory of large requests. GraalVM does not allow them together with `-H:+VectorAPISupport`, and such a build fails.
+To build a native image of an application that uses the transport, use the latest innovation release of GraalVM 25 (`25i`). CI tests that release only, and older ones are not supported. The long-term release, GraalVM 25.0, builds an image in which Netty cannot free the memory of large requests, so they fail.

@@ -14,8 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-/// A gateway passes on a request that is too large for the memory that Netty pools. Netty frees such memory at once,
-/// in a way that a native image may lack.
+/// A gateway passes on a request that is too large for the memory that Netty pools.
 @Timeout(60)
 class LargeRequestTest {
 
