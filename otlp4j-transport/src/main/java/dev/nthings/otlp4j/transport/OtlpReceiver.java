@@ -26,7 +26,8 @@ import java.util.function.Consumer;
 /// port. An application that needs no gateway calls [#open] with what is to get the telemetry.
 ///
 /// Unless set otherwise, it serves plaintext to clients on the same host, on port 4317 for gRPC and 4318 for HTTP, and
-/// takes requests of up to 64 MiB and 30 seconds, any number at a time. It reads gzip requests without a setting for it.
+/// takes requests of up to 64 MiB and 30 seconds, as many at a time as add up to 1/40 of the maximum heap. It reads gzip
+/// requests without a setting for it.
 public final class OtlpReceiver implements ReceiverFactory {
 
     private final ReceiverSettings settings;
@@ -94,7 +95,7 @@ public final class OtlpReceiver implements ReceiverFactory {
 
     /// Sets the most bytes of requests in progress at a time, or `0` for no limit. Bytes count from the moment they
     /// arrive, and those that decompression adds count too. A request that finds no more room is refused, and its
-    /// sender may send it again. One that is alone may be larger.
+    /// sender may send it again. One that is alone may be larger. The default is 1/40 of the maximum heap.
     public OtlpReceiver withMaxInFlightBytes(long bytes) {
         return with(draft -> draft.maxInFlightBytes = bytes);
     }

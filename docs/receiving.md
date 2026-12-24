@@ -16,7 +16,7 @@ Protocols, paths, and TLS work the same for receivers and exporters. See [OTLP t
 | `withMaxRequestBytes`       | 64 MiB                 | Largest request, after decompression                                      |
 | `withRequestTimeout`        | 30 seconds             | [Longest time](#time-limits) one request may take                         |
 | `withMaxInFlightRequests`   | `0`, no limit          | Requests in progress at the same time                                     |
-| `withMaxInFlightBytes`      | `0`, no limit          | Bytes of requests in progress at the same time                            |
+| `withMaxInFlightBytes`      | 1/40 of the heap       | Bytes of requests in progress at the same time, or `0` for no limit       |
 | `withRetryAfter`            | Absent                 | How long a sender refused by those two limits is told to wait             |
 
 This receiver limits concurrent work and tells senders how long to wait when it is at capacity:
@@ -42,7 +42,15 @@ A request counts from its first bytes until it is answered. Each part of it take
 
 The receiver decompresses gzip requests without any setting, and 64 KiB of gzip can expand to 64 MiB. The limit in bytes therefore also applies to the decompressed request, and the receiver stops decompressing once it is reached. The receiver does not compress its responses.
 
-Neither limit is set by default. Set `withMaxInFlightBytes` on a receiver that accepts telemetry from other machines.
+**Choosing the limit in bytes.** A request takes about nine times its size in heap while it is decoded and handled. The default, 1/40 of the maximum heap, keeps all requests together below a quarter of it:
+
+| Maximum heap | Default limit |
+| ------------ | ------------- |
+| 160 MiB      | 4 MiB         |
+| 512 MiB      | 13 MiB        |
+| 4 GiB        | 102 MiB       |
+
+Raise the limit when senders are refused often and the heap has room to spare. Lower it when the heap also holds large queues in memory. When one request can take a large part of the heap, lower `withMaxRequestBytes` as well, because a request that is alone may pass the limit.
 
 ## Time limits
 
