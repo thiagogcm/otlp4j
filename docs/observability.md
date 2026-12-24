@@ -20,7 +20,7 @@ Start with the metrics, because they cover every request. Metric names in this t
 | Senders get errors                            | `retryable` outcomes in `receiver.request.items`, `receiver.admission.rejected`, `receiver.request.malformed` | The status of the `receive` spans, or the debug log of the receiver |
 | Telemetry arrives late                        | `exporter.queue.wait.duration` for the time in the queue, `exporter.export.duration` for the time on the wire | The `retry` events of the `export` spans                            |
 | The queue grows                               | `exporter.queue.bytes` near the [capacity](queues.md#capacity), `exporter.export.retries`                     | The warning that names the destination and the number of failures   |
-| Items disappear between receiver and exporter | `processor.dropped.items`, `processor.refused.items`                                                          | The rules of your filters, and your own processors                  |
+| Items disappear between receiver and exporter | `processor.dropped.items`, `processor.refused.items`                                                          | The rules of your filters and samplers, and your own processors     |
 
 ```mermaid
 flowchart LR

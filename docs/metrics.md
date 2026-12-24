@@ -15,7 +15,11 @@ The bundled components report these instruments. An item is a span, a metric dat
 | `otlp4j.receiver.admission.in_flight.requests` | Gauge | `{request}` | component | Requests in flight |
 | `otlp4j.receiver.admission.in_flight.bytes` | Gauge | `By` | component | Decompressed request bytes in flight |
 | `otlp4j.processor.dropped.items` | Counter | `{item}` | component, signal | Items the [filter](components.md#filtering-and-routing) or a [sampler](sampling.md) discarded |
-| `otlp4j.processor.refused.items` | Counter | `{item}` | component, signal | Items the [memory limiter](components.md#memory-limiting) refused |
+| `otlp4j.processor.refused.items` | Counter | `{item}` | component, signal | Items the [memory limiter](components.md#memory-limiting) or a full [tail sampler](sampling.md#delivery) refused |
+| `otlp4j.sampler.traces` | Counter | `{trace}` | component, signal, rule, decision | Traces that a rule of a [tail sampler](sampling.md#rules) decided about |
+| `otlp4j.sampler.held.bytes` | Gauge | `By` | component, signal | Estimated heap of the spans a tail sampler holds |
+| `otlp4j.sampler.early.traces` | Counter | `{trace}` | component, signal | Traces decided before their time because the [memory](sampling.md#size-the-memory) was full |
+| `otlp4j.sampler.late.items` | Counter | `{item}` | component, signal | Spans that arrived after the decision about their trace |
 | `otlp4j.exporter.queue.bytes` | Gauge | `By` | component, signal | Encoded bytes acknowledged and not yet delivered or given up |
 | `otlp4j.exporter.queue.wait.duration` | Histogram | `s` | component, signal | Time the oldest payload of a batch waited for its first delivery |
 | `otlp4j.exporter.queue.refused.items` | Counter | `{item}` | component, signal | Items refused to the sender because the queue was full, stopping, or failing to write to disk, or could never hold them |
@@ -32,6 +36,8 @@ The attributes tell the series of one instrument apart:
 | `otlp4j.component` | The component id, such as `otlp/in` |
 | `otlp4j.signal` | `traces`, `metrics`, `logs`, or `profiles` |
 | `otlp4j.outcome` | How the delivery ended, as listed below |
+| `otlp4j.rule` | The name of the rule, or `remainder` for traces that met none |
+| `otlp4j.decision` | `kept` or `dropped` |
 
 | Outcome | Meaning |
 | --- | --- |
