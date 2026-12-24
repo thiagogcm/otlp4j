@@ -1,6 +1,37 @@
 {
   "reflection": [
     { "type": "com.google.protobuf.Duration", "allPublicMethods": true },
-    { "type": "com.google.protobuf.Duration$Builder", "allPublicMethods": true }
+    { "type": "com.google.protobuf.Duration$Builder", "allPublicMethods": true },
+    { "type": "java.util.concurrent.atomic.LongAdder", "methods": [{ "name": "<init>", "parameterTypes": [] }, { "name": "add", "parameterTypes": ["long"] }] },
+    { "type": "com.google.protobuf.ExtensionRegistry", "methods": [{ "name": "getEmptyRegistry", "parameterTypes": [] }] },
+    { "type": "io.grpc.internal.JndiResourceResolverFactory", "methods": [{ "name": "<init>", "parameterTypes": [] }] },
+    { "type": "java.nio.channels.spi.SelectorProvider" },
+    { "type": "io.netty.util.ReferenceCountUtil" },
+    { "type": "io.netty.buffer.AbstractByteBufAllocator" },
+    { "type": "dev.nthings.otlp4j.transport.internal.client.PooledConnection" },
+    { "type": "dev.nthings.otlp4j.transport.internal.server.HttpConnection" },
+    { "type": "dev.nthings.otlp4j.transport.internal.server.HttpConnection$Arrival" },
+    { "type": "io.netty.handler.ssl.SslHandler" },
+    { "type": "io.netty.handler.timeout.IdleStateHandler" },
+    { "type": "io.grpc.netty.NettyClientHandler" },
+    { "type": "io.grpc.netty.NettyServerHandler" },
+    { "type": "io.grpc.netty.ProtocolNegotiators$GrpcNegotiationHandler" },
+    { "type": "io.grpc.netty.ProtocolNegotiators$ProtocolNegotiationHandler" },
+    { "type": "io.grpc.netty.ProtocolNegotiators$ServerTlsHandler" },
+    { "type": "io.grpc.netty.ProtocolNegotiators$WaitUntilActiveHandler" },
+    { "type": "io.grpc.netty.WriteBufferingAndExceptionHandler" },
+    { "type": "java.nio.Bits", "fields": [{ "name": "UNALIGNED" }] },
+    { "type": "io.netty.util.internal.RefCnt", "fields": [{ "name": "value" }] },
+    { "type": "io.netty.util.internal.shaded.org.jctools.queues.BaseMpscLinkedArrayQueueColdProducerFields", "fields": [{ "name": "producerLimit" }] },
+    { "type": "io.netty.util.internal.shaded.org.jctools.queues.BaseMpscLinkedArrayQueueConsumerFields", "fields": [{ "name": "consumerIndex" }] },
+    { "type": "io.netty.util.internal.shaded.org.jctools.queues.BaseMpscLinkedArrayQueueProducerFields", "fields": [{ "name": "producerIndex" }] },
+    { "type": "io.netty.util.internal.shaded.org.jctools.queues.MpmcArrayQueueConsumerIndexField", "fields": [{ "name": "consumerIndex" }] },
+    { "type": "io.netty.util.internal.shaded.org.jctools.queues.MpmcArrayQueueProducerIndexField", "fields": [{ "name": "producerIndex" }] },
+    { "type": "io.netty.util.internal.shaded.org.jctools.queues.unpadded.MpscUnpaddedArrayQueueConsumerIndexField", "fields": [{ "name": "consumerIndex" }] },
+    { "type": "io.netty.util.internal.shaded.org.jctools.queues.unpadded.MpscUnpaddedArrayQueueProducerIndexField", "fields": [{ "name": "producerIndex" }] },
+    { "type": "io.netty.util.internal.shaded.org.jctools.queues.unpadded.MpscUnpaddedArrayQueueProducerLimitField", "fields": [{ "name": "producerLimit" }] }
+  ],
+  "resources": [
+    { "glob": "META-INF/services/java.net.spi.InetAddressResolverProvider" }
   ]
 }
