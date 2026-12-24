@@ -1,121 +1,116 @@
 # Gateway graphs
 
-Use `Gateway.builder()` to assemble named receivers, processors, exporters, and connectors into several telemetry pipelines. A gateway can accept network traffic, application submissions, or both.
+Use `Gateway.builder()` to connect receivers, processors, exporters, and connectors in several telemetry pipelines. A gateway can accept network traffic, application submissions, or both.
 
 ## Receive and forward OTLP
 
-This graph listens on an ephemeral localhost port and forwards traces to an OTLP/gRPC destination on localhost port 4317. Start the destination before sending data to the gateway.
+This gateway listens on any free localhost port and forwards traces and logs to an OTLP/gRPC destination on localhost port 4317. Start the destination before you send data to the gateway.
 
 ```java
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
-
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
 import dev.nthings.otlp4j.service.Gateway;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.OtlpExporterFactory;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
-import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
+import dev.nthings.otlp4j.transport.OtlpExporter;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
 
-var graph = Gateway.builder();
-var receiver = graph.receiver(
-        ComponentId.parse("in"),
-        new OtlpReceiverFactory(),
-        OtlpReceiverConfig.builder().ephemeralPort().build());
-var output = graph.exporter(
-        ComponentId.parse("out"),
-        new OtlpExporterFactory(),
-        OtlpExporterConfig.defaults());
-graph.pipeline(PipelineId.of(TRACES), path -> path.from(receiver).to(output));
+var gateway = Gateway.builder();
+var receiver = gateway.receiver(OtlpReceiver.grpc().withAnyPort());
+var backend = gateway.exporter(OtlpExporter.grpc("http://localhost:4317"));
+gateway.traces().from(receiver).filter(data -> !data.isEmpty()).to(backend);
+gateway.logs().from(receiver).to(backend);
 
-try (var runtime = graph.build()) {
-    runtime.start();
-    int port = runtime.boundPort(receiver.id()).orElseThrow();
-    System.out.println("Send OTLP/gRPC traces to localhost:" + port);
-    // Keep the runtime open while the application serves traffic.
+try (var running = gateway.start()) {
+    System.out.println("Send OTLP/gRPC to localhost:" + running.port(receiver));
+    // Keep the gateway open while the application serves traffic.
 }
 ```
 
-The block illustrates ownership and port lookup. A serving application must keep the block open for its serving lifetime. Use the [self-contained sample](../otlp4j-samples/README.md) to send data through a complete gateway and backend.
+A serving application keeps the block open for as long as it serves. Use the [self-contained sample](../otlp4j-samples/README.md) to send data through a complete gateway and backend.
 
-## Wire named components
+## Wire components
 
-Registration returns handles tied to the builder that created them. Handles are the only way to wire a pipeline, so a pipeline cannot name a component that is not registered or use one in the wrong position:
+Registering a component returns a handle, and pipelines are wired from handles. The compiler therefore rejects a component in a position it cannot take, or on a signal it does not carry:
 
-| Registration | Returned handle | Pipeline position |
-| --- | --- | --- |
-| `receiver(id, factory, config)` | `ReceiverHandle` | `from(...)` |
-| `input(id, signal)` | `InputHandle<T>`, a `ReceiverHandle` | `from(...)` |
-| `processor(id, factory, config)` | `ProcessorHandle` | `via(...)` |
-| `exporter(id, factory, config)` | `ExporterHandle` | `to(...)` |
-| `connector(id, factory, config)` | `ConnectorHandle` | `to(...)` in the source signal; `from(...)` in the destination signal |
+| Registration         | Handle                  | Use it in                                                        |
+| -------------------- | ----------------------- | ---------------------------------------------------------------- |
+| `receiver(factory)`  | `ReceiverHandle`        | `from(...)`, for any signal                                      |
+| `input(signal)`      | `InputHandle<T>`        | `from(...)`, for its signal                                      |
+| `exporter(factory)`  | `ExporterHandle`        | `to(...)`, for any signal                                        |
+| `connector(factory)` | `ConnectorHandle<I, O>` | `to(...)` for the signal `I`, and `from(...)` for the signal `O` |
 
-Factory registrations also accept an overload that uses `defaultConfig()`. IDs are unique within each component kind. A receiver and exporter can have the same ID; use `runtime.component(kind, id)` to disambiguate lookup.
+`traces()`, `metrics()`, `logs()`, and `profiles()` each add a pipeline. Between `from` and `to` it takes the stages of a [typed pipeline](pipelines.md#assemble-a-pipeline): `filter`, `map`, and `via`. Processors need no registration, because each belongs to one pipeline.
 
-In each pipeline block, call `from`, `via`, and `to` at most once. Pass several handles in one call for multiple sources, an ordered processor chain, or multiple terminals. Omit `via` when no processor is needed.
+**Several sources or exporters.** Pass several handles to `from` or `to`, or call them again. An exporter that only one pipeline uses can go straight into `to(factory)`.
 
-Multiple pipelines can share a receiver or exporter registration. An exporter that two pipelines of one signal reach without a processor in between receives each payload once. A processor handle used in several pipelines gets one processor instance per pipeline. The OTLP exporter shares one underlying client across its signal facets and releases it after the last facet shuts down. Each facet has its own [queue](queues.md) in front of that client, so a registration has one queue per signal, and a destination that is down holds back only its own queues. Use separate registrations when endpoints or policies must differ, and `noQueue()` on the exporter config when a downstream failure must reach the sender synchronously.
+**Shared exporters.** Pipelines that end in the same handle share one exporter. An `OtlpExporter` then has one set of connections, and one [queue](queues.md) for each signal, so a destination that is down holds back only its own queues. When two pipelines of one signal bring the same payload to an exporter without a processor in between, the exporter receives it once.
 
-An exporter sends none of the client's headers on by default. To tell the destination which tenant sent the telemetry, [forward the header](exporting.md#forward-client-headers) that names it.
+**Separate exporters.** Register an exporter for each endpoint or policy.
+
+An exporter does not pass on the headers of the client. To tell the destination which tenant sent the telemetry, [forward the header](exporting.md#forward-client-headers) that names it.
+
+### Names and ids
+
+Metrics, logs, spans, and queues on disk identify a component by its id. The id is the type of the component, followed by its name if it has one:
+
+| Component                                             | Id                                          |
+| ----------------------------------------------------- | ------------------------------------------- |
+| `gateway.exporter(OtlpExporter.grpc())`               | `otlp`                                      |
+| `gateway.exporter("archive", OtlpExporter.http(url))` | `otlp/archive`                              |
+| `gateway.traces().via(MemoryLimiter.defaults())`      | `memory_limiter/traces`, after the pipeline |
+| `gateway.traces("eu").to(OtlpExporter.grpc(url))`     | `otlp/traces/eu`, after the pipeline        |
+| `gateway.input(Signal.LOGS)`                          | `input/logs`                                |
+
+A second component of the same kind and type needs a name. The same holds for pipelines: `traces("eu")` adds a second pipeline for traces. A receiver and an exporter may have the same id.
 
 ## Submit inside the JVM
 
-Declare an application input before wiring the graph. This example uses an existing `graph`, `output`, and trace `batch`:
+Register an input for telemetry that the application itself produces. This example adds a pipeline to a `gateway` with a registered `backend`, and submits an existing trace `batch`:
 
 ```java
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import dev.nthings.otlp4j.core.signal.Signal;
 
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
+var application = gateway.input(Signal.TRACES);
+gateway.traces("application").from(application).to(backend);
 
-var application = graph.input(ComponentId.parse("application"), TRACES);
-graph.pipeline(PipelineId.of(TRACES, "application"),
-        path -> path.from(application).to(output));
-
-try (var runtime = graph.build()) {
-    runtime.start();
-    var input = runtime.input(application);
-    var result = input.submit(batch);
-    System.out.println(result);
+try (var running = gateway.start()) {
+    System.out.println(running.input(application).submit(batch));
 }
 ```
 
-The runtime owns the resolved input. Use it while that runtime is running. A handle from another builder is rejected, and the generic input type prevents submitting a different signal's batch.
+The input accepts only batches of its signal, and works while the gateway runs. To connect OpenTelemetry instrumentation to it, see [SDK integration](sdk-integration.md).
 
 ## Derive another signal
 
-A connector terminates one signal pipeline and becomes the source of another. For example, the span metrics connector derives request rates, errors, and durations from spans:
+A connector ends a pipeline of one signal and feeds a pipeline of another. For example, the span metrics connector derives request rates, errors, and durations from spans:
 
 ```mermaid
 flowchart LR
-    Input[Trace receiver] --> Process[Trace processors]
-    Process --> TraceOut[Trace exporter]
+    Input[Receiver] --> Process[Trace processors]
+    Process --> TraceOut[Exporter]
     Process --> Derive[Span metrics connector]
     Derive --> Metrics[Metrics pipeline]
-    Metrics --> MetricOut[Metric exporter]
+    Metrics --> MetricOut[Exporter]
 ```
 
-With the `graph`, `receiver`, and `output` registrations from the first example, replace the trace pipeline definition with this wiring before building:
+With the `receiver` and `backend` of the first example:
 
 ```java
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import dev.nthings.otlp4j.components.connector.SpanMetrics;
 
-import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorFactory;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
-
-var spanMetrics = graph.connector(ComponentId.parse("span_metrics"), new SpanMetricsConnectorFactory());
-graph.pipeline(PipelineId.of(TRACES), path -> path.from(receiver).to(output, spanMetrics));
-graph.pipeline(PipelineId.of(METRICS), path -> path.from(spanMetrics).to(output));
+var spanMetrics = gateway.connector(SpanMetrics.defaults());
+gateway.traces().from(receiver).to(backend, spanMetrics);
+gateway.metrics().from(spanMetrics).to(backend);
 ```
 
-See [Span metrics](components.md#span-metrics) for the metrics' meaning, settings, and limitations. [Delivery](delivery.md#fan-out-results) explains how branch results combine.
+See [Span metrics](components.md#span-metrics) for the meaning of the metrics, their settings, and their limits. [Delivery](delivery.md#fan-out-results) explains how the answers of several destinations combine.
 
 ## Validate and inspect a graph
 
-The handle types check component kinds at compile time, and wiring rejects a handle from another builder. `build()` validates what the types cannot express before creating any component: endpoint presence, supported signals, connector usage and pairs, unreferenced components, and connector cycles. `GraphValidationException` carries every diagnostic of a rejected gateway.
+`build()` and `start()` check what the types cannot express before they create any component: every pipeline has a source and a destination, every component supports its signals and is used, and connectors form no cycle. A `GraphValidationException` carries every problem found, not only the first.
 
-An application that assembles a gateway from its own configuration format drives the same builder: register each configured component, keep the returned handles by name, and wire each configured pipeline from them.
+An application that reads gateways from a configuration format of its own drives the same builder. It registers each configured component, keeps the handles by name, and wires the pipelines from them. `pipeline(signal)` adds a pipeline for a signal that is known only at run time.
 
-After build, `runtime.describe()` renders every hop a payload can take as a Graphviz digraph, `component(...)` finds registered components, and `boundPort(id)` finds a receiver's assigned port. Lifecycle ordering and budgets are documented in [Delivery and lifecycle](delivery.md#lifecycle-and-deadlines).
+A running gateway tells you:
+
+- `port(receiver)`: the port that a receiver listens on, which `withAnyPort()` leaves open until then.
+- `toGraphviz()`: every path a payload can take, as a Graphviz digraph.
+
+For timeouts and the order in which components start and stop, see [Delivery and lifecycle](delivery.md#lifecycle-and-deadlines).

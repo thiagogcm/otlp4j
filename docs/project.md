@@ -22,12 +22,12 @@ If the export of the OpenTelemetry SDK already meets the need, another runtime a
 
 ## Composition choices
 
-| Need | Entry point |
-| --- | --- |
-| One typed signal flow with application submissions | [`Pipeline<T>`](pipelines.md) |
-| Several sources or pipelines, named components, or connectors | [`Gateway.builder()`](gateways.md) |
-| An owned wire client or receiver without a graph | [`OtlpExporter` or `OtlpReceiver`](transport.md#owned-transports) |
-| Instrumentation feeding an in-process input | [`SdkExporters`](sdk-integration.md) |
+| Need                                                          | Entry point                                                                           |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| One typed signal flow with application submissions            | [`Pipeline<T>`](pipelines.md)                                                         |
+| Several sources or pipelines, named components, or connectors | [`Gateway.builder()`](gateways.md)                                                    |
+| An OTLP client or server without a pipeline                   | [`OtlpClient` or `OtlpServer`](transport.md#use-a-client-or-server-without-a-gateway) |
+| Instrumentation feeding an in-process input                   | [`SdkExporters`](sdk-integration.md)                                                  |
 
 The library processes telemetry. Use the OpenTelemetry Java API and SDK to create spans, aggregate application metrics, and manage instrumentation context.
 
@@ -39,16 +39,16 @@ The repository includes unit, property, integration, wire-conformance, and lifec
 
 ## Supported scope and limits
 
-| Area | Supported scope | Boundary |
-| --- | --- | --- |
-| Signals | Traces, metrics, logs, and profiles | Profiles use the experimental `v1development` schema; see [Domain model](model.md#profiles) |
-| Wire delivery | OTLP/gRPC and OTLP/HTTP, with [OTLP/JSON](receiving.md#otlpjson) on receivers | Exporters send binary protobuf only. Other ingestion protocols are not implemented |
-| Processing | Java transforms, built-in processors, [metrics derived from spans](components.md#span-metrics), and connector contracts | A single item, such as a whole profile, is not divided to fit a request limit; see [Batching](queues.md#batching) |
-| Configuration | Java builders and immutable configuration records | No bundled YAML loader or configuration-reload service |
-| Buffering | Exporter queues bounded in bytes, with batching and redelivery, in memory or on [local disk](queues.md#persistence) | No replicated or remote queue storage |
-| Security | TLS, client certificates, and outgoing headers | No bundled application authentication or authorization subsystem; see [Transport](transport.md#tls-and-client-authentication) |
-| Operational visibility | Metrics, spans, and logs of the [gateway itself](observability.md) | No built-in storage, query engine, or telemetry UI |
-| Extensibility | [Factories](extending.md) of receivers, processors, exporters, and connectors | No extension host or plugin-discovery service |
+| Area                   | Supported scope                                                                                                         | Boundary                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Signals                | Traces, metrics, logs, and profiles                                                                                     | Profiles use the experimental `v1development` schema; see [Domain model](model.md#profiles)                                   |
+| Wire delivery          | OTLP/gRPC and OTLP/HTTP, with [OTLP/JSON](receiving.md#otlpjson) on receivers                                           | Exporters send binary protobuf only. Other ingestion protocols are not implemented                                            |
+| Processing             | Java transforms, built-in processors, [metrics derived from spans](components.md#span-metrics), and connector contracts | A single item, such as a whole profile, is not divided to fit a request limit; see [Batching](queues.md#batching)             |
+| Configuration          | Java builders and immutable values                                                                                      | No bundled YAML loader or configuration-reload service                                                                        |
+| Buffering              | Exporter queues bounded in bytes, with batching and redelivery, in memory or on [local disk](queues.md#persistence)     | No replicated or remote queue storage                                                                                         |
+| Security               | TLS, client certificates, and outgoing headers                                                                          | No bundled application authentication or authorization subsystem; see [Transport](transport.md#tls-and-client-authentication) |
+| Operational visibility | Metrics, spans, and logs of the [gateway itself](observability.md)                                                      | No built-in storage, query engine, or telemetry UI                                                                            |
+| Extensibility          | [Factories](extending.md) of receivers, processors, exporters, and connectors                                           | No extension host or plugin-discovery service                                                                                 |
 
 Wire receivers require an explicit downstream route for each signal the application intends to accept. An unwired signal is refused retryably.
 

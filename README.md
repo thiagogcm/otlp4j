@@ -15,7 +15,27 @@ flowchart LR
     Exporter --> Destination[Collector or backend]
 ```
 
-Choose `Pipeline<T>` for one signal submitted in process. Choose `Gateway.builder()` for network receivers, named components, several pipelines, or signal-to-signal connectors. Both use the same graph runtime.
+This gateway receives traces over gRPC, masks a user identifier, and forwards the traces to a Collector:
+
+```java
+import dev.nthings.otlp4j.service.Gateway;
+import dev.nthings.otlp4j.transport.OtlpExporter;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
+
+var gateway = Gateway.builder();
+var receiver = gateway.receiver(OtlpReceiver.grpc());
+gateway.traces()
+        .from(receiver)
+        .map(data -> data.mapSpans(span ->
+                span.mapAttributes(attributes -> attributes.replace("enduser.id", "***"))))
+        .to(OtlpExporter.grpc("http://collector:4317"));
+
+try (var running = gateway.start()) {
+    // Serve until the application stops.
+}
+```
+
+Use `Gateway` for network receivers, several pipelines, or connectors between signals. For one signal that the application submits itself, [`Pipeline`](docs/pipelines.md) needs less wiring.
 
 The project is experimental (`0.1.0-SNAPSHOT`). See [project scope and limits](docs/project.md) before adopting it.
 
@@ -35,43 +55,43 @@ The sample redacts a user identifier, enriches resource attributes, filters span
 
 **Decide and start**
 
-| Task | Guide |
-| --- | --- |
-| Decide whether to embed otlp4j | [Project scope](docs/project.md) and [SDK and Collector comparison](docs/comparison.md) |
-| Install dependencies and run a first example | [Getting started](docs/getting-started.md) |
+| Task                                         | Guide                                                                                   |
+| -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Decide whether to embed otlp4j               | [Project scope](docs/project.md) and [SDK and Collector comparison](docs/comparison.md) |
+| Install dependencies and run a first example | [Getting started](docs/getting-started.md)                                              |
 
 **Build a pipeline or gateway**
 
-| Task | Guide |
-| --- | --- |
-| Filter, transform, or export one signal | [Typed pipelines](docs/pipelines.md) |
-| Receive OTLP, share components, or connect signals | [Gateway graphs](docs/gateways.md) |
-| Configure memory limiting, routing, or metrics derived from spans | [Built-in components](docs/components.md) |
-| Construct or inspect telemetry batches | [Domain model](docs/model.md) |
-| Connect OpenTelemetry Java instrumentation | [SDK integration](docs/sdk-integration.md) |
+| Task                                                              | Guide                                      |
+| ----------------------------------------------------------------- | ------------------------------------------ |
+| Filter, transform, or export one signal                           | [Typed pipelines](docs/pipelines.md)       |
+| Receive OTLP, share components, or connect signals                | [Gateway graphs](docs/gateways.md)         |
+| Configure memory limiting, routing, or metrics derived from spans | [Built-in components](docs/components.md)  |
+| Construct or inspect telemetry batches                            | [Domain model](docs/model.md)              |
+| Connect OpenTelemetry Java instrumentation                        | [SDK integration](docs/sdk-integration.md) |
 
 **Exchange telemetry**
 
-| Task | Guide |
-| --- | --- |
-| Choose a protocol and configure TLS | [OTLP transport](docs/transport.md) |
-| Limit what a receiver accepts, and see what it answers | [Receiving OTLP](docs/receiving.md) |
-| Configure endpoints, headers, compression, or retries | [Exporting OTLP](docs/exporting.md) |
-| Size, batch, and persist queues | [Exporter queues](docs/queues.md) |
-| Interpret results, flush reports, and shutdown | [Delivery and lifecycle](docs/delivery.md) |
+| Task                                                   | Guide                                      |
+| ------------------------------------------------------ | ------------------------------------------ |
+| Choose a protocol and configure TLS                    | [OTLP transport](docs/transport.md)        |
+| Limit what a receiver accepts, and see what it answers | [Receiving OTLP](docs/receiving.md)        |
+| Configure endpoints, headers, compression, or retries  | [Exporting OTLP](docs/exporting.md)        |
+| Size, batch, and persist queues                        | [Exporter queues](docs/queues.md)          |
+| Interpret results, flush reports, and shutdown         | [Delivery and lifecycle](docs/delivery.md) |
 
 **Operate**
 
-| Task | Guide |
-| --- | --- |
-| Investigate a problem, and send metrics and spans to a backend | [Observe a gateway](docs/observability.md) |
-| Look up a metric, a span attribute, or a log level | [Metrics](docs/metrics.md), [tracing](docs/tracing.md), and [logs](docs/logs.md) |
+| Task                                                           | Guide                                                                            |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Investigate a problem, and send metrics and spans to a backend | [Observe a gateway](docs/observability.md)                                       |
+| Look up a metric, a span attribute, or a log level             | [Metrics](docs/metrics.md), [tracing](docs/tracing.md), and [logs](docs/logs.md) |
 
 **Extend and contribute**
 
-| Task | Guide |
-| --- | --- |
-| Write a component or a monitoring adapter | [Extending otlp4j](docs/extending.md) |
-| Find a public type | [Public API map](docs/public-api.md) |
-| Understand modules and the path of a request | [Architecture](docs/architecture.md) |
-| Build, test, or measure changes | [Development](docs/development.md) |
+| Task                                         | Guide                                 |
+| -------------------------------------------- | ------------------------------------- |
+| Write a component or a monitoring adapter    | [Extending otlp4j](docs/extending.md) |
+| Find a public type                           | [Public API map](docs/public-api.md)  |
+| Understand modules and the path of a request | [Architecture](docs/architecture.md)  |
+| Build, test, or measure changes              | [Development](docs/development.md)    |

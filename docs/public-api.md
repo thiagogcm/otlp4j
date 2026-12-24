@@ -6,42 +6,40 @@ Public library modules use explicit JPMS exports. Reference types are non-null b
 
 ## Entry points
 
-| Need | Main public types | Guide |
-| --- | --- | --- |
-| One in-process signal flow | `Pipeline<T>`, `Pipeline.Builder<T>` | [Pipelines](pipelines.md) |
-| Several component paths | `Gateway`, `GatewayBuilder`, `PipelineBuilder`, `GatewayRuntime` | [Gateways](gateways.md) |
-| Typed component references | `ComponentHandle` and its kinds: `ReceiverHandle`, `InputHandle<T>`, `ProcessorHandle`, `ExporterHandle`, `ConnectorHandle` | [Gateway wiring](gateways.md#wire-named-components) |
-| Lifecycle budgets | `ServiceOptions` | [Lifecycle and deadlines](delivery.md#lifecycle-and-deadlines) |
-| Graph diagnostics | `GraphValidationException`, `Diagnostic`, `DiagnosticCode` in `service.validation` | [Gateway validation](gateways.md#validate-and-inspect-a-graph) |
-| Receivers and exporters without a graph | `OtlpReceiver`, `OtlpExporter` | [Owned transports](transport.md#owned-transports) |
-| Receivers in a graph | `OtlpReceiverFactory`, `OtlpReceiverConfig`, `ClientAuth` | [Receiving OTLP](receiving.md) |
-| Exporters in a graph | `OtlpExporterFactory`, `OtlpExporterConfig`, `Compression` | [Exporting OTLP](exporting.md) |
-| Protocol and TLS of either | `OtlpProtocol`, `Tls` | [Transport](transport.md) |
-| Built-in processors and connectors | Factory and configuration pairs in `.components` | [Built-in components](components.md) |
-| SDK exporter adaptation | `SdkExporters` | [SDK integration](sdk-integration.md) |
-| Gateway metrics and spans in OpenTelemetry | `OpenTelemetryGatewayMetrics`, `OpenTelemetryGatewayTracing` | [Observe a gateway](observability.md) |
-| Telemetry values | Types in `dev.nthings.otlp4j.model` | [Domain model](model.md) |
+| Need                                         | Main public types                                                                  | Guide                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| One in-process signal flow                   | `Pipeline<T>`                                                                      | [Pipelines](pipelines.md)                                      |
+| Receivers, connectors, and several pipelines | `Gateway`, `GatewayBuilder`, `PipelineBuilder<T>`                                  | [Gateways](gateways.md)                                        |
+| Typed component references                   | `ReceiverHandle`, `InputHandle<T>`, `ExporterHandle`, `ConnectorHandle<I, O>`      | [Gateway wiring](gateways.md#wire-components)                  |
+| Graph diagnostics                            | `GraphValidationException`, `Diagnostic`, `DiagnosticCode` in `service.validation` | [Gateway validation](gateways.md#validate-and-inspect-a-graph) |
+| Sending OTLP                                 | `OtlpExporter`, `OtlpClient`, `Compression`                                        | [Exporting OTLP](exporting.md)                                 |
+| Receiving OTLP                               | `OtlpReceiver`, `OtlpServer`, `ClientAuth`                                         | [Receiving OTLP](receiving.md)                                 |
+| Protocol and TLS of either                   | `OtlpProtocol`, `Tls`                                                              | [Transport](transport.md)                                      |
+| Queue in front of any exporter               | `OtlpQueue`, `QueuePolicy`                                                         | [Extending otlp4j](extending.md#queue-your-own-exporter)       |
+| Built-in processors and connectors           | `MemoryLimiter`, `ResourceFilter`, `Match`, `SpanMetrics`                          | [Built-in components](components.md)                           |
+| SDK exporter adaptation                      | `SdkExporters`, `SdkProfileExporters`                                              | [SDK integration](sdk-integration.md)                          |
+| Gateway metrics and spans in OpenTelemetry   | `OpenTelemetryGatewayMetrics`, `OpenTelemetryGatewayTracing`                       | [Observe a gateway](observability.md)                          |
+| Telemetry values                             | `SignalData` and the other types in `dev.nthings.otlp4j.model`                     | [Domain model](model.md)                                       |
 
-Service builders, handles, options, and runtimes are in `dev.nthings.otlp4j.service`. Transport types are in `.transport`; OpenTelemetry adapters are in `.opentelemetry`.
+Pipelines, gateways, and handles are in `dev.nthings.otlp4j.service`. Transport types are in `.transport`, built-in components in the packages of `.components`, and OpenTelemetry adapters in `.opentelemetry`.
+
+A module import, such as `import module dev.nthings.otlp4j.service;`, brings in every public type of a module. It also covers the core contracts and the model, which the module passes on to its users.
 
 ## Core contracts
 
 All packages below have the prefix `dev.nthings.otlp4j.core`. To implement these contracts, see [Extending otlp4j](extending.md).
 
-| Package | Main types | Responsibility |
-| --- | --- | --- |
-| `.signal` | `SignalDescriptor<T>`, `SignalPair<I, O>`, `Payload<T>`, `PayloadSizer`, `PayloadCodec<T>` | Signal identity, batch views, and payload weight and storage |
-| `.consumer` | `SignalConsumer<T>`, `SignalConsumers`, `TelemetryInput<T>` | Delivery callbacks and application input |
-| `.consumer` | `ConsumeContext`, `ClientMetadata`, `Deadline`, `TraceContext` | Request metadata, time budget, and the spans a payload comes from |
-| `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector<I>` | Lifecycle and processing components |
-| `.component` | Component factories, `ComponentConfig`, `ComponentId`, `ComponentKind` | Construction, configuration, identity |
-| `.component` | `ComponentContext`, `CreateContext`, `TimeBudget`, `SignalSupport`, `NetworkBound` | Runtime context and capabilities |
-| `.result` | `DeliveryResult`, `Disposition`, `DeliveryReason`, `Provenance`, `FlushReport`, `LossLedger` | Delivery and drain outcomes |
-| `.policy` | `DeliveryQueuePolicy`, `BatchPolicy`, `PersistencePolicy`, `OverflowPolicy`, `RedeliveryPolicy` | Settings of an [exporter queue](queues.md#configure-a-queue) |
-| `.policy` | `RetryPolicy`, `BackoffPolicy`, `TimeoutPolicy` | Settings of [wire retries](exporting.md#retries-and-time-budgets) |
-| `.delivery` | `QueuedExporter<T>` | Decorator that gives an exporter a byte-bounded queue with batching, optional redelivery, and optional persistence. It logs and counts what it loses |
-| `.pipeline` | `PipelineId` | Signal and optional pipeline name |
-| `.telemetry` | `GatewayMetrics`, `GatewayTracing` | Where components report [metrics](metrics.md) and [spans](tracing.md) |
-| `.telemetry` | `LogThrottle` | Keeps a warning that every request can repeat from flooding the log |
-
-`SignalDescriptor` has four fixed descriptors, one for each signal and its batch type. A `SignalPair` names the input and output signals of a connector.
+| Package      | Main types                                                                                        | Responsibility                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `.signal`    | `Signal<T>`, `Payload<T>`, `PayloadCodec<T>`                                                      | Signal identity, batch views, and payload weight and storage          |
+| `.consumer`  | `SignalConsumer<T>`, `SignalConsumers`, `Downstream<T>`, `TelemetryInput<T>`, `BatchHandler<T>`   | Delivery from one step to the next, and application input             |
+| `.consumer`  | `ConsumeContext`, `ClientMetadata`, `Deadline`, `TraceContext`                                    | Request metadata, time budget, and the spans a payload comes from     |
+| `.component` | `Component`, `Receiver`, `Processor<T>`, `Exporter<T>`, `Connector<I>`, `NetworkBound`            | Lifecycle and processing components                                   |
+| `.component` | `ComponentFactory` and one factory for each kind, `ComponentContext`, `ComponentId`, `TimeBudget` | Settings, construction, and identity                                  |
+| `.result`    | `DeliveryResult`, `Disposition`, `DeliveryReason`, `FlushReport`, `LossLedger`                    | Delivery and drain outcomes                                           |
+| `.policy`    | `QueuePolicy`, `BatchPolicy`, `RedeliveryPolicy`, `PersistencePolicy`, `OverflowPolicy`           | Settings of an [exporter queue](queues.md#configure-a-queue)          |
+| `.policy`    | `RetryPolicy`, `BackoffPolicy`                                                                    | Settings of [wire retries](exporting.md#retries-and-time-budgets)     |
+| `.delivery`  | `QueuedExporter<T>`                                                                               | An exporter with a queue in front of it                               |
+| `.pipeline`  | `PipelineId`                                                                                      | Signal and optional pipeline name                                     |
+| `.telemetry` | `GatewayMetrics`, `GatewayTracing`                                                                | Where components report [metrics](metrics.md) and [spans](tracing.md) |
+| `.telemetry` | `LogThrottle`                                                                                     | Keeps a warning that every request can repeat from flooding the log   |

@@ -6,49 +6,38 @@ You can add your own receivers, processors, exporters, and connectors to a pipel
 
 A function is enough for a component that holds no resources and no telemetry:
 
-| Helper | Component |
-| --- | --- |
-| `ProcessorFactory.map(type, signal, transform)` | Replaces each batch with the transform's result |
-| `ProcessorFactory.filter(type, signal, predicate)` | Keeps or discards each batch |
-| `ExporterFactory.of(type, terminal)` | Hands each payload to an asynchronous callback |
+| Method                                                                                     | Your function                                                                                                |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `map(transform)` and `filter(predicate)` on a [pipeline](pipelines.md#assemble-a-pipeline) | Changes or drops batches                                                                                     |
+| `to(type, function)` on a pipeline                                                         | Takes each batch. It accepts the batch by returning, and rejects it by throwing                              |
+| `ExporterFactory.of(type, function)`                                                       | The same, as an exporter that pipelines of several signals can share                                         |
+| `ExporterFactory.ofConsumer(type, function)`                                               | Also gets the client's headers and the deadline, and decides on the [result](delivery.md#submission-results) |
 
-The [first pipeline](getting-started.md#run-a-first-pipeline) uses an exporter made of a callback. Implement a factory when the component has settings, resources, a buffer, or a schedule of its own:
+Implement a factory when the component has settings, resources, a buffer, or a schedule of its own:
 
-| Factory | Creates |
-| --- | --- |
-| `ReceiverFactory<C>` | A source that feeds pipelines of one or more signals |
-| `ProcessorFactory<C>` | A stage that consumes one signal and passes it on |
-| `ExporterFactory<C>` | The end of a pipeline of one signal |
-| `ConnectorFactory<C>` | The end of a pipeline of one signal that feeds pipelines of another |
+| Factory                  | Creates                                                                     |
+| ------------------------ | --------------------------------------------------------------------------- |
+| `ReceiverFactory`        | A source that feeds pipelines of one or more signals                        |
+| `ProcessorFactory`       | A stage of one pipeline, which hands on what it lets through                |
+| `ExporterFactory`        | The end of the pipelines of one signal                                      |
+| `ConnectorFactory<I, O>` | The end of the pipelines of signal `I`, which feeds pipelines of signal `O` |
 
 ## Implement a component
 
-A factory names its component type, its default configuration, and creates the component. The configuration is an immutable record that implements `ComponentConfig`, or `ComponentConfig.NONE` when there is nothing to configure.
-
-This factory creates an exporter that appends each batch to a file. A queue in front of it batches, retries, and reports losses:
+A factory names its component type and creates the component. Make it a record with one component for each setting. This factory creates an exporter that appends each batch to a file:
 
 ```java
-import dev.nthings.otlp4j.core.component.ComponentConfig;
-import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.component.CreateContext;
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.delivery.QueuedExporter;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
-import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.transport.OtlpPayloadSizer;
-import java.io.IOException;
-import java.io.UncheckedIOException;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.SignalData;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
-public final class FileExporterFactory implements ExporterFactory<FileExporterFactory.Config> {
-
-    public record Config(Path directory) implements ComponentConfig {}
+public record FileExporter(Path directory) implements ExporterFactory {
 
     @Override
     public String type() {
@@ -56,69 +45,60 @@ public final class FileExporterFactory implements ExporterFactory<FileExporterFa
     }
 
     @Override
-    public Config defaultConfig() {
-        return new Config(Path.of("."));
-    }
-
-    @Override
-    public <T> Exporter<T> create(CreateContext ctx, Config config, SignalDescriptor<T> signal) {
-        var provenance = new Provenance(ctx.id(), ComponentKind.EXPORTER, signal);
-        var file = config.directory().resolve(signal.signalName() + ".txt");
-        Exporter<T> append = (context, payload) -> {
-            try {
-                Files.writeString(file, payload.data() + System.lineSeparator(),
-                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-                return DeliveryResult.accepted(provenance);
-            } catch (IOException failure) {
-                throw new UncheckedIOException(failure);
-            }
+    public <T extends SignalData> Exporter<T> create(ComponentContext ctx, Signal<T> signal) {
+        var file = directory.resolve(signal.name() + ".txt");
+        return (context, payload) -> {
+            Files.writeString(file, payload.data() + System.lineSeparator(),
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            return DeliveryResult.accepted();
         };
-        return new QueuedExporter<>(append, DeliveryQueuePolicy.defaults(), RedeliveryPolicy.defaults(),
-                OtlpPayloadSizer.exact(), null, provenance, ctx.base().metrics());
     }
 }
 ```
 
-The exception counts as a [retryable failure](delivery.md#submission-results), so the queue delivers the batch again.
+Use it like a bundled one, for example behind a [queue](#queue-your-own-exporter):
 
-**Signals.** A factory serves every signal unless it implements `SignalSupport`. A connector factory declares its `supportedPairs()`. A gateway that needs a signal the factory does not support does not build.
+```java
+gateway.logs().from(receiver).to(OtlpQueue.inFrontOf(new FileExporter(Path.of("/var/telemetry"))));
+```
 
-**Results.** Return a result for each payload, never null. Return a permanent rejection only when sending the payload again cannot help, because it tells the sender to drop the data.
+An exporter that has resources to open and close is a class that implements `Exporter<T>` and overrides the lifecycle methods.
+
+**Consume.** `consume` does its work on the calling thread and returns the result. It may block, and it may throw any exception, which counts as a [retryable failure](delivery.md#submission-results). Return a permanent rejection only when sending the payload again cannot help, because it tells the sender to drop the data.
+
+**Next step.** A processor or connector gets a `Downstream` to hand telemetry on to. It always answers with a result, whatever happens behind it. Return that result unless your component took responsibility for the payload.
+
+**Signals.** A factory serves every signal unless it overrides `supports(signal)`. A connector factory names its signals with `from()` and `to()`. A gateway that needs a signal the factory does not support does not build.
 
 **Lifecycle.** `start()`, `flush(budget)`, and `shutdown(budget)` do nothing by default. They may block, because the gateway calls them on virtual threads and never two at once on one component. A `TimeBudget` counts from the start of the operation, so pass it on to every step instead of computing deadlines. Release every resource in `shutdown`, also when `start` failed or never ran.
 
 **Losses.** A component that acknowledges telemetry before it delivers it must report what it loses afterwards. Record each loss in a `LossLedger`, and return the contents of the ledger from a flush that completes. Each loss is then reported exactly once, even when a flush times out. `QueuedExporter` does this for you.
 
-**Context.** Pass the `ConsumeContext` on until you take ownership of the payload. `consume` runs on a virtual thread and blocks until it has a result. When the client goes away or the time limit passes, the receiver interrupts that thread: let the `InterruptedException` through. See [Request context and ownership](delivery.md#request-context-and-ownership).
+**Context.** Pass the `ConsumeContext` on until you take responsibility for the payload. When the client goes away or the time limit passes, the receiver interrupts the thread that runs `consume`: let the `InterruptedException` through. See [Request context and ownership](delivery.md#request-context-and-ownership).
 
-**Interruption.** An interruption closes the `FileChannel` that the thread is using, also for the other requests that share it, and the socket of a blocking connection, which a database pool then has to replace. A stream from `Files.newOutputStream` stays open. Wrap a consumer in `SignalConsumer.uninterrupted(...)` to let it finish each payload on a thread of its own while the caller leaves at once. An exporter behind a `QueuedExporter` does not need this, because clients that go away do not reach the threads of the queue.
+**Interruption.** An interruption closes the `FileChannel` that the thread is using, also for the other requests that share it, and the socket of a blocking connection, which a database pool then has to replace. A stream from `Files.newOutputStream` stays open. To let an exporter finish each payload on a thread of its own while the caller leaves at once, register `factory.uninterrupted()` instead of the factory. `SignalConsumer.uninterrupted(...)` does the same for one consumer. An exporter behind a `QueuedExporter` does not need this, because senders that give up do not reach the threads of the queue.
 
 **Fan-out.** A payload that goes to several components reaches those that wait for a destination on threads of their own. A consumer that only stores the payload, as a queue does, returns true from `answersAtOnce()` and runs on the caller's thread, which costs less. `QueuedExporter` does this for you.
 
-**Shared resources.** An exporter that carries several signals is created once per signal. To share one connection between them, keep it in `ctx.sharedComponents()`.
+**Shared resources.** An exporter that carries several signals is created once per signal, each time with the same context. `ctx.shared(Connection::new)` creates one connection for all of them, on the first call.
 
-**Metrics and logs.** Report through `ctx.base().metrics()`, and read the time from `ctx.base().clock()`. Name the component id in each log message. A `LogThrottle` keeps a warning that every request can repeat from filling the log.
+**Metrics and logs.** Report through `ctx.metrics()` and `ctx.tracing()`, and read the time from `ctx.clock()`. Name the component, `ctx.id()`, in each log message. A `LogThrottle` keeps a warning that every request can repeat from filling the log.
 
 ## Queue your own exporter
 
-`QueuedExporter` gives any exporter the [queue](queues.md) that the OTLP exporter has. The example above keeps the queue in memory. Two helpers of `otlp4j-transport` adapt it to OTLP payloads:
+`OtlpQueue.inFrontOf(factory)` gives any exporter the [queue](queues.md) that the OTLP exporter has: it batches, redelivers, and reports losses. Pass a [`QueuePolicy`](queues.md#configure-a-queue) as the second argument to size the queue or keep it on disk. It is in `otlp4j-transport`, because it weighs and stores payloads as OTLP requests.
 
-| Helper | Purpose |
-| --- | --- |
-| `OtlpPayloadSizer.exact()` | Weighs a payload by the size of its OTLP request, so that the capacity and batch sizes are in OTLP bytes. A payload that arrived over OTLP is weighed at no cost. Any other one is encoded to weigh it |
-| `OtlpPayloadCodec.of(signal)` | Stores a payload as its OTLP request, including fields this version does not model. Pass it in place of `null` to keep the queue [on disk](queues.md#persistence) |
-
-Implement `PayloadSizer` and `PayloadCodec` yourself to use other units or another format.
+To weigh or store payloads in another format, create a `QueuedExporter` in your factory with a `PayloadCodec` of your own. It needs no transport module. `OtlpPayloadCodec.of(signal)` is the codec that `OtlpQueue` uses.
 
 ## Report to another monitoring system
 
-`GatewayMetrics` and `GatewayTracing` connect the gateway to a monitoring system. The [OpenTelemetry adapters](observability.md#send-metrics-and-spans-to-opentelemetry) implement them, and you can write your own. Install it with `ComponentContext.withMetrics(...)` or `withTracing(...)`.
+`GatewayMetrics` and `GatewayTracing` connect the gateway to a monitoring system. The [OpenTelemetry adapters](observability.md#send-metrics-and-spans-to-opentelemetry) implement them, and you can write your own. Install it with `reportMetrics(...)` or `reportSpans(...)` on the builder of a gateway or pipeline.
 
 Both are called from the threads that serve requests, many at the same time. An implementation must therefore be thread-safe, and must not block or throw.
 
-| Interface | Implement | Rules |
-| --- | --- | --- |
-| `GatewayMetrics` | Counters, duration histograms, and gauges, created for the components that ask for them | The name and the attributes identify an instrument together. Sample a gauge until the registration that `gauge` returned is closed |
-| `GatewayTracing` | A span for each request and each export | Return the headers that identify the span from `context()`, so that the next span can refer to it. A span ends once, through `end` or `fail` |
+| Interface        | Implement                                                                               | Rules                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GatewayMetrics` | Counters, duration histograms, and gauges, created for the components that ask for them | The name and the attributes identify an instrument together. Sample a gauge until the registration that `gauge` returned is closed           |
+| `GatewayTracing` | A span for each request and each export                                                 | Return the headers that identify the span from `context()`, so that the next span can refer to it. A span ends once, through `end` or `fail` |
 
 The [`LoggingGatewayMetrics` sample](../otlp4j-samples/src/main/java/dev/nthings/otlp4j/samples/LoggingGatewayMetrics.java) is a complete metrics adapter.

@@ -4,9 +4,9 @@
 
 ## Signal batches and counting
 
-Each `SignalDescriptor<T>` identifies a batch type and owns counting, empty-batch construction, merge, and split operations.
+The four batch types implement the sealed interface `SignalData`, so a `switch` over a batch needs no `default`. Every batch has an `itemCount()` and tells whether it `isEmpty()`. A `Signal<T>` names the signal of a batch type, and merges and splits its batches.
 
-| Descriptor | Batch type     | Counted item                       |
+| Signal     | Batch type     | Counted item                       |
 | ---------- | -------------- | ---------------------------------- |
 | `TRACES`   | `TracesData`   | Span                               |
 | `METRICS`  | `MetricsData`  | Metric data point, not metric name |
@@ -36,9 +36,9 @@ classDiagram
 
 Metrics, logs, and profiles follow the same resource/scope hierarchy with their respective item types. Group records retain schema URLs. `Resource`, `InstrumentationScope`, and `Attributes` carry common metadata.
 
-`AttributeValue` covers strings, booleans, integers, doubles, byte values, arrays, and key-value lists. Record constructors copy their collections, and byte-bearing values use defensive copies. Use builders or constructors to produce values and replacement methods such as `toBuilder()` and `Attributes.with(...)` to transform them.
+`AttributeValue` covers strings, booleans, integers, doubles, byte values, arrays, and key-value lists. Record constructors copy their collections, and byte-bearing values use defensive copies. Create values with constructors or builders, and derive changed copies with methods such as `toBuilder()`, `mapAttributes(...)`, and `Attributes.with(...)`. Times are nanoseconds since the epoch, as in OTLP. Spans, log records, and other values also offer them as `Instant` and `Duration`.
 
-Use `TracesData.of(resource, scope, spans)` and the equivalent batch helpers for one resource and scope. Use grouped records when batches contain several resources or scopes. [Getting started](getting-started.md#run-a-first-pipeline) contains a complete construction example.
+Use `TracesData.of(resource, scope, spans...)` and its counterparts for one resource and scope, and `Resource.ofService(name)` for a resource that only names its service. Use grouped records when batches contain several resources or scopes. [Getting started](getting-started.md#run-a-first-pipeline) contains a complete construction example.
 
 ## Traverse without flattening
 
@@ -64,16 +64,12 @@ import dev.nthings.otlp4j.model.Span;
 
 var selected = traces
         .filterSpans(span -> span.kind() == Span.Kind.SERVER)
-        .mapSpans(span -> span.attributes().contains("enduser.id")
-                ? span.toBuilder()
-                        .attributes(span.attributes().with("enduser.id", "***"))
-                        .build()
-                : span);
+        .mapSpans(span -> span.mapAttributes(attributes -> attributes.replace("enduser.id", "***")));
 ```
 
 An item filter removes a scope or resource group that loses all its items; a removed resource group takes any already-empty scopes with it. Other groups that lose nothing are kept as they are, including groups that were already empty. A mapper must return a non-null value for every item or resource.
 
-An operation that changes nothing returns the same batch instance. Return the item you received when it needs no change, as the example does for spans without the attribute. A pipeline `map` stage then keeps the payload it received, so a payload that arrived over OTLP is forwarded without being encoded again; see [Payloads and wire fidelity](architecture.md#payloads-and-wire-fidelity).
+An operation that changes nothing returns the same batch instance. In a mapper of your own, return the item you received when it needs no change. `mapAttributes`, `replace`, and `without` do so, which leaves the spans without the attribute as they are. A pipeline `map` stage then keeps the payload it received, so a payload that arrived over OTLP is forwarded without being encoded again; see [Payloads and wire fidelity](architecture.md#payloads-and-wire-fidelity).
 
 Metric operations address whole metrics, although [counting](#signal-batches-and-counting) uses data points. To select data points, return a metric with replaced data from `mapMetrics`. Profile operations address whole profiles in the same way; to select samples, return a profile with replaced samples from `mapProfiles`.
 
@@ -81,7 +77,7 @@ Use these operations inside a pipeline's `map` stage; see [Transform immutable b
 
 ## Payload views
 
-Components exchange `Payload<T>`, which associates a batch with its descriptor, its item count, and the attributes of its resources. Application code can create a domain-backed payload with `Payload.of(signal, batch)`.
+Components exchange `Payload<T>`, which has a batch, its signal, its item count, and the attributes of its resources. Application code creates one with `Payload.of(batch)`.
 
 `data()` exposes the domain batch. On a received OTLP payload, the implementation can construct this view lazily. Item counts and resource routing checks do not require a full domain conversion. `withData(replacement)` returns a payload for the replacement. `mergedWith(others)` returns one payload carrying the resource groups of several, in order.
 
@@ -140,20 +136,20 @@ var profile = Profile.builder()
         .sampleType(new Profile.ValueType("cpu", "nanoseconds"))
         .addSample(sample)
         .build();
-var batch = ProfilesData.of(resource, scope, List.of(profile));
+var batch = ProfilesData.of(resource, scope, profile);
 ```
 
 `Profile`, `Sample`, `Location`, and `Mapping` carry `Attributes` plus `attributeUnits`, which maps an attribute key to its UCUM unit and lists only the attributes that have one. Reuse one `Stack` object for samples that repeat a stack: decoded batches already do, and encoding finds a repeated object without comparing its frames.
 
 A `Sample` records its observations in `values`, `timestamps`, or both. When both are populated they have the same size, and a consumer counts each timestamp of a sample without values as one. `Sample.builder()` refuses a sample that breaks these rules. Decoding does not, so a sample received from a less careful sender is carried as it arrived rather than failing its batch.
 
-| Situation | Behavior |
-| --- | --- |
-| Reference outside its dictionary table | `data()` throws `UndecodablePayloadException` rather than change what a profile says, and the receiver answers with [an invalid-request status](receiving.md#responses) |
-| Attribute table values that string references expand past four times the dictionary's size, or 64 KiB if that is larger | Decoding fails the same way, because consumers read these values inline and encoding must write each reference out in full |
-| Malformed dictionary entry that nothing references | Ignored and not carried forward |
-| Duplicate attribute keys on one sample | The last wins; OTLP forbids them |
-| Payload forwarded without a change | Keeps its received request, including dictionary order |
-| Batch encoded from the domain | Equivalent profiles in a new dictionary, without duplicate or unreferenced entries, which OTLP states is unobservable. Resource and scope attribute keys and strings are written as dictionary references, as the Collector writes them |
+| Situation                                                                                                               | Behavior                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reference outside its dictionary table                                                                                  | `data()` throws `UndecodablePayloadException` rather than change what a profile says, and the receiver answers with [an invalid-request status](receiving.md#responses)                                                                 |
+| Attribute table values that string references expand past four times the dictionary's size, or 64 KiB if that is larger | Decoding fails the same way, because consumers read these values inline and encoding must write each reference out in full                                                                                                              |
+| Malformed dictionary entry that nothing references                                                                      | Ignored and not carried forward                                                                                                                                                                                                         |
+| Duplicate attribute keys on one sample                                                                                  | The last wins; OTLP forbids them                                                                                                                                                                                                        |
+| Payload forwarded without a change                                                                                      | Keeps its received request, including dictionary order                                                                                                                                                                                  |
+| Batch encoded from the domain                                                                                           | Equivalent profiles in a new dictionary, without duplicate or unreferenced entries, which OTLP states is unobservable. Resource and scope attribute keys and strings are written as dictionary references, as the Collector writes them |
 
-Because each encoded batch gets its own dictionary, `SignalDescriptor.PROFILES.split(...)` output carries only what each part references, and a [request size limit](queues.md#batching) measures that. An item is a whole profile, which batching cannot divide.
+Because each encoded batch gets its own dictionary, the output of `Signal.PROFILES.split(...)` carries only what each part references, and a [request size limit](queues.md#batching) measures that. An item is a whole profile, which batching cannot divide.

@@ -1,6 +1,6 @@
 # Getting started
 
-This guide installs otlp4j and runs a typed trace pipeline that prints the number of accepted spans. It uses an in-process terminal callback, so you do not need a collector, network port, or credentials.
+This guide installs otlp4j and runs a trace pipeline that prints how many spans it got. It ends in a function of your own, so you do not need a collector, network port, or credentials.
 
 ## Install the snapshot
 
@@ -46,53 +46,45 @@ All artifacts use the group and version shown above. A JPMS application also dec
 Save this class as `FirstPipeline.java` in your application's sources and run its `main` method:
 
 ```java
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
-
-import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Pipeline;
-import java.util.List;
+import java.time.Instant;
 
 public class FirstPipeline {
-    public static void main(String[] args) {
+
+    public static void main(String[] args) throws InterruptedException {
+        var start = Instant.now();
         var span = Span.builder()
                 .traceId("0102030405060708090a0b0c0d0e0f10")
                 .spanId("0102030405060708")
                 .name("GET /checkout")
                 .kind(Span.Kind.SERVER)
-                .startEpochNanos(1_000L)
-                .endEpochNanos(2_000L)
+                .startTime(start)
+                .endTime(start.plusMillis(20))
                 .build();
         var batch = TracesData.of(
-                Resource.of(Attributes.builder().put("service.name", "checkout").build()),
-                InstrumentationScope.of("first-pipeline", "1.0"),
-                List.of(span));
+                Resource.ofService("checkout"), InstrumentationScope.of("first-pipeline", "1.0"), span);
 
-        var print = ExporterFactory.of("print", (context, payload, provenance) -> {
-            System.out.println("Received " + payload.itemCount() + " span(s)");
-            return DeliveryResult.accepted(provenance);
-        });
-
-        try (var traces = Pipeline.builder(TRACES)
-                .filter(data -> data.spanCount() > 0)
-                .to(print)
-                .build()) {
-            traces.start();
-            var result = traces.submit(batch);
-            if (!(result instanceof DeliveryResult.Accepted)) {
-                throw new IllegalStateException("Submission was not fully accepted: " + result);
-            }
+        try (var traces = Pipeline.traces()
+                .to("print", data -> System.out.println("Received " + data.itemCount() + " span(s)"))
+                .start()) {
+            System.out.println(traces.submit(batch));
         }
     }
 }
 ```
 
-The output is `Received 1 span(s)`. The pipeline has no buffer, so the submission completes after the print callback returns its acceptance. Try-with-resources shuts down the owned runtime.
+The program prints:
+
+```text
+Received 1 span(s)
+Accepted[]
+```
+
+The pipeline has no buffer, so `submit` returns once the print function has returned. A function that throws makes the result a rejection, which you may submit again. The `try` block stops the pipeline.
 
 ## Continue with your use case
 

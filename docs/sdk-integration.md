@@ -8,12 +8,12 @@ The bridge targets the SDK version pinned by the build, currently `1.69.1`. The 
 
 ## Select an adapter
 
-| Entry point | Input type | SDK interface |
-| --- | --- | --- |
-| `SdkExporters.spans(input)` | `TelemetryInput<TracesData>` | `SpanExporter` |
-| `SdkExporters.metrics(input)` | `TelemetryInput<MetricsData>` | `MetricExporter` |
-| `SdkExporters.logs(input)` | `TelemetryInput<LogsData>` | `LogRecordExporter` |
-| `SdkProfileExporters.profiles(input)` | `TelemetryInput<ProfilesData>` | `ProfileExporter` |
+| Entry point                           | Input type                     | SDK interface       |
+| ------------------------------------- | ------------------------------ | ------------------- |
+| `SdkExporters.spans(input)`           | `TelemetryInput<TracesData>`   | `SpanExporter`      |
+| `SdkExporters.metrics(input)`         | `TelemetryInput<MetricsData>`  | `MetricExporter`    |
+| `SdkExporters.logs(input)`            | `TelemetryInput<LogsData>`     | `LogRecordExporter` |
+| `SdkProfileExporters.profiles(input)` | `TelemetryInput<ProfilesData>` | `ProfileExporter`   |
 
 The profiles adapter is experimental. Its interface comes from `io.opentelemetry:opentelemetry-sdk-profiles`, an alpha artifact outside the SDK's stable BOM. The bridge treats it as optional, so add the `-alpha` release matching the SDK to use this adapter, and require its `sdk.profiles` module in a JPMS application. The other adapters do not need it.
 
@@ -24,25 +24,18 @@ The SDK has no profiles provider, so call the exporter directly from your profil
 The following code sends a completed SDK span through an otlp4j trace pipeline to a running OTLP/gRPC destination on localhost. It closes the provider before the pipeline.
 
 ```java
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
-
 import dev.nthings.otlp4j.opentelemetry.SdkExporters;
 import dev.nthings.otlp4j.service.Pipeline;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.OtlpExporterFactory;
+import dev.nthings.otlp4j.transport.OtlpExporter;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 
-try (var traces = Pipeline.builder(TRACES)
-        .to(new OtlpExporterFactory(), OtlpExporterConfig.defaults())
-        .build()) {
-    traces.start();
-    try (var provider = SdkTracerProvider.builder()
-            .addSpanProcessor(SimpleSpanProcessor.create(SdkExporters.spans(traces)))
-            .build()) {
-        var span = provider.get("checkout").spanBuilder("checkout").startSpan();
-        span.end();
-    }
+try (var traces = Pipeline.traces().to(OtlpExporter.grpc("http://localhost:4317")).start();
+        var provider = SdkTracerProvider.builder()
+                .addSpanProcessor(SimpleSpanProcessor.create(SdkExporters.spans(traces)))
+                .build()) {
+    var span = provider.get("checkout").spanBuilder("checkout").startSpan();
+    span.end();
 }
 ```
 
@@ -65,17 +58,17 @@ The SDK performs the aggregation. The adapter reports the temporality selector a
 
 ## Ownership and results
 
-The adapter borrows its `TelemetryInput`. It neither starts nor closes that input. Start the runtime before instrumentation exports and keep it running until provider shutdown completes.
+The adapter borrows its `TelemetryInput`. It neither starts nor closes that input. Start the pipeline or gateway before instrumentation exports, and keep it running until the provider has shut down. In a `try` statement, declare the provider after the pipeline, as the example does.
 
-| Adapter event | Behavior |
-| --- | --- |
-| Export returns `Accepted` or `Partial` | SDK export reports success; partial delivery remains terminal |
-| Export returns `Rejected` | SDK export reports failure |
-| Export throws or completes exceptionally | SDK export reports failure |
-| `flush()` | Flush the input with a ten-second budget; fail if the report is unsuccessful |
-| `shutdown()` | Stop accepting exports, then flush, which waits for the outstanding ones |
+| Adapter event                          | Behavior                                                                     |
+| -------------------------------------- | ---------------------------------------------------------------------------- |
+| Export returns `Accepted` or `Partial` | SDK export reports success; partial delivery remains terminal                |
+| Export returns `Rejected`              | SDK export reports failure                                                   |
+| Export throws                          | SDK export reports failure                                                   |
+| `flush()`                              | Flush the input with a ten-second budget; fail if the report is unsuccessful |
+| `shutdown()`                           | Stop accepting exports, then flush, which waits for the outstanding ones     |
 
-Shutdown is idempotent and preserves its result. The adapter flushes on a virtual thread, so neither call blocks the SDK. A custom input must implement the `flush(timeout)` contract: wait for the batches submitted before the call, and return or throw within the timeout. An exporter queue acknowledges on admission, so SDK export reports success at that point and input flush reports later losses. The [OTLP exporter queues by default](queues.md).
+Shutdown is idempotent and preserves its result. The adapter submits and flushes on virtual threads, so no call blocks the SDK. A custom input must implement the `flush(timeout)` contract: wait for the batches submitted before the call, and return or throw within the timeout. An exporter queue acknowledges on admission, so SDK export reports success at that point and input flush reports later losses. The [OTLP exporter queues by default](queues.md).
 
 The direct adapter callback maps partial success to SDK success to avoid replaying accepted items. See [Delivery and lifecycle](delivery.md) for the detailed domain outcomes.
 

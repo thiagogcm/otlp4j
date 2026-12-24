@@ -2,45 +2,43 @@
 
 An exporter queue separates the sender from the destination. It acknowledges telemetry once it holds it, merges it into larger requests, and redelivers a request that the destination failed. Use this guide to size the queue, to choose what happens when it is full, and to keep it on disk.
 
-Every OTLP exporter in a graph has one queue per signal, and all of its signals share one wire client. A destination that is down or slow holds back only its own queues. To give an exporter of your own a queue, see [Extending otlp4j](extending.md#queue-your-own-exporter).
+Every OTLP exporter in a pipeline or gateway has one queue per signal, and all of its signals share one set of connections. A destination that is down or slow holds back only its own queues. To give an exporter of your own a queue, see [Extending otlp4j](extending.md#queue-your-own-exporter).
 
 ## Configure a queue
 
-Four policies describe a queue. Set them on the [exporter config](exporting.md#configure-an-exporter) with `queue(...)` and `redelivery(...)`:
+A `QueuePolicy` describes a queue. Set it on the exporter with `withQueue(policy)`. Start from `QueuePolicy.defaults()` and change what differs:
 
-| Policy | Sets | Default |
-| --- | --- | --- |
-| `DeliveryQueuePolicy` | Capacity in bytes, consumer count, full-queue behavior, and the two policies below | 64 MiB capacity, 10 consumers, `FAIL` when full, batching on, in memory |
-| `BatchPolicy` | Request size range in bytes, longest wait, and extra partition headers | Ready at 1 MiB or after 200 milliseconds, at most 4 MiB, no partitioning |
-| `PersistencePolicy` | Directory that keeps the queue on disk, and whether to wait for the storage device | None. When set, `fsync` is off unless you turn it on |
-| `RedeliveryPolicy` | Backoff and the total time to keep trying | 5 seconds initial delay, `1.5` multiplier, `0.5` jitter, 30 seconds cap, 5 minutes in total |
+| Method of `QueuePolicy`              | Sets                                                                                                   | Default                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `withCapacityBytes`                  | The most encoded bytes the queue holds                                                                 | 64 MiB                                                                                      |
+| `withConsumers`                      | How many requests are exported at a time                                                               | 10                                                                                          |
+| `withOverflow`                       | What a [full queue](#overflow) does                                                                    | `FAIL`                                                                                      |
+| `withBatch(BatchPolicy)`             | Request size, longest wait, and partition headers. `withoutBatching()` turns [batching](#batching) off | Ready at 1 MiB or after 200 milliseconds, at most 4 MiB, no partitioning                    |
+| `withRedelivery(RedeliveryPolicy)`   | Backoff and the total time to keep trying. `withoutRedelivery()` attempts each request once            | 5 seconds initial delay, `1.5` multiplier, `0.5` jitter, 30 seconds cap, 5 minutes in total |
+| `withPersistence(PersistencePolicy)` | The directory that keeps the queue [on disk](#persistence)                                             | In memory                                                                                   |
 
-This exporter holds up to 256 MiB per signal and waits up to one second to build requests of at least 2 MiB:
+This exporter holds up to 256 MiB per signal, waits up to one second to build requests of at least 2 MiB, and keeps trying for ten minutes:
 
 ```java
-import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
-import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import dev.nthings.otlp4j.transport.OtlpExporter;
 import java.time.Duration;
-import java.util.List;
 
 var mib = 1024L * 1024;
-var config = OtlpExporterConfig.builder()
-        .endpoint("backend.example.com", 4317)
-        .queue(new DeliveryQueuePolicy(256 * mib, 10, OverflowPolicy.FAIL,
-                new BatchPolicy(2 * mib, 4 * mib, Duration.ofSeconds(1), List.of()), null))
-        .redelivery(new RedeliveryPolicy(
-                new BackoffPolicy(Duration.ofSeconds(2), 1.5, 0.5, Duration.ofSeconds(20)),
-                Duration.ofMinutes(10)))
-        .build();
+var exporter = OtlpExporter.grpc("http://backend.example.com:4317")
+        .withQueue(QueuePolicy.defaults()
+                .withCapacityBytes(256 * mib)
+                .withBatch(BatchPolicy.defaults()
+                        .withBytes(2 * mib, 4 * mib)
+                        .withFlushTimeout(Duration.ofSeconds(1)))
+                .withRedelivery(RedeliveryPolicy.defaults().withMaxElapsed(Duration.ofMinutes(10))));
 ```
 
 ### Export without a queue
 
-With `noQueue()` the graph exporter exports synchronously and nothing redelivers: the [sender sees](receiving.md#responses) every failure of the destination. An owned `OtlpExporter` from `OtlpExporter.builder()` has no queue: its caller gets the result of the bounded export and decides what to do with it.
+With `withoutQueue()` on the exporter, the sender waits for the export and [sees](receiving.md#responses) every failure of the destination. Nothing redelivers. An [`OtlpClient`](transport.md#use-a-client-or-server-without-a-gateway) never has a queue.
 
 ## Capacity
 
@@ -63,43 +61,43 @@ stateDiagram-v2
     note right of Ready: Accepts payloads up to maxBytes
 ```
 
-| Goal | Setting |
-| --- | --- |
-| Export at once, and merge only under load | `minBytes` of `1` |
+| Goal                                           | Setting                              |
+| ---------------------------------------------- | ------------------------------------ |
+| Export at once, and merge only under load      | `minBytes` of `1`                    |
 | Fewer, larger requests from many small senders | Higher `minBytes` and `flushTimeout` |
-| Stay under the destination's request limit | `maxBytes` at or below that limit |
-| One request per submission | `null` batch policy |
+| Stay under the destination's request limit     | `maxBytes` at or below that limit    |
+| One request per submission                     | `withoutBatching()`                  |
 
 With the defaults, a gateway with little traffic exports a payload up to 200 milliseconds after acknowledging it. A flush or shutdown exports a batch that is still filling at once.
 
-**Size limits.** A submission above `maxBytes` is split into several requests, admitted together or not at all. The exporter's `maxRequestBytes` applies when it is lower than `maxBytes`. A single span, data point, log record, or profile cannot be split. An item above `maxRequestBytes` that arrives alone is refused permanently, so its sender is told. One that arrives beside smaller items is lost at export and reported, and the others are delivered. Without batching nothing is split, so a submission above `maxRequestBytes` is refused permanently.
+**Size limits.** A submission above `maxBytes` is split into several requests, admitted together or not at all. The exporter's limit on a request, `withMaxRequestBytes`, applies when it is lower than `maxBytes`. A single span, data point, log record, or profile cannot be split. An item above that limit that arrives alone is refused permanently, so its sender is told. One that arrives beside smaller items is lost at export and reported, and the others are delivered. Without batching nothing is split, so a submission above the limit is refused permanently.
 
 **Splitting cost.** Each part repeats its resource, scope, and shared profile dictionary entries. When those nearly fill `maxBytes`, the parts would dwarf the submission. A split that would weigh more than 64 times the submission is not made, and the submission is exported whole.
 
 **Shared outcome.** A merged request succeeds, fails, and is redelivered as one. A destination that rejects it permanently because of one submission rejects the others in it too.
 
-**Partitions.** `metadataKeys` lists the client headers that keep submissions apart. Only submissions with equal values for those headers share a request. An absent header, an empty value list, and different values are distinct partitions. This compares request metadata, not resource attributes. The partition headers reach a custom exporter through `ConsumeContext`. The OTLP exporter also partitions by the headers it [forwards](exporting.md#forward-client-headers), so list a header in `metadataKeys` only to separate requests without telling the destination why.
+**Partitions.** `withMetadataKeys` on the batch policy lists the client headers that keep submissions apart. Only submissions with equal values for those headers share a request. An absent header, an empty value list, and different values are distinct partitions. This compares request metadata, not resource attributes. The partition headers reach a custom exporter through `ConsumeContext`. The OTLP exporter also partitions by the headers it [forwards](exporting.md#forward-client-headers), so list a header there only to separate requests without telling the destination why.
 
 ## Redelivery
 
-| Outcome of an attempt | Redelivery |
-| --- | --- |
-| `Accepted` | Done |
-| `Partial` | Done: redelivering would send the accepted items twice |
-| `Rejected` with `PERMANENT` | Lost at once |
+| Outcome of an attempt       | Redelivery                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------ |
+| `Accepted`                  | Done                                                                                 |
+| `Partial`                   | Done: redelivering would send the accepted items twice                               |
+| `Rejected` with `PERMANENT` | Lost at once                                                                         |
 | `Rejected` with `RETRYABLE` | Wait for the larger of the jittered backoff and the retry-after hint, then try again |
 
-The queue gives up a request as soon as the next wait would pass the budget, so a hint longer than the remaining budget gives up immediately. A budget of `ChronoUnit.FOREVER.getDuration()` never gives up: the queue then holds its data until the destination returns, and the overflow policy decides what happens to the telemetry that no longer fits. A redelivering request occupies its worker, which keeps concurrency within the consumer count. A flush waits for a redelivering request, up to the flush deadline.
+The queue gives up a request as soon as the next wait would pass the budget, so a hint longer than the remaining budget gives up immediately. A policy `withoutTimeLimit()` never gives up: the queue then holds its data until the destination returns, and the overflow policy decides what happens to the telemetry that no longer fits. A redelivering request occupies its worker, which keeps concurrency within the consumer count. A flush waits for a redelivering request, up to the flush deadline.
 
 ## Overflow
 
 A refusal belongs to the caller it is returned to, so it is not a loss.
 
-| Overflow policy | A full queue | Accounting |
-| --- | --- | --- |
-| `FAIL` | Returns a retryable refusal with a retry-after hint; the sender sees `503` or `UNAVAILABLE` | Counted in `otlp4j.exporter.queue.refused.items`; not in the flush report |
-| `DROP_NEWEST` | Discards the arriving payload and acknowledges it | A loss |
-| `DROP_OLDEST` | Evicts the oldest waiting payloads until the arriving one fits, and acknowledges it. Discards the arriving payload when requests being exported leave no room for it | A loss |
+| Overflow policy | A full queue                                                                                                                                                         | Accounting                                                                |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `FAIL`          | Returns a retryable refusal with a retry-after hint; the sender sees `503` or `UNAVAILABLE`                                                                          | Counted in `otlp4j.exporter.queue.refused.items`; not in the flush report |
+| `DROP_NEWEST`   | Discards the arriving payload and acknowledges it                                                                                                                    | A loss                                                                    |
+| `DROP_OLDEST`   | Evicts the oldest waiting payloads until the arriving one fits, and acknowledges it. Discards the arriving payload when requests being exported leave no room for it | A loss                                                                    |
 
 A queue that has stopped accepting returns a retryable shutdown refusal and records nothing.
 
@@ -114,23 +112,18 @@ A queue is in memory unless its policy has a `PersistencePolicy`, and a process 
 This exporter holds up to 10 GiB per signal and keeps trying until the destination returns:
 
 ```java
-import dev.nthings.otlp4j.core.policy.BatchPolicy;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
-import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.policy.PersistencePolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import dev.nthings.otlp4j.transport.OtlpExporter;
 import java.nio.file.Path;
-import java.time.temporal.ChronoUnit;
 
 var gib = 1024L * 1024 * 1024;
-var config = OtlpExporterConfig.builder()
-        .endpoint("backend.example.com", 4317)
-        .queue(new DeliveryQueuePolicy(10 * gib, 10, OverflowPolicy.FAIL, BatchPolicy.defaults(),
-                PersistencePolicy.in(Path.of("/var/lib/my-gateway/queues"))))
-        .redelivery(new RedeliveryPolicy(
-                RedeliveryPolicy.defaults().backoff(), ChronoUnit.FOREVER.getDuration()))
-        .build();
+var exporter = OtlpExporter.grpc("http://backend.example.com:4317")
+        .withQueue(QueuePolicy.defaults()
+                .withCapacityBytes(10 * gib)
+                .withRedelivery(RedeliveryPolicy.defaults().withoutTimeLimit())
+                .withPersistence(PersistencePolicy.in(Path.of("/var/lib/my-gateway/queues"))));
 ```
 
 The disk replaces the memory queue; it is not an overflow area behind it. Batching, partitions, redelivery, and overflow work the same way.
@@ -155,24 +148,24 @@ The heap holds about 100 bytes for each waiting submission, plus the requests be
 
 ### What survives
 
-| Event | What happens to acknowledged telemetry |
-| --- | --- |
-| The process crashes or is killed | The next start delivers it |
-| The machine crashes or loses power | With `fsync`, the next start delivers it. Without, the most recent writes can be lost |
-| Shutdown | It stays on disk for the next start. Call `flush` first to deliver it before stopping |
-| The redelivery budget runs out, or the destination rejects it permanently | Lost, as with a queue in memory |
-| The disk is full or fails to write | It is safe. New submissions are refused retryably, so their senders keep them |
-| A stored payload is damaged | That payload is lost and reported; the others are delivered |
+| Event                                                                     | What happens to acknowledged telemetry                                                |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| The process crashes or is killed                                          | The next start delivers it                                                            |
+| The machine crashes or loses power                                        | With `fsync`, the next start delivers it. Without, the most recent writes can be lost |
+| Shutdown                                                                  | It stays on disk for the next start. Call `flush` first to deliver it before stopping |
+| The redelivery budget runs out, or the destination rejects it permanently | Lost, as with a queue in memory                                                       |
+| The disk is full or fails to write                                        | It is safe. New submissions are refused retryably, so their senders keep them         |
+| A stored payload is damaged                                               | That payload is lost and reported; the others are delivered                           |
 
-`PersistencePolicy.in(directory)` leaves `fsync` off, so an acknowledgement costs a write to the operating system's cache. With `fsync` it waits for the storage device, and concurrent senders share that wait. Leave it off unless losing the last moments before a machine failure is unacceptable.
+`PersistencePolicy.in(directory)` leaves `fsync` off, so an acknowledgement costs a write to the operating system's cache. `withFsync()` turns it on. An acknowledgement then waits for the storage device, and concurrent senders share that wait. Leave it off unless losing the last moments before a machine failure is unacceptable.
 
 ### Before you enable it
 
-**Redelivery budget.** The default budget of five minutes also applies to a queue on disk. To carry telemetry through a longer outage, raise the `RedeliveryPolicy` budget along with the capacity.
+**Redelivery budget.** The default budget of five minutes also applies to a queue on disk. To carry telemetry through a longer outage, raise the limit of the `RedeliveryPolicy` along with the capacity, or remove it.
 
 **Duplicates.** Delivery is at least once. A request that the destination accepted just before a crash, or whose answer had not arrived when the shutdown budget ended, is delivered again.
 
-**Restart.** Recovered telemetry is queued in the order it arrived, ahead of new submissions. It counts against the capacity and has a new redelivery budget. If you lowered the request size limit, stored payloads above it are split, unless batching is off. It is found again only under the same directory, exporter id, and signal. A `Pipeline` numbers its exporters in the order you add them (`otlp/0`, `otlp/1`), so changing that order gives each queue another exporter's telemetry. Use a [gateway](gateways.md) to name exporters.
+**Restart.** Recovered telemetry is queued in the order it arrived, ahead of new submissions. It counts against the capacity and has a new redelivery budget. If you lowered the request size limit, stored payloads above it are split, unless batching is off. It is found again only under the same directory, [exporter id](gateways.md#names-and-ids), and signal. If you rename the exporter, or the pipeline it is named after, the telemetry stays on disk without being delivered.
 
 **One owner.** One running exporter can use a queue's directory. A second one, in the same process or another, fails to start. Give each replica of an application its own directory.
 
@@ -191,4 +184,4 @@ Shutdown ends redelivery. What happens to the telemetry in the queue depends on 
 - **In memory**, a running wait ends and its request gets one last attempt, and each queued request gets one attempt.
 - **On disk**, the queue waits only for the exports already running and leaves the rest for the next start.
 
-The exporter then shuts down its wire client with the remaining budget, even when the drain ran out of time. A request in memory that does not make it is a loss, and shutdown throws to report it. A destination that never answers cannot hold shutdown past its deadline.
+The exporter then closes its connections with the remaining budget, even when the drain ran out of time. A request in memory that does not make it is a loss, and shutdown throws to report it. A destination that never answers cannot hold shutdown past its deadline.
