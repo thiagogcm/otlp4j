@@ -23,6 +23,8 @@ public interface ExporterFactory extends ComponentFactory {
     /// This factory, with exporters that finish each payload when its sender gives up. The sender still leaves at once.
     /// It is for an exporter that uses what an interruption closes, such as a `FileChannel` that requests share or the
     /// connections of a database pool. An exporter behind a queue does not need it.
+    ///
+    /// A flush and a shutdown wait for those payloads.
     default ExporterFactory uninterrupted() {
         return new UninterruptedExporterFactory(this);
     }
