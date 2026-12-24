@@ -37,6 +37,10 @@ final class ExportDelivery {
 
     DeliveryResult run(Wire.Request request) throws InterruptedException {
         for (var attempt = 1; ; attempt++) {
+            // A wire notices an interruption only once it waits for the answer, when the request may have left.
+            if (Thread.interrupted()) {
+                throw new InterruptedException("the export was abandoned before it was sent");
+            }
             var timeout = Math.min(
                     budget.remainingNanos(), TimeUnit.NANOSECONDS.convert(settings.attemptTimeout()));
             if (timeout == 0) {
