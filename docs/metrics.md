@@ -13,7 +13,7 @@ The bundled components report these instruments. An item is a span, a metric dat
 | `otlp4j.receiver.request.malformed` | Counter | `{request}` | component, signal | Requests the receiver could not decode |
 | `otlp4j.receiver.admission.rejected` | Counter | `{request}` | component | Requests refused at [admission](receiving.md#admission-and-size-limits) |
 | `otlp4j.receiver.admission.in_flight.requests` | Gauge | `{request}` | component | Requests in flight |
-| `otlp4j.receiver.admission.in_flight.bytes` | Gauge | `By` | component | Decompressed request bytes in flight |
+| `otlp4j.receiver.admission.in_flight.bytes` | Gauge | `By` | component | Request bytes in flight, from the first that arrives |
 | `otlp4j.processor.dropped.items` | Counter | `{item}` | component, signal | Items the [filter](components.md#filtering-and-routing) or a [sampler](sampling.md) discarded |
 | `otlp4j.processor.refused.items` | Counter | `{item}` | component, signal | Items the [memory limiter](components.md#memory-limiting) or a full [tail sampler](sampling.md#delivery) refused |
 | `otlp4j.sampler.traces` | Counter | `{trace}` | component, signal, rule, decision | Traces that a rule of a [tail sampler](sampling.md#rules) decided about |

@@ -147,6 +147,17 @@ class HttpReceiverWireTest {
         }
     }
 
+    @DisplayName("a client that waits for the go-ahead gets the refusal in its place, and the connection is closed")
+    @Test
+    void refusedBeforeTheBody() throws Exception {
+        try (var client = new Client(serve(RECEIVER).port())) {
+            client.send(head("/v1/unknown", "Content-Length: " + TRACE.length, "Expect: 100-continue"));
+
+            assertThat(client.receive().status()).isEqualTo(404);
+            assertThat(client.isClosedByServer()).isTrue();
+        }
+    }
+
     @DisplayName("bytes that are not HTTP get 400, and the connection is closed")
     @Test
     void notHttp() throws Exception {

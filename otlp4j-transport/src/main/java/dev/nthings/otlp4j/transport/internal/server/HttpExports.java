@@ -2,10 +2,9 @@ package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.transport.internal.protocol.OtlpHttpPaths;
-import io.netty.buffer.ByteBufUtil;
-import io.netty.handler.codec.http.FullHttpRequest;
 import io.netty.handler.codec.http.HttpMessage;
 import io.netty.handler.codec.http.HttpMethod;
+import io.netty.handler.codec.http.HttpRequest;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
 import io.netty.handler.codec.http.QueryStringDecoder;
@@ -25,14 +24,14 @@ import org.jspecify.annotations.Nullable;
 /// Reads OTLP/HTTP requests: which endpoint serves one, or why none does, and what is in its body.
 final class HttpExports {
 
-    /// A request as it goes to an endpoint, or the answer that refuses it.
+    /// A request that an endpoint admitted, or the answer that refuses it.
     sealed interface Opened {
 
         record Refused(HttpAnswer answer) implements Opened {}
 
         /// @param headers the request headers by lower-case name
-        /// @param body    the body as it was received, perhaps compressed
-        record Export(ExportEndpoint<?> endpoint, Map<String, List<String>> headers, byte[] body)
+        /// @param permit  reserves room for the body, and is closed once the request is served or given up
+        record Export(ExportEndpoint<?> endpoint, Map<String, List<String>> headers, AdmissionControl.Permit permit)
                 implements Opened {}
     }
 
@@ -45,8 +44,8 @@ final class HttpExports {
                 .collect(Collectors.toMap(endpoint -> OtlpHttpPaths.of(endpoint.signal()), Function.identity()));
     }
 
-    /// Copies what an endpoint needs out of `request`, so that the request can be released.
-    Opened open(FullHttpRequest request) {
+    /// Finds the endpoint for a request whose body is yet to arrive, and has it admit the request.
+    Opened open(HttpRequest request) {
         var path = new QueryStringDecoder(request.uri()).rawPath();
         var endpoint = byPath.get(path);
         if (endpoint == null) {
@@ -63,18 +62,27 @@ final class HttpExports {
         }
         var headers = headers(request);
         var refusal = endpoint.refusal(headers);
-        return refusal != null
-                ? refused(HttpResponseStatus.BAD_REQUEST, refusal)
-                : new Opened.Export(endpoint, headers, ByteBufUtil.getBytes(request.content()));
+        if (refusal != null) {
+            return refused(HttpResponseStatus.BAD_REQUEST, refusal);
+        }
+        if (HttpUtil.getContentLength(request, 0L) > settings.maxRequestBytes()) {
+            return new Opened.Refused(tooLarge());
+        }
+        try {
+            return new Opened.Export(endpoint, headers, endpoint.admit());
+        } catch (AtCapacityException e) {
+            return new Opened.Refused(HttpAnswer.of(endpoint.atCapacity()));
+        }
     }
 
     /// Inflates the body when it is compressed, as far as the receiver has room, and has the endpoint serve it.
     ///
+    /// @param received  the body as it was received
     /// @param abandoned completes when nobody waits for the answer any more
-    HttpAnswer run(Opened.Export export, WireEncoding encoding, CompletionStage<?> abandoned) {
+    HttpAnswer run(Opened.Export export, byte[] received, WireEncoding encoding, CompletionStage<?> abandoned) {
         var endpoint = export.endpoint();
-        try (var permit = endpoint.admit()) {
-            var body = export.body();
+        try (var permit = export.permit()) {
+            var body = received;
             if (isGzip(export.headers())) {
                 var max = settings.maxRequestBytes();
                 try (var inflated = permit.reserving(new GZIPInputStream(new ByteArrayInputStream(body)))) {
@@ -83,8 +91,6 @@ final class HttpExports {
                         return tooLarge();
                     }
                 }
-            } else {
-                permit.reserve(body.length);
             }
             return HttpAnswer.of(
                     endpoint.serve(export.headers(), body, encoding, settings.requestTimeout(), abandoned));
@@ -93,6 +99,8 @@ final class HttpExports {
         } catch (IOException e) {
             return HttpAnswer.error(
                     HttpResponseStatus.BAD_REQUEST, "could not read the request body: " + e.getMessage());
+        } catch (Error failure) {
+            return HttpAnswer.of(endpoint.failed(failure));
         }
     }
 
@@ -118,7 +126,7 @@ final class HttpExports {
                 .anyMatch(encoding -> encoding.toLowerCase(Locale.ROOT).contains("gzip"));
     }
 
-    private static Map<String, List<String>> headers(FullHttpRequest request) {
+    private static Map<String, List<String>> headers(HttpRequest request) {
         var headers = new HashMap<String, List<String>>();
         for (var header : request.headers()) {
             headers.computeIfAbsent(header.getKey().toLowerCase(Locale.ROOT), _ -> new ArrayList<>())

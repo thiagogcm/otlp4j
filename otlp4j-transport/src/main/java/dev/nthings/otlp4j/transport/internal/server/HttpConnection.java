@@ -1,22 +1,15 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.codec.WireEncoding;
-import dev.nthings.otlp4j.transport.internal.server.HttpExports.Opened;
+import dev.nthings.otlp4j.transport.internal.server.HttpArrivals.Arrived;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
-import io.netty.handler.codec.http.FullHttpRequest;
-import io.netty.handler.codec.http.HttpMessage;
-import io.netty.handler.codec.http.HttpObjectAggregator;
-import io.netty.handler.codec.http.HttpRequest;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpServerCodec;
-import io.netty.handler.codec.http.HttpUtil;
-import io.netty.handler.codec.http.LastHttpContent;
 import io.netty.handler.timeout.IdleStateEvent;
 import io.netty.handler.timeout.IdleStateHandler;
-import io.netty.util.ReferenceCountUtil;
 import io.netty.util.concurrent.Future;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -40,10 +33,6 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
 
     /// Tells a connection that the server is draining.
     private enum Drain { INSTANCE }
-
-    /// Stands in for a request whose body exceeds the limit. The rest of that body is discarded, not
-    /// cut off: a client that is still sending would miss the answer and send the same request again.
-    private record Oversized(boolean keepAlive, WireEncoding encoding) {}
 
     /// One request, from the moment it is served until it is answered.
     private static final class Exchange {
@@ -70,15 +59,16 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
         }
     }
 
+    private final HttpArrivals arrivals;
     private final HttpExports exports;
     private final Duration limit;
     private final BooleanSupplier draining;
-    private final Queue<Object> waiting = new ArrayDeque<>();
+    private final Queue<Arrived> waiting = new ArrayDeque<>();
     private @Nullable Exchange current;
-    private boolean arriving;
     private boolean closing;
 
-    private HttpConnection(HttpExports exports, Duration limit, BooleanSupplier draining) {
+    private HttpConnection(HttpArrivals arrivals, HttpExports exports, Duration limit, BooleanSupplier draining) {
+        this.arrivals = arrivals;
         this.exports = exports;
         this.limit = limit;
         this.draining = draining;
@@ -88,67 +78,17 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
     ///
     /// @param draining whether the server takes no more requests
     static void open(Channel channel, HttpExports exports, ReceiverSettings settings, BooleanSupplier draining) {
-        var connection = new HttpConnection(exports, settings.requestTimeout(), draining);
+        var arrivals = new HttpArrivals(exports, settings);
         channel.pipeline().addLast(
                 new HttpServerCodec(),
-                connection.new Arrival(),
-                new Aggregator(settings.maxRequestBytes()),
+                arrivals,
                 new IdleStateHandler(0, 0, IDLE_SECONDS),
-                connection);
+                new HttpConnection(arrivals, exports, settings.requestTimeout(), draining));
     }
 
     /// Has the connection on `channel` close once it has answered the requests that have begun to arrive.
     static void drain(Channel channel) {
         channel.pipeline().fireUserEventTriggered(Drain.INSTANCE);
-    }
-
-    /// Follows a request from its first byte to its last, and closes the connection of a client that
-    /// takes too long to send one.
-    private final class Arrival extends ChannelInboundHandlerAdapter {
-
-        private @Nullable Future<?> timer;
-
-        @Override
-        public void channelRead(ChannelHandlerContext ctx, Object message) {
-            if (message instanceof HttpRequest) {
-                // The one before never arrives in full when it was refused at its `Expect` header.
-                arrived();
-                arriving = true;
-                timer = ctx.executor().schedule(() -> ctx.close(), limit.toNanos(), TimeUnit.NANOSECONDS);
-            }
-            if (message instanceof LastHttpContent) {
-                arrived();
-            }
-            ctx.fireChannelRead(message);
-        }
-
-        @Override
-        public void channelInactive(ChannelHandlerContext ctx) {
-            arrived();
-            ctx.fireChannelInactive();
-        }
-
-        private void arrived() {
-            arriving = false;
-            if (timer != null) {
-                timer.cancel(false);
-                timer = null;
-            }
-        }
-    }
-
-    /// Collects the body of each request, and hands an oversized one on to be answered in its turn.
-    private static final class Aggregator extends HttpObjectAggregator {
-
-        Aggregator(int maxBytes) {
-            super(maxBytes);
-        }
-
-        @Override
-        protected void handleOversizedMessage(ChannelHandlerContext ctx, HttpMessage oversized) {
-            ctx.fireChannelRead(
-                    new Oversized(HttpUtil.isKeepAlive(oversized), HttpExports.answerEncoding(oversized)));
-        }
     }
 
     @Override
@@ -161,8 +101,16 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object message) {
-        waiting.add(message);
+        waiting.add((Arrived) message);
         serveWaiting(ctx);
+    }
+
+    @Override
+    public void channelReadComplete(ChannelHandlerContext ctx) {
+        // The rest of a refused request may have come in after the drain event.
+        if (draining.getAsBoolean() && !closing && isIdle()) {
+            ctx.close();
+        }
     }
 
     @Override
@@ -175,47 +123,24 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
     /// away is noticed, and stops once another request waits.
     private void serveWaiting(ChannelHandlerContext ctx) {
         while (current == null && !closing && !waiting.isEmpty() && ctx.channel().isWritable()) {
-            var message = waiting.remove();
-            try {
-                serve(ctx, message);
-            } finally {
-                ReferenceCountUtil.release(message);
+            var request = waiting.remove();
+            current = new Exchange(request.keepAlive(), request.encoding());
+            switch (request) {
+                case Arrived.Refused refused -> respond(ctx, current, refused.answer());
+                case Arrived.Complete complete -> run(ctx, current, complete);
             }
         }
         ctx.channel().config().setAutoRead(waiting.isEmpty() && ctx.channel().isWritable());
     }
 
-    private void serve(ChannelHandlerContext ctx, Object message) {
-        switch (message) {
-            case Oversized(var keepAlive, var encoding) -> {
-                current = new Exchange(keepAlive, encoding);
-                respond(ctx, current, exports.tooLarge());
-            }
-            // What follows a broken request on the connection cannot be made out.
-            case FullHttpRequest broken when broken.decoderResult().isFailure() -> {
-                current = new Exchange(false, HttpExports.answerEncoding(broken));
-                respond(ctx, current, HttpAnswer.error(HttpResponseStatus.BAD_REQUEST,
-                        "malformed HTTP request: " + broken.decoderResult().cause().getMessage()));
-            }
-            case FullHttpRequest request -> {
-                current = new Exchange(HttpUtil.isKeepAlive(request), HttpExports.answerEncoding(request));
-                switch (exports.open(request)) {
-                    case Opened.Refused(var answer) -> respond(ctx, current, answer);
-                    case Opened.Export export -> run(ctx, current, export);
-                }
-            }
-            default -> throw new IllegalStateException("unexpected message: " + message);
-        }
-    }
-
-    private void run(ChannelHandlerContext ctx, Exchange exchange, Opened.Export export) {
+    private void run(ChannelHandlerContext ctx, Exchange exchange, Arrived.Complete request) {
         exchange.timer = ctx.executor().schedule(() -> {
             exchange.abandoned.complete(null);
             finish(ctx, exchange, HttpAnswer.error(
                     HttpResponseStatus.SERVICE_UNAVAILABLE, "the request took longer than " + limit));
         }, limit.toNanos(), TimeUnit.NANOSECONDS);
         Thread.ofVirtual().name("otlp-http-request").start(() -> {
-            var answer = exports.run(export, exchange.encoding, exchange.abandoned);
+            var answer = exports.run(request.export(), request.body(), exchange.encoding, exchange.abandoned);
             ctx.executor().execute(() -> finish(ctx, exchange, answer));
         });
     }
@@ -240,10 +165,14 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
 
     @Override
     public void userEventTriggered(ChannelHandlerContext ctx, Object event) {
-        var idle = event instanceof IdleStateEvent || event == Drain.INSTANCE && !arriving;
-        if (idle && current == null) {
+        if ((event instanceof IdleStateEvent || event == Drain.INSTANCE) && isIdle()) {
             ctx.close();
         }
+    }
+
+    /// Whether no request is arriving or being served. One that waits for its turn follows one that is served.
+    private boolean isIdle() {
+        return current == null && !arrivals.isArriving();
     }
 
     @Override
@@ -254,7 +183,11 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
             current.abandoned.complete(null);
             current = null;
         }
-        waiting.forEach(ReferenceCountUtil::release);
+        for (var request : waiting) {
+            if (request instanceof Arrived.Complete complete) {
+                complete.export().permit().close();
+            }
+        }
         waiting.clear();
     }
 

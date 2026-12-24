@@ -32,6 +32,11 @@ record HttpAnswer(HttpResponseStatus status, Function<WireEncoding, byte[]> body
         return error(status, message, null);
     }
 
+    /// The answer to what is not HTTP.
+    static HttpAnswer malformed(Throwable cause) {
+        return error(HttpResponseStatus.BAD_REQUEST, "malformed HTTP request: " + cause.getMessage());
+    }
+
     static HttpAnswer of(Reply reply) {
         return switch (reply) {
             case Reply.Answered(var response) -> new HttpAnswer(HttpResponseStatus.OK, _ -> response, null);

@@ -42,13 +42,14 @@ import org.slf4j.LoggerFactory;
 /// | [Reply.Refused] | `UNAVAILABLE` with pushback when retryable, else `INVALID_ARGUMENT` or `INTERNAL` |
 /// | None within the time limit | `DEADLINE_EXCEEDED` |
 ///
-/// grpc-java itself answers `RESOURCE_EXHAUSTED` to an oversized message. Requests run on virtual
-/// threads, so neither a blocking consumer nor a large parse holds up a connection's event loop.
+/// grpc-java itself answers `RESOURCE_EXHAUSTED` to an oversized message. A call that finds no room for its message
+/// ends while the message is still arriving. Requests run on virtual threads, so neither a blocking consumer nor a
+/// large parse holds up a connection's event loop.
 final class GrpcServer implements WireServer {
 
     private static final Logger log = LoggerFactory.getLogger(GrpcServer.class);
 
-    /// Leaves the message unread, as a stream that decompresses it. The call reads it once it is admitted, and
+    /// Leaves the message unread, as a stream that decompresses it. The call reads it as far as there is room, and
     /// knows the status for a failure, which grpc-java would turn into `UNKNOWN` here.
     private static final MethodDescriptor.Marshaller<InputStream> REQUEST = new MethodDescriptor.Marshaller<>() {
         @Override
@@ -79,6 +80,7 @@ final class GrpcServer implements WireServer {
     GrpcServer(ReceiverSettings settings, List<ExportEndpoint<?>> endpoints) {
         var builder = NettyServerBuilder.forAddress(WireServer.bindAddress(settings))
                 .maxInboundMessageSize(settings.maxRequestBytes())
+                .addStreamTracerFactory(GrpcArrival.FACTORY)
                 .executor(Executors.newThreadPerTaskExecutor(
                         Thread.ofVirtual().name("otlp-grpc-request").factory()));
         var tls = NettyTls.server(settings.tls(), settings.clientAuth(), GrpcSslContexts::configure);
@@ -181,6 +183,20 @@ final class GrpcServer implements WireServer {
             });
             // `onCancel` would come only after `onMessage` returns, which waits for the consumer.
             Context.current().addListener(_ -> answer.cancel(false), Runnable::run);
+            AdmissionControl.Permit permit;
+            try {
+                permit = endpoint.admit();
+            } catch (AtCapacityException e) {
+                answer.complete(Answer.of(endpoint.atCapacity()));
+                return new ServerCall.Listener<>() {};
+            }
+            GrpcArrival.current().onBytes(received -> {
+                try {
+                    permit.reserve(received);
+                } catch (AtCapacityException e) {
+                    answer.complete(Answer.of(endpoint.atCapacity()));
+                }
+            });
             // One more than an export call carries, so that grpc-java sees a second one and ends the call.
             call.request(2);
             return new ServerCall.Listener<>() {
@@ -189,7 +205,7 @@ final class GrpcServer implements WireServer {
                 @Override
                 public void onMessage(InputStream message) {
                     if (!answer.isDone()) {
-                        answer.complete(serve(message, headers, budget, abandoned));
+                        answer.complete(serve(message, headers, permit, budget, abandoned));
                     }
                 }
 
@@ -199,13 +215,25 @@ final class GrpcServer implements WireServer {
                     answer.complete(Answer.error(
                             Status.INVALID_ARGUMENT.withDescription("the export call carried no message")));
                 }
+
+                // One of these two ends every call, also one whose message never came.
+
+                @Override
+                public void onComplete() {
+                    permit.close();
+                }
+
+                @Override
+                public void onCancel() {
+                    permit.close();
+                }
             };
         }
 
         /// Reads the message, as far as the receiver has room, and has the endpoint serve it.
-        private Answer serve(InputStream message, Map<String, List<String>> headers, Duration budget,
-                CompletionStage<?> abandoned) {
-            try (var permit = endpoint.admit()) {
+        private Answer serve(InputStream message, Map<String, List<String>> headers, AdmissionControl.Permit permit,
+                Duration budget, CompletionStage<?> abandoned) {
+            try (permit) {
                 byte[] body;
                 try (var decompressed = permit.reserving(message)) {
                     body = decompressed.readAllBytes();
@@ -220,6 +248,8 @@ final class GrpcServer implements WireServer {
                 return Answer.error(Status.INVALID_ARGUMENT
                         .withDescription("could not read the request message: " + e.getMessage())
                         .withCause(e));
+            } catch (Error failure) {
+                return Answer.of(endpoint.failed(failure));
             }
         }
 

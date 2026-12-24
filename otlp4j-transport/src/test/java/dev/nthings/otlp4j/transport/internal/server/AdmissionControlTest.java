@@ -54,7 +54,7 @@ class AdmissionControlTest {
         var growing = admission.admit();
         growing.reserve(40);
 
-        assertRefused(() -> growing.reserve(1));
+        assertRefused(() -> growing.reserve(41));
 
         assertThat(admission.inFlightRequests()).isEqualTo(1);
         assertThat(admission.inFlightBytes()).isEqualTo(60);
@@ -73,13 +73,30 @@ class AdmissionControlTest {
         first.reserve(50);
         second.reserve(50);
 
-        assertRefused(() -> first.reserve(50));
+        assertRefused(() -> first.reserve(100));
         second.reserve(10_000);
 
-        assertThat(admission.inFlightBytes()).isEqualTo(10_050);
+        assertThat(admission.inFlightBytes()).isEqualTo(10_000);
         assertRefused(admission::admit);
         second.close();
         admission.admit().close();
+    }
+
+    @DisplayName("reading a body reserves no room beyond what its arrival did, unless it grows")
+    @Test
+    void readingCountsTheArrivedBytesOnce() throws Exception {
+        var admission = admission(0, 100);
+        var permit = admission.admit();
+        permit.reserve(30);
+        var body = permit.reserving(new ByteArrayInputStream(new byte[70]));
+
+        body.readNBytes(30);
+        assertThat(admission.inFlightBytes()).isEqualTo(30);
+        body.readAllBytes();
+        assertThat(admission.inFlightBytes()).isEqualTo(70);
+        permit.close();
+        permit.reserve(80);
+        assertThat(admission.inFlightBytes()).isZero();
     }
 
     @DisplayName("a body is read no further than there is room for it")
