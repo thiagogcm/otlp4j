@@ -3,6 +3,8 @@ package dev.nthings.otlp4j.service;
 import dev.nthings.otlp4j.core.component.Component;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.component.Processor;
+import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
@@ -66,9 +68,16 @@ final class GraphAssembler {
             case ConnectorHandle<?, ?> connector -> connector(connector);
         }).toList());
         for (var stage : pipeline.stages().reversed()) {
-            next = register(stage.key(), stage.factory().create(context(stage.id()), signal, next));
+            next = register(stage.key(), processor(stage, signal, next));
         }
         heads.put(pipeline.id(), next);
+    }
+
+    /// Creates the processor of one stage, whose factory takes the batches of the pipeline: [PipelineBuilder#via] makes
+    /// sure of it.
+    @SuppressWarnings("unchecked")
+    private <T extends SignalData> Processor<T> processor(Stage stage, Signal<T> signal, Downstream<T> next) {
+        return ((ProcessorFactory<T>) stage.factory()).create(context(stage.id()), signal, next);
     }
 
     private void receiver(ReceiverHandle receiver) {

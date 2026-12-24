@@ -50,22 +50,22 @@ public final class PipelineBuilder<T extends SignalData> {
 
     /// Lets through the batches `predicate` accepts. The others are accepted from their sender and dropped.
     public PipelineBuilder<T> filter(Predicate<? super T> predicate) {
-        return via(FunctionStage.filter(id.signal(), predicate));
+        return via(FunctionStage.filter(predicate));
     }
 
     /// Replaces each batch with what `transform` returns for it, which must not be null.
     public PipelineBuilder<T> map(UnaryOperator<T> transform) {
-        return via(FunctionStage.map(id.signal(), transform));
+        return via(FunctionStage.map(transform));
     }
 
     /// Adds a processor, named after the pipeline: `type/traces`, and `type/traces/2` for a second one of the type.
-    public PipelineBuilder<T> via(ProcessorFactory factory) {
+    public PipelineBuilder<T> via(ProcessorFactory<? super T> factory) {
         var ofType = stages.stream().filter(stage -> stage.id().type().equals(factory.type())).count();
         return via(ofType == 0 ? id.toString() : id + "/" + (ofType + 1), factory);
     }
 
     /// Adds a processor under a name of its own, which its metrics and logs carry.
-    public PipelineBuilder<T> via(String name, ProcessorFactory factory) {
+    public PipelineBuilder<T> via(String name, ProcessorFactory<? super T> factory) {
         var stage = new Stage(new ComponentId(factory.type(), name), factory);
         owner.claim(stage.key());
         stages.add(stage);

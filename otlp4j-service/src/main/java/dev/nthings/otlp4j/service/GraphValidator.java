@@ -47,11 +47,6 @@ final class GraphValidator {
                 unsupported(DiagnosticCode.RECEIVER_SIGNAL_UNSUPPORTED, receiver.key(), pipeline);
             }
         }
-        for (var stage : pipeline.stages()) {
-            if (!stage.factory().supports(pipeline.signal())) {
-                unsupported(DiagnosticCode.PROCESSOR_SIGNAL_UNSUPPORTED, stage.key(), pipeline);
-            }
-        }
         for (var sink : pipeline.sinks()) {
             if (sink instanceof ExporterHandle exporter && !exporter.factory().supports(pipeline.signal())) {
                 unsupported(DiagnosticCode.EXPORTER_SIGNAL_UNSUPPORTED, exporter.key(), pipeline);

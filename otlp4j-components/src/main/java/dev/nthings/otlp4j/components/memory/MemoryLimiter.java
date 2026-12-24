@@ -23,7 +23,7 @@ import java.time.Duration;
 /// @param checkInterval how often the heap is measured, positive
 /// @param retryAfter    the wait to ask of a refused client, positive
 public record MemoryLimiter(long limitBytes, Duration checkInterval, Duration retryAfter)
-        implements ProcessorFactory {
+        implements ProcessorFactory<SignalData> {
 
     /// @throws IllegalArgumentException when a value is not positive
     public MemoryLimiter {
@@ -62,7 +62,8 @@ public record MemoryLimiter(long limitBytes, Duration checkInterval, Duration re
     }
 
     @Override
-    public <T extends SignalData> Processor<T> create(ComponentContext ctx, Signal<T> signal, Downstream<T> next) {
+    public Processor<SignalData> create(
+            ComponentContext ctx, Signal<SignalData> signal, Downstream<SignalData> next) {
         return new MemoryLimiterProcessor<>(ctx, signal, this, HeapGauge.retainedBytes(), next);
     }
 }

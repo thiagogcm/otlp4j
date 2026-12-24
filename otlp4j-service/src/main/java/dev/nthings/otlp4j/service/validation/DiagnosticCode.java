@@ -15,9 +15,6 @@ public enum DiagnosticCode {
     /// A receiver does not support the signal of a pipeline it feeds.
     RECEIVER_SIGNAL_UNSUPPORTED,
 
-    /// A processor does not support the signal of a pipeline it is placed in.
-    PROCESSOR_SIGNAL_UNSUPPORTED,
-
     /// An exporter does not support the signal of a pipeline it terminates.
     EXPORTER_SIGNAL_UNSUPPORTED,
 

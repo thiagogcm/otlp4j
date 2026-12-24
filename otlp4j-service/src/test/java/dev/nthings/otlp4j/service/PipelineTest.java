@@ -214,10 +214,10 @@ class PipelineTest {
     void factoryFailureCleansPreviouslyCreatedComponentsWithoutStartingThem() {
         var sink = new RecordingSink();
         var failure = new IllegalStateException("processor construction failed");
-        var broken = new ProcessorFactory() {
+        var broken = new ProcessorFactory<TracesData>() {
             @Override public String type() { return "broken"; }
-            @Override public <T extends SignalData> Processor<T> create(
-                    ComponentContext ctx, Signal<T> signal, Downstream<T> next) {
+            @Override public Processor<TracesData> create(
+                    ComponentContext ctx, Signal<TracesData> signal, Downstream<TracesData> next) {
                 throw failure;
             }
         };
