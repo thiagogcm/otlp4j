@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.model;
 
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 /// The library that produced the telemetry.
 public record InstrumentationScope(
@@ -25,6 +26,19 @@ public record InstrumentationScope(
 
     /// A copy whose attribute `key` has this value.
     public InstrumentationScope withAttribute(String key, AttributeValue value) {
-        return new InstrumentationScope(name, version, attributes.with(key, value), droppedAttributesCount);
+        return mapAttributes(attributes -> attributes.with(key, value));
+    }
+
+    /// A copy whose attribute `key` has this value.
+    public InstrumentationScope withAttribute(String key, String value) {
+        return withAttribute(key, AttributeValue.of(value));
+    }
+
+    /// Replaces the attributes with `mapper`'s result. Returns this scope when they stay the same.
+    public InstrumentationScope mapAttributes(UnaryOperator<Attributes> mapper) {
+        var mapped = mapper.apply(attributes);
+        return mapped == attributes
+                ? this
+                : new InstrumentationScope(name, version, mapped, droppedAttributesCount);
     }
 }

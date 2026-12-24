@@ -9,7 +9,7 @@ import java.util.function.UnaryOperator;
 /// A batch of profiles, grouped by [Resource] and then by [InstrumentationScope].
 ///
 /// Experimental: profiles are still `v1development` in OTLP, so this type may change in any release.
-public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
+public record ProfilesData(List<ResourceProfiles> resourceProfiles) implements SignalData {
 
     public ProfilesData {
         resourceProfiles = List.copyOf(resourceProfiles);
@@ -19,6 +19,11 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
     public static ProfilesData of(Resource resource, InstrumentationScope scope, List<Profile> profiles) {
         return new ProfilesData(
                 List.of(new ResourceProfiles(resource, "", List.of(new ScopeProfiles(scope, "", profiles)))));
+    }
+
+    /// Wraps `profiles` under one `resource` and `scope`.
+    public static ProfilesData of(Resource resource, InstrumentationScope scope, Profile... profiles) {
+        return of(resource, scope, List.of(profiles));
     }
 
     /// All profiles in the batch, as a new list. [#forEachProfile] visits them without allocating one.
@@ -48,6 +53,11 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) {
             }
         }
         return count;
+    }
+
+    @Override
+    public long itemCount() {
+        return profileCount();
     }
 
     /// Replaces every resource with `mapper`'s result, which must be non-null.
