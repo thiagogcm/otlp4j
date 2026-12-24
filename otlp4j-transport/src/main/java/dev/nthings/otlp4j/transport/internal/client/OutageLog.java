@@ -3,8 +3,8 @@ package dev.nthings.otlp4j.transport.internal.client;
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.LogThrottle;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
@@ -26,18 +26,18 @@ final class OutageLog {
     private final LogThrottle throttle = new LogThrottle();
     private final AtomicReference<@Nullable Outage> outage = new AtomicReference<>();
 
-    OutageLog(Logger log, ComponentId exporter, OtlpExporterConfig config, LongSupplier nanoTime) {
+    OutageLog(Logger log, ComponentId exporter, ExporterSettings settings, LongSupplier nanoTime) {
         this.log = log;
         this.exporter = exporter;
-        this.destination = config.host() + ":" + config.port();
+        this.destination = settings.endpoint();
         this.nanoTime = nanoTime;
     }
 
     /// Takes note of an export that ended with `result`, or null when it was cancelled.
-    void ended(@Nullable DeliveryResult result) {
+    void ended(Signal<?> signal, @Nullable DeliveryResult result) {
         switch (result) {
             case DeliveryResult.Rejected rejected when rejected.reason() == DeliveryReason.DOWNSTREAM
-                    || rejected.reason() == DeliveryReason.TIMEOUT -> failed(rejected);
+                    || rejected.reason() == DeliveryReason.TIMEOUT -> failed(signal, rejected);
             case DeliveryResult.Accepted _, DeliveryResult.Partial _ -> delivered();
             // A failure of this side says nothing about the destination.
             case DeliveryResult.Rejected _ -> { }
@@ -45,12 +45,12 @@ final class OutageLog {
         }
     }
 
-    private void failed(DeliveryResult.Rejected rejected) {
+    private void failed(Signal<?> signal, DeliveryResult.Rejected rejected) {
         var current = outage.updateAndGet(
                 known -> known != null ? known : new Outage(nanoTime.getAsLong(), new LongAdder()));
         current.failures().increment();
         throttle.warn(log).log("exporter {} could not deliver {} to {}: {} (failures in a row: {})", exporter,
-                rejected.provenance().signal(), destination, rejected.message(), current.failures().sum());
+                signal, destination, rejected.message(), current.failures().sum());
     }
 
     private void delivered() {

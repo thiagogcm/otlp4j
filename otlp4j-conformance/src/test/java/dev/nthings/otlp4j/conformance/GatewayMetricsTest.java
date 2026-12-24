@@ -1,18 +1,12 @@
 package dev.nthings.otlp4j.conformance;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.LOGS;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.METRICS;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
-import dev.nthings.otlp4j.core.policy.BackoffPolicy;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.HistogramPoint;
@@ -27,12 +21,8 @@ import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.Pipeline;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.transport.OtlpExporter;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.OtlpExporterFactory;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import dev.nthings.otlp4j.transport.OtlpReceiver;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
-import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
 import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
 import java.util.Map;
@@ -53,38 +43,25 @@ class GatewayMetricsTest {
     @EnumSource(OtlpProtocol.class)
     void gatewayMetricsReachTheBackend(OtlpProtocol protocol) throws InterruptedException {
         var gatewayMetrics = new AtomicReference<MetricsData>();
-        var backend = OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder().protocol(protocol).ephemeralPort().build())
-                .route(TRACES, (context, traces) ->
-                        DeliveryResult.accepted(new Provenance(id("backend"), ComponentKind.EXPORTER, TRACES)))
-                .route(METRICS, (context, metrics) -> {
+        var backend = OtlpReceiver.of(protocol).withAnyPort().open(SignalConsumers.none()
+                .with(TRACES, (_, _) -> DeliveryResult.accepted())
+                .with(METRICS, (_, metrics) -> {
                     gatewayMetrics.set(metrics.data());
-                    return DeliveryResult.accepted(new Provenance(id("backend"), ComponentKind.EXPORTER, METRICS));
-                })
-                .build();
+                    return DeliveryResult.accepted();
+                }));
 
-        try (backend) {
-            backend.start();
-            var builder = Gateway.builder();
-            var in = builder.receiver(id("otlp/in"), new OtlpReceiverFactory(),
-                    OtlpReceiverConfig.builder().protocol(protocol).ephemeralPort().build());
-            var out = builder.exporter(id("otlp/out"), new OtlpExporterFactory(), toward(protocol, backend.port()));
+        // Closing the gateway drains its queue, and closing the provider then exports the last values.
+        try (backend;
+                var ownMetrics = Pipeline.metrics().to(toward(protocol, backend.port())).start();
+                var meterProvider = SdkMeterProvider.builder()
+                        .registerMetricReader(PeriodicMetricReader.create(SdkExporters.metrics(ownMetrics)))
+                        .build()) {
+            var builder = Gateway.builder().reportMetrics(OpenTelemetryGatewayMetrics.create(meterProvider));
+            var in = builder.receiver("in", OtlpReceiver.of(protocol).withAnyPort());
             // Logs have no pipeline, so the gateway refuses them.
-            builder.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
-
-            try (var ownMetrics = Pipeline.builder(METRICS)
-                    .to(new OtlpExporterFactory(), toward(protocol, backend.port()))
-                    .build()) {
-                ownMetrics.start();
-                // Closing the gateway drains its queue, and closing the provider then exports the last values.
-                try (var meterProvider = SdkMeterProvider.builder()
-                                .registerMetricReader(PeriodicMetricReader.create(SdkExporters.metrics(ownMetrics)))
-                                .build();
-                        var gateway = builder.build(ComponentContext.defaults()
-                                .withMetrics(OpenTelemetryGatewayMetrics.create(meterProvider)))) {
-                    gateway.start();
-                    sendThreeSpansAndTwoLogRecords(protocol, gateway.boundPort(id("otlp/in")).orElseThrow());
-                }
+            builder.traces().from(in).to("out", toward(protocol, backend.port()));
+            try (var gateway = builder.start()) {
+                sendThreeSpansAndTwoLogRecords(protocol, gateway.port(in));
             }
         }
 
@@ -102,26 +79,19 @@ class GatewayMetricsTest {
     }
 
     private static void sendThreeSpansAndTwoLogRecords(OtlpProtocol protocol, int port) throws InterruptedException {
-        var config = toward(protocol, port).toBuilder()
-                .retryPolicy(new RetryPolicy(1, BackoffPolicy.defaults(), true))
-                .build();
-        try (var sender = OtlpExporter.builder().config(config).build().start()) {
-            assertThat(sender.export(TRACES, Fixtures.traceData(
+        try (var sender = toward(protocol, port).withRetry(RetryPolicy.none()).open()) {
+            assertThat(sender.export(Fixtures.traceData(
                             Fixtures.span("a", Span.Kind.SERVER),
                             Fixtures.span("b", Span.Kind.SERVER),
                             Fixtures.span("c", Span.Kind.SERVER)))).isInstanceOf(DeliveryResult.Accepted.class);
-            assertThat(sender.export(LOGS, Fixtures.logsData(
+            assertThat(sender.export(Fixtures.logsData(
                             Fixtures.logRecord("one", LogRecord.Severity.INFO),
                             Fixtures.logRecord("two", LogRecord.Severity.INFO)))).isInstanceOf(DeliveryResult.Rejected.class);
         }
     }
 
-    private static OtlpExporterConfig toward(OtlpProtocol protocol, int port) {
-        return OtlpExporterConfig.builder().protocol(protocol).endpoint("127.0.0.1", port).build();
-    }
-
-    private static ComponentId id(String id) {
-        return ComponentId.parse(id);
+    private static OtlpExporter toward(OtlpProtocol protocol, int port) {
+        return OtlpExporter.of(protocol).withEndpoint("http://127.0.0.1:" + port);
     }
 
     private static Attributes series(String component, String signal, String outcome) {

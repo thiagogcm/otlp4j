@@ -12,11 +12,10 @@ import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.testing.Fixtures;
+import dev.nthings.otlp4j.transport.OtlpClient;
 import dev.nthings.otlp4j.transport.OtlpExporter;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import io.grpc.Metadata;
 import io.grpc.Status;
@@ -65,7 +64,7 @@ class ExporterFailureTest {
         var answer = HttpAnswer.of(503, "Retry-After", "7");
 
         assertThat(rejected(export(answer)).retryAfter()).isEqualTo(Duration.ofSeconds(7));
-        assertThat(rejected(export(answer, config -> config.retryPolicy(IGNORING_HINTS))).retryAfter()).isNull();
+        assertThat(rejected(export(answer, exporter -> exporter.withRetry(IGNORING_HINTS))).retryAfter()).isNull();
     }
 
     @Test
@@ -97,7 +96,7 @@ class ExporterFailureTest {
         var tooLong = HttpAnswer.of(200, new byte[256], "Content-Type", HttpWireClient.PROTOBUF);
 
         assertPermanentDownstream(export(malformed));
-        assertPermanentDownstream(export(tooLong, config -> config.maxResponseBytes(16)));
+        assertPermanentDownstream(export(tooLong, exporter -> exporter.withMaxResponseBytes(16)));
     }
 
     @ParameterizedTest
@@ -110,7 +109,7 @@ class ExporterFailureTest {
         assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
         assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
         assertThat(rejected.retryAfter()).isEqualTo(Duration.ofMillis(250));
-        assertThat(rejected(export(answer, config -> config.retryPolicy(IGNORING_HINTS))).retryAfter()).isNull();
+        assertThat(rejected(export(answer, exporter -> exporter.withRetry(IGNORING_HINTS))).retryAfter()).isNull();
     }
 
     @ParameterizedTest
@@ -120,7 +119,7 @@ class ExporterFailureTest {
         var answer = grpc(Status.UNAVAILABLE, pushback(-1), afterHeaders);
 
         assertPermanentDownstream(export(answer));
-        assertPermanentDownstream(export(answer, config -> config.retryPolicy(IGNORING_HINTS)));
+        assertPermanentDownstream(export(answer, exporter -> exporter.withRetry(IGNORING_HINTS)));
     }
 
     @ParameterizedTest
@@ -156,7 +155,7 @@ class ExporterFailureTest {
     @DisplayName("a request that is too long is permanent, is not the destination's doing, and is not sent")
     void oversizedRequest(OtlpProtocol protocol) throws InterruptedException {
         try (var backend = FakeBackend.start(protocol, Answer.ACCEPTED)) {
-            var rejected = rejected(export(backend.destination().maxRequestBytes(8)));
+            var rejected = rejected(export(backend.destination().withMaxRequestBytes(8)));
 
             assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
             assertThat(rejected.reason()).isNotEqualTo(DeliveryReason.DOWNSTREAM);
@@ -170,7 +169,7 @@ class ExporterFailureTest {
     @DisplayName("a supplied header that is not valid is permanent and not the destination's doing")
     void invalidSuppliedHeader(OtlpProtocol protocol) throws InterruptedException {
         try (var backend = FakeBackend.start(protocol, Answer.ACCEPTED)) {
-            var rejected = rejected(export(backend.destination().headers(() -> Map.of("bad header", "x"))));
+            var rejected = rejected(export(backend.destination().withHeaders(() -> Map.of("bad header", "x"))));
 
             assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
             assertThat(rejected.reason()).isNotEqualTo(DeliveryReason.DOWNSTREAM);
@@ -195,7 +194,7 @@ class ExporterFailureTest {
     @DisplayName("an export without an answer in time is a retryable timeout")
     void timeout(OtlpProtocol protocol) throws InterruptedException {
         try (var backend = FakeBackend.start(protocol, Answer.NONE)) {
-            var rejected = rejected(export(backend.destination().timeout(Duration.ofMillis(300))));
+            var rejected = rejected(export(backend.destination().withTimeout(Duration.ofMillis(300))));
 
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.reason()).isEqualTo(DeliveryReason.TIMEOUT);
@@ -207,10 +206,10 @@ class ExporterFailureTest {
     @DisplayName("an export after the shutdown is a retryable rejection and not an exception")
     void exportAfterShutdown(OtlpProtocol protocol) throws Exception {
         try (var backend = FakeBackend.start(protocol, Answer.ACCEPTED);
-                var exporter = OtlpExporter.builder().config(backend.destination().build()).build().start()) {
-            exporter.shutdown(Duration.ofSeconds(2));
+                var client = backend.destination().open()) {
+            client.shutdown(Duration.ofSeconds(2));
 
-            var rejected = rejected(export(exporter));
+            var rejected = rejected(export(client));
 
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN);
@@ -218,33 +217,33 @@ class ExporterFailureTest {
     }
 
     private static DeliveryResult export(HttpAnswer answer) throws InterruptedException {
-        return export(answer, config -> config);
+        return export(answer, UnaryOperator.identity());
     }
 
-    private static DeliveryResult export(HttpAnswer answer, UnaryOperator<OtlpExporterConfig.Builder> settings) throws InterruptedException {
+    private static DeliveryResult export(HttpAnswer answer, UnaryOperator<OtlpExporter> settings) throws InterruptedException {
         try (var backend = FakeBackend.start(answer)) {
             return export(settings.apply(backend.destination()));
         }
     }
 
     private static DeliveryResult export(GrpcAnswer answer) throws InterruptedException {
-        return export(answer, config -> config);
+        return export(answer, UnaryOperator.identity());
     }
 
-    private static DeliveryResult export(GrpcAnswer answer, UnaryOperator<OtlpExporterConfig.Builder> settings) throws InterruptedException {
+    private static DeliveryResult export(GrpcAnswer answer, UnaryOperator<OtlpExporter> settings) throws InterruptedException {
         try (var backend = FakeBackend.start(answer)) {
             return export(settings.apply(backend.destination()));
         }
     }
 
-    private static DeliveryResult export(OtlpExporterConfig.Builder config) throws InterruptedException {
-        try (var exporter = OtlpExporter.builder().config(config.build()).build().start()) {
-            return export(exporter);
+    private static DeliveryResult export(OtlpExporter exporter) throws InterruptedException {
+        try (var client = exporter.open()) {
+            return export(client);
         }
     }
 
-    private static DeliveryResult export(OtlpExporter exporter) throws InterruptedException {
-        return exporter.export(SignalDescriptor.TRACES, Fixtures.traceData(Fixtures.span("s", Span.Kind.SERVER)));
+    private static DeliveryResult export(OtlpClient client) throws InterruptedException {
+        return client.export(Fixtures.traceData(Fixtures.span("s", Span.Kind.SERVER)));
     }
 
     private static DeliveryResult.Rejected rejected(DeliveryResult result) {

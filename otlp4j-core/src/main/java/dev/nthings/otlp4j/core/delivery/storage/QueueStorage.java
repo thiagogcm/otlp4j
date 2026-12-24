@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.core.delivery.storage;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.model.SignalData;
 import java.io.IOException;
 import java.util.List;
 
@@ -9,14 +10,14 @@ import java.util.List;
 ///
 /// Storing takes two steps because the queue admits payloads under its lock: [#prepare] does the work
 /// that needs no lock, and [Prepared#store] what is left.
-public interface QueueStorage<T> {
+public interface QueueStorage<T extends SignalData> {
 
     /// A payload an earlier run admitted and did not finish.
-    record Recovered<T>(StoredPayload<T> payload, ClientMetadata metadata) {}
+    record Recovered<T extends SignalData>(StoredPayload<T> payload, ClientMetadata metadata) {}
 
     /// The parts of one submission, ready to be stored.
     @FunctionalInterface
-    interface Prepared<T> {
+    interface Prepared<T extends SignalData> {
 
         /// Stores every part, or none.
         ///

@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.transport;
 
+import dev.nthings.otlp4j.transport.internal.client.ExporterSettings;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -35,9 +36,7 @@ record OtlpEnv(
     static final String INSECURE = "OTEL_EXPORTER_OTLP_INSECURE";
     static final String PROTOCOL = "OTEL_EXPORTER_OTLP_PROTOCOL";
 
-    static final OtlpEnv EMPTY = read(_ -> null);
-
-    /// Reads and checks every variable, whether or not the caller has set the same thing itself.
+    /// Reads and checks every variable.
     ///
     /// @throws IllegalArgumentException when a variable is malformed
     static OtlpEnv read(UnaryOperator<String> env) {
@@ -49,6 +48,28 @@ record OtlpEnv(
                 parse(env, COMPRESSION, OtlpEnv::parseCompression),
                 parse(env, TIMEOUT, OtlpEnv::parseTimeout),
                 Objects.requireNonNullElse(parse(env, HEADERS, OtlpEnv::parseHeaders), Map.of()));
+    }
+
+    /// The settings of an exporter, with the defaults for what the environment does not say.
+    ExporterSettings toSettings() {
+        return ExporterSettings.defaults(Objects.requireNonNullElse(protocol, OtlpProtocol.GRPC)).with(draft -> {
+            if (endpoint != null) {
+                draft.host = endpoint.host();
+                draft.port = endpoint.port();
+                draft.path = endpoint.path();
+            }
+            if (tls != null) {
+                draft.tls = tls;
+            }
+            if (compression != null) {
+                draft.compression = compression;
+            }
+            if (timeout != null) {
+                draft.attemptTimeout = timeout;
+                draft.totalTimeout = timeout;
+            }
+            draft.headers = headers;
+        });
     }
 
     private static <V> @Nullable V parse(UnaryOperator<String> env, String name, Function<String, V> parser) {
@@ -82,7 +103,7 @@ record OtlpEnv(
             throw new IllegalArgumentException(CLIENT_CERTIFICATE + " and " + CLIENT_KEY + " must be set together");
         }
         if (clientCertificate != null) {
-            return Tls.custom(clientCertificate, clientKey, trusted);
+            return Tls.certificate(clientCertificate, clientKey, trusted);
         }
         return trusted == null ? null : Tls.trust(trusted);
     }

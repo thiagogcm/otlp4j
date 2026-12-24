@@ -1,25 +1,46 @@
 package dev.nthings.otlp4j.core.consumer;
 
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import java.util.LinkedHashMap;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.SignalData;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/// What a receiver feeds: one consumer per signal.
+/// What a receiver feeds: one consumer for each signal. It is immutable.
+///
+/// ```java
+/// var consumers = SignalConsumers.of(Signal.TRACES, this::store).with(Signal.LOGS, this::index);
+/// ```
 public final class SignalConsumers {
 
-    private final Map<SignalDescriptor<?>, SignalConsumer<?>> bySignal;
+    private static final SignalConsumers NONE = new SignalConsumers(Map.of());
 
-    private SignalConsumers(Map<SignalDescriptor<?>, SignalConsumer<?>> bySignal) {
+    private final Map<Signal<?>, Downstream<?>> bySignal;
+
+    private SignalConsumers(Map<Signal<?>, Downstream<?>> bySignal) {
         this.bySignal = Map.copyOf(bySignal);
     }
 
-    public static Builder builder() {
-        return new Builder();
+    /// No consumers yet.
+    public static SignalConsumers none() {
+        return NONE;
     }
 
-    public Set<SignalDescriptor<?>> signals() {
+    /// A single consumer.
+    public static <T extends SignalData> SignalConsumers of(Signal<T> signal, SignalConsumer<T> consumer) {
+        return NONE.with(signal, consumer);
+    }
+
+    /// These consumers and that of `signal`, which takes the place of one it had before.
+    public <T extends SignalData> SignalConsumers with(Signal<T> signal, SignalConsumer<T> consumer) {
+        Objects.requireNonNull(signal, "signal");
+        var extended = new HashMap<>(bySignal);
+        extended.put(signal, Downstream.of(consumer, "the consumer of " + signal));
+        return new SignalConsumers(extended);
+    }
+
+    public Set<Signal<?>> signals() {
         return bySignal.keySet();
     }
 
@@ -27,29 +48,11 @@ public final class SignalConsumers {
     ///
     /// @throws IllegalArgumentException for another signal
     @SuppressWarnings("unchecked")
-    public <T> SignalConsumer<T> consumer(SignalDescriptor<T> signal) {
+    public <T extends SignalData> Downstream<T> consumer(Signal<T> signal) {
         var consumer = bySignal.get(signal);
         if (consumer == null) {
-            throw new IllegalArgumentException("no consumer routed for signal " + signal);
+            throw new IllegalArgumentException("nothing consumes " + signal);
         }
-        return (SignalConsumer<T>) consumer;
-    }
-
-    /// Collects the consumers, each of the batch type of its signal.
-    public static final class Builder {
-
-        private final Map<SignalDescriptor<?>, SignalConsumer<?>> bySignal = new LinkedHashMap<>();
-
-        private Builder() {}
-
-        /// Sets the consumer of a signal, in place of one set before.
-        public <T> Builder add(SignalDescriptor<T> signal, SignalConsumer<T> consumer) {
-            bySignal.put(Objects.requireNonNull(signal, "signal"), Objects.requireNonNull(consumer, "consumer"));
-            return this;
-        }
-
-        public SignalConsumers build() {
-            return new SignalConsumers(bySignal);
-        }
+        return (Downstream<T>) consumer;
     }
 }

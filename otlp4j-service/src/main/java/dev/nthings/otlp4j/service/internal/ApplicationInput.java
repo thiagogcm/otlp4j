@@ -1,65 +1,48 @@
 package dev.nthings.otlp4j.service.internal;
 
-import dev.nthings.otlp4j.core.component.ComponentConfig;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
-import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.Receiver;
-import dev.nthings.otlp4j.core.component.ReceiverFactory;
-import dev.nthings.otlp4j.core.component.SignalSupport;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
-import dev.nthings.otlp4j.core.consumer.SignalConsumers;
+import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.model.SignalData;
 import java.time.Clock;
-import java.util.Objects;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-/// A socket-free receiver. The monitor linearizes admission, barriers and shutdown.
-public final class ApplicationInput<T> implements Receiver {
-    private final SignalDescriptor<T> signal;
-    private final SignalConsumer<T> downstream;
-    private final Provenance provenance;
-    private final Object owner;
+/// A receiver without a port, which the application feeds. The monitor linearizes admission, barriers and shutdown.
+public final class ApplicationInput<T extends SignalData> implements Receiver {
+
+    private final Downstream<T> next;
+    private final Clock clock;
     private boolean accepting;
     private final Set<CompletableFuture<Void>> pending = new HashSet<>();
 
-    private ApplicationInput(SignalDescriptor<T> signal, SignalConsumer<T> downstream,
-                             ComponentId id, Object owner) {
-        this.signal = signal;
-        this.provenance = new Provenance(id, ComponentKind.RECEIVER, signal);
-        // The gateway hands an input the guarded head of its pipelines.
-        this.downstream = downstream;
-        this.owner = owner;
-    }
-
-    public boolean belongsTo(Object expected) {
-        return owner == expected;
+    public ApplicationInput(Downstream<T> next, Clock clock) {
+        this.next = next;
+        this.clock = clock;
     }
 
     public DeliveryResult submit(T batch, ConsumeContext context) throws InterruptedException {
         Objects.requireNonNull(context, "context");
-        var payload = Payload.of(signal, batch);
+        var payload = Payload.of(batch);
         var completion = new CompletableFuture<Void>();
         synchronized (this) {
             if (!accepting) {
-                return DeliveryResult.shuttingDown("application input is not running", provenance);
+                return DeliveryResult.shuttingDown("application input is not running");
             }
-            if (context.deadline().isExpired(Clock.systemUTC())) {
-                return DeliveryResult.permanent("submission deadline elapsed", provenance);
+            if (context.deadline().isExpired(clock)) {
+                return DeliveryResult.permanent("submission deadline elapsed");
             }
             pending.add(completion);
         }
         try {
-            return downstream.consume(context, payload);
+            return next.consume(context, payload);
         } finally {
             settled(completion);
         }
@@ -98,36 +81,5 @@ public final class ApplicationInput<T> implements Receiver {
             before = pending.toArray(CompletableFuture[]::new);
         }
         CompletableFuture.allOf(before).get(budget.remainingNanos(), TimeUnit.NANOSECONDS);
-    }
-
-    /// Captures the input definition; each graph build gets an independent runtime instance.
-    public static final class Factory<T> implements ReceiverFactory<ComponentConfig.None>, SignalSupport {
-        private final SignalDescriptor<T> signal;
-        private final Object owner;
-
-        public Factory(SignalDescriptor<T> signal, Object owner) {
-            this.signal = Objects.requireNonNull(signal, "signal");
-            this.owner = owner;
-        }
-
-        @Override
-        public String type() {
-            return "input";
-        }
-
-        @Override
-        public ComponentConfig.None defaultConfig() {
-            return ComponentConfig.NONE;
-        }
-
-        @Override
-        public boolean supportsSignal(SignalDescriptor<?> candidate) {
-            return signal == candidate;
-        }
-
-        @Override
-        public Receiver create(CreateContext context, ComponentConfig.None config, SignalConsumers consumers) {
-            return new ApplicationInput<>(signal, consumers.consumer(signal), context.id(), owner);
-        }
     }
 }

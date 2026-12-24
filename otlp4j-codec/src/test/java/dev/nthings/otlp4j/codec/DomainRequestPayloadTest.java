@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -27,7 +27,7 @@ class DomainRequestPayloadTest {
                 Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.CLIENT));
         var payload = tracePayload(batch);
 
-        assertThat(payload.signal()).isEqualTo(SignalDescriptor.TRACES);
+        assertThat(payload.signal()).isEqualTo(Signal.TRACES);
         assertThat(payload.data()).isEqualTo(batch);
         assertThat(payload.itemCount()).isEqualTo(2L);
         assertThat(payload.resourceAttributes())

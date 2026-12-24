@@ -8,19 +8,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
+import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
 import io.opentelemetry.proto.profiles.v1development.Sample;
 import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
-import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,7 +43,7 @@ class ProtoRequestPayloadTest {
         var request = TRACES.toProto(batch);
         var payload = new ProtoRequestPayload<>(TRACES, request);
 
-        assertThat(payload.signal()).isEqualTo(SignalDescriptor.TRACES);
+        assertThat(payload.signal()).isEqualTo(Signal.TRACES);
         assertThat(payload.itemCount()).isEqualTo(2L);
         assertThat(ExportRequests.size(payload)).isEqualTo(request.getSerializedSize());
         assertThat(ExportRequests.bytes(payload)).isEqualTo(request.toByteString());
@@ -71,7 +72,7 @@ class ProtoRequestPayloadTest {
         var payload = new ProtoRequestPayload<>(TRACES, request);
 
         var kept = payload.withData(
-                SignalDescriptor.TRACES.filterResources(payload.data(), ProtoRequestPayloadTest::isBilling));
+                Signal.TRACES.filterResources(payload.data(), ProtoRequestPayloadTest::isBilling));
 
         var encoded = sent(TRACES, kept);
         assertThat(encoded.getResourceSpansCount()).isEqualTo(1);
@@ -80,7 +81,7 @@ class ProtoRequestPayloadTest {
         assertThat(kept.resourceAttributes())
                 .containsExactly(payload.resourceAttributes().get(1));
 
-        var all = payload.withData(SignalDescriptor.TRACES.filterResources(payload.data(), resource -> true));
+        var all = payload.withData(Signal.TRACES.filterResources(payload.data(), resource -> true));
         assertThat(all).isSameAs(payload);
     }
 
@@ -94,7 +95,7 @@ class ProtoRequestPayloadTest {
         var payload = new ProtoRequestPayload<>(PROFILES, request);
 
         var kept = payload.withData(
-                SignalDescriptor.PROFILES.filterResources(payload.data(), ProtoRequestPayloadTest::isBilling));
+                Signal.PROFILES.filterResources(payload.data(), ProtoRequestPayloadTest::isBilling));
 
         var encoded = sent(PROFILES, kept);
         assertThat(encoded.getDictionary().getStringTableList()).contains("chargeCard").doesNotContain("reserveStock");
@@ -120,7 +121,7 @@ class ProtoRequestPayloadTest {
                 .hasCauseInstanceOf(IllegalArgumentException.class);
     }
 
-    private static <T, REQ extends MessageLite> REQ sent(RequestMapper<T, REQ> mapper, Payload<T> payload)
+    private static <T extends SignalData, REQ extends MessageLite> REQ sent(RequestMapper<T, REQ> mapper, Payload<T> payload)
             throws InvalidProtocolBufferException {
         return mapper.parser().parseFrom(ExportRequests.bytes(payload));
     }

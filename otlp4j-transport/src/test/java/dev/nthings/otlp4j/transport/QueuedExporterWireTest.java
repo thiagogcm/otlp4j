@@ -1,36 +1,30 @@
 package dev.nthings.otlp4j.transport;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentId;
+import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
-import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.core.policy.TimeoutPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
-import dev.nthings.otlp4j.service.ExporterHandle;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.service.GatewayLifecycleException;
-import dev.nthings.otlp4j.service.GatewayRuntime;
+import dev.nthings.otlp4j.service.ReceiverHandle;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -40,7 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /// The queue and redelivery of an exporter against real receivers, over both protocols.
 ///
@@ -49,25 +43,27 @@ import org.junit.jupiter.params.provider.ValueSource;
 @Timeout(60)
 class QueuedExporterWireTest {
 
-    private static final ComponentId IN = ComponentId.parse("in");
-    private static final ComponentId OUT = ComponentId.parse("out");
     private static final Duration PROMPT = Duration.ofSeconds(5);
 
     /// The wire attempt: two tries a few milliseconds apart, so one queue attempt costs almost nothing.
     private static final RetryPolicy SHORT_WIRE_RETRY = new RetryPolicy(
             2, new BackoffPolicy(Duration.ofMillis(5), 1.0, 0.0, Duration.ofMillis(5)), true);
-    private static final RetryPolicy NO_WIRE_RETRY = new RetryPolicy(
-            1, new BackoffPolicy(Duration.ofMillis(5), 1.0, 0.0, Duration.ofMillis(5)), true);
+
+    private static final QueuePolicy QUEUE = QueuePolicy.defaults().withoutBatching()
+            .withRedelivery(redelivery(20, 30_000));
 
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
+
+    /// The receiver of the gateway under test.
+    private ReceiverHandle in;
 
     private final List<CompletableFuture<DeliveryResult>> hung = new CopyOnWriteArrayList<>();
 
     @AfterEach
     void releaseHungRequests() {
         for (var request : hung) {
-            request.complete(DeliveryResult.accepted(Consumers.PROV));
+            request.complete(DeliveryResult.accepted());
         }
     }
 
@@ -87,43 +83,38 @@ class QueuedExporterWireTest {
         final AtomicInteger accepted = new AtomicInteger();
         final AtomicLong acceptedItems = new AtomicLong();
         final List<Long> callTimes = new CopyOnWriteArrayList<>();
-        final OtlpReceiver receiver;
+        final OtlpServer server;
 
-        Destination(boolean grpc, Mode mode) {
+        Destination(OtlpProtocol protocol, Mode mode) {
             this.mode = mode;
-            var config = OtlpReceiverConfig.builder()
-                    .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP)
-                    .ephemeralPort()
-                    .build();
-            this.receiver = cleanup.receiver(OtlpReceiver.builder().config(config).route(TRACES, this).build().start());
+            this.server = cleanup.server(Loopback.receiver(protocol).open(SignalConsumers.of(TRACES, this)));
         }
 
         int port() {
-            return receiver.port();
+            return server.port();
         }
 
         @Override
-        public DeliveryResult consume(
-                dev.nthings.otlp4j.core.consumer.ConsumeContext context, Payload<TracesData> data) throws InterruptedException {
+        public DeliveryResult consume(ConsumeContext context, Payload<TracesData> data) {
             var call = calls.incrementAndGet();
             callTimes.add(System.nanoTime());
             return switch (mode) {
                 case ACCEPT -> {
                     accepted.incrementAndGet();
                     acceptedItems.addAndGet(data.itemCount());
-                    yield DeliveryResult.accepted(Consumers.PROV);
+                    yield DeliveryResult.accepted();
                 }
-                case RETRYABLE -> DeliveryResult.retryable("outage", Consumers.PROV);
-                case PERMANENT -> DeliveryResult.permanent("bad", Consumers.PROV);
+                case RETRYABLE -> DeliveryResult.retryable("outage");
+                case PERMANENT -> DeliveryResult.permanent("bad");
                 case THROTTLE_ONCE -> {
                     if (call == 1) {
-                        yield DeliveryResult.throttled(Duration.ofMillis(400), "slow down", Consumers.PROV);
+                        yield DeliveryResult.throttled(Duration.ofMillis(400), "slow down");
                     }
                     accepted.incrementAndGet();
                     acceptedItems.addAndGet(data.itemCount());
-                    yield DeliveryResult.accepted(Consumers.PROV);
+                    yield DeliveryResult.accepted();
                 }
-                case THROTTLE_FOREVER -> DeliveryResult.throttled(Duration.ofHours(1), "come back tomorrow", Consumers.PROV);
+                case THROTTLE_FOREVER -> DeliveryResult.throttled(Duration.ofHours(1), "come back tomorrow");
                 case HANG -> {
                     var never = new CompletableFuture<DeliveryResult>();
                     hung.add(never);
@@ -133,52 +124,33 @@ class QueuedExporterWireTest {
         }
     }
 
-    private static OtlpExporterConfig.Builder toward(boolean grpc, Destination destination) {
-        return OtlpExporterConfig.builder()
-                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP)
-                .endpoint("127.0.0.1", destination.port())
-                .retryPolicy(SHORT_WIRE_RETRY)
-                .queue(unbatched(DeliveryQueuePolicy.defaults().capacityBytes(), 10))
-                .redelivery(redelivery(20, 30_000));
+    private static OtlpExporter toward(OtlpProtocol protocol, Destination destination) {
+        return Loopback.exporter(protocol, destination.port())
+                .withRetry(SHORT_WIRE_RETRY)
+                .withQueue(QUEUE);
     }
 
-    private static DeliveryQueuePolicy unbatched(long capacityBytes, int consumers) {
-        return new DeliveryQueuePolicy(capacityBytes, consumers, OverflowPolicy.FAIL, null, null);
+    private static QueuePolicy redelivering(long initialMillis, long elapsedMillis) {
+        return QUEUE.withRedelivery(redelivery(initialMillis, elapsedMillis));
     }
 
     private static long requestBytes(int spans) {
-        return OtlpPayloadSizer.exact().sizeOf(Payload.of(TRACES, spans(spans)));
+        return OtlpPayloadCodec.of(TRACES).sizeOf(Payload.of(spans(spans)));
     }
 
-    /// A gateway `in -> exporters`, one pipeline, started.
-    private GatewayRuntime graph(
-            boolean grpc, RecordingGatewayMetrics metrics, List<OtlpExporterConfig> exporters) {
-        var receiverFactory = new OtlpReceiverFactory();
-        var exporterFactory = new OtlpExporterFactory();
-        var gw = Gateway.builder();
-        var in = gw.receiver(
-                IN, receiverFactory,
-                OtlpReceiverConfig.builder()
-                        .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP).ephemeralPort().build());
-        var outs = new ArrayList<ExporterHandle>();
-        for (var i = 0; i < exporters.size(); i++) {
-            var id = exporters.size() == 1 ? OUT : ComponentId.parse("out" + i);
-            outs.add(gw.exporter(id, exporterFactory, exporters.get(i)));
+    /// A gateway that receives over `protocol`, with one pipeline to `exporters`.
+    private Gateway gateway(OtlpProtocol protocol, RecordingGatewayMetrics metrics, OtlpExporter... exporters) {
+        var builder = Gateway.builder().reportMetrics(metrics);
+        in = builder.receiver(Loopback.receiver(protocol));
+        var pipeline = builder.traces().from(in);
+        for (var i = 0; i < exporters.length; i++) {
+            pipeline.to("destination-" + i, exporters[i]);
         }
-        gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(outs.toArray(ExporterHandle[]::new)));
-        var runtime = cleanup.runtime(gw.build(ComponentContext.defaults().withMetrics(metrics)));
-        runtime.start();
-        return runtime;
+        return cleanup.server(builder.start());
     }
 
-    private static OtlpExporter sender(boolean grpc, GatewayRuntime runtime) {
-        var port = runtime.boundPort(IN).getAsInt();
-        var config = OtlpExporterConfig.builder()
-                .protocol(grpc ? OtlpProtocol.GRPC : OtlpProtocol.HTTP)
-                .endpoint("127.0.0.1", port)
-                .retryPolicy(NO_WIRE_RETRY)
-                .build();
-        return cleanup.client(OtlpExporter.builder().config(config).build().start());
+    private OtlpClient sender(OtlpProtocol protocol, Gateway gateway) {
+        return cleanup.client(Loopback.exporter(protocol, gateway.port(in)).open());
     }
 
     private static TracesData spans(int count) {
@@ -189,18 +161,18 @@ class QueuedExporterWireTest {
         return Fixtures.traceData(spans);
     }
 
-    private static DeliveryResult send(OtlpExporter sender, int spans) throws InterruptedException {
-        return sender.export(TRACES, spans(spans));
+    private static DeliveryResult send(OtlpClient sender, int spans) throws InterruptedException {
+        return sender.export(spans(spans));
     }
 
-    @ParameterizedTest(name = "grpc={0}")
-    @ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @EnumSource
     @DisplayName("an outage longer than the wire budget loses nothing: the sender is acked and the data arrives once")
-    void outageSurvival(boolean grpc) throws Exception {
-        var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
+    void outageSurvival(OtlpProtocol protocol) throws Exception {
+        var destination = new Destination(protocol, Destination.Mode.RETRYABLE);
         var metrics = new RecordingGatewayMetrics();
-        var runtime = graph(grpc, metrics, List.of(toward(grpc, destination).build()));
-        var sender = sender(grpc, runtime);
+        var gateway = gateway(protocol, metrics, toward(protocol, destination));
+        var sender = sender(protocol, gateway);
 
         var begun = System.nanoTime();
         var ack = send(sender, 3);
@@ -215,21 +187,20 @@ class QueuedExporterWireTest {
 
         assertThat(destination.accepted).hasValue(1);
         assertThat(destination.acceptedItems).hasValue(3);
-        assertThat(runtime.flush(PROMPT).isSuccess()).isTrue();
+        assertThat(gateway.flush(PROMPT).isSuccess()).isTrue();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isZero();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.refused.items")).isZero();
     }
 
-    @ParameterizedTest(name = "grpc={0}")
-    @ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @EnumSource
     @DisplayName("a destination that never answers does not hold back the healthy one")
-    void isolationBetweenDestinations(boolean grpc) throws InterruptedException {
-        var dead = new Destination(grpc, Destination.Mode.HANG);
-        var healthy = new Destination(grpc, Destination.Mode.ACCEPT);
-        var runtime = graph(grpc, new RecordingGatewayMetrics(), List.of(
-                toward(grpc, dead).timeout(Duration.ofMillis(400)).build(),
-                toward(grpc, healthy).build()));
-        var sender = sender(grpc, runtime);
+    void isolationBetweenDestinations(OtlpProtocol protocol) throws InterruptedException {
+        var dead = new Destination(protocol, Destination.Mode.HANG);
+        var healthy = new Destination(protocol, Destination.Mode.ACCEPT);
+        var gateway = gateway(protocol, new RecordingGatewayMetrics(),
+                toward(protocol, dead).withTimeout(Duration.ofMillis(400)), toward(protocol, healthy));
+        var sender = sender(protocol, gateway);
 
         var begun = System.nanoTime();
         for (var i = 0; i < 20; i++) {
@@ -243,18 +214,18 @@ class QueuedExporterWireTest {
         assertThat(dead.calls.get()).isGreaterThan(0);
     }
 
-    @ParameterizedTest(name = "grpc={0}")
-    @ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @EnumSource
     @DisplayName("a full queue is a retryable refusal with a hint upstream, counted as refused and never as lost")
-    void fullQueueRefusesTheSender(boolean grpc) throws InterruptedException {
-        var dead = new Destination(grpc, Destination.Mode.HANG);
+    void fullQueueRefusesTheSender(OtlpProtocol protocol) throws InterruptedException {
+        var dead = new Destination(protocol, Destination.Mode.HANG);
         var metrics = new RecordingGatewayMetrics();
-        var runtime = graph(grpc, metrics, List.of(toward(grpc, dead)
-                .retryPolicy(NO_WIRE_RETRY)
-                .timeoutPolicy(new TimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(30)))
-                .queue(unbatched(Math.max(requestBytes(4), 2 * requestBytes(1)), 1))
-                .build()));
-        var sender = sender(grpc, runtime);
+        var gateway = gateway(protocol, metrics, toward(protocol, dead)
+                .withRetry(RetryPolicy.none())
+                .withTimeout(Duration.ofSeconds(30))
+                .withQueue(QUEUE.withConsumers(1)
+                        .withCapacityBytes(Math.max(requestBytes(4), 2 * requestBytes(1)))));
+        var sender = sender(protocol, gateway);
 
         assertThat(send(sender, 1)).isInstanceOf(DeliveryResult.Accepted.class);
         await().atMost(PROMPT).until(() -> dead.calls.get() == 1);
@@ -270,61 +241,61 @@ class QueuedExporterWireTest {
 
         // The sender owns that retry. Once the destination answers, the flush report holds no trace of it.
         dead.mode = Destination.Mode.ACCEPT;
-        hung.forEach(request -> request.complete(DeliveryResult.accepted(Consumers.PROV)));
-        var report = runtime.flush(PROMPT);
+        hung.forEach(request -> request.complete(DeliveryResult.accepted()));
+        var report = gateway.flush(PROMPT);
         assertThat(report.isSuccess()).isTrue();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isZero();
         assertThat(metrics.gaugeValue("otlp4j.exporter.queue.bytes")).isZero();
     }
 
-    @ParameterizedTest(name = "grpc={0}")
-    @ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @EnumSource
     @DisplayName("a request that outlasts the redelivery budget is lost once, in the report and the metric")
-    void budgetExpiryLosesTheRequestOnce(boolean grpc) throws InterruptedException {
-        var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
+    void budgetExpiryLosesTheRequestOnce(OtlpProtocol protocol) throws InterruptedException {
+        var destination = new Destination(protocol, Destination.Mode.RETRYABLE);
         var metrics = new RecordingGatewayMetrics();
-        var runtime = graph(grpc, metrics, List.of(
-                toward(grpc, destination).redelivery(redelivery(20, 250)).build()));
-        var sender = sender(grpc, runtime);
+        var gateway = gateway(protocol, metrics,
+                toward(protocol, destination).withQueue(redelivering(20, 250)));
+        var sender = sender(protocol, gateway);
 
         assertThat(send(sender, 5)).isInstanceOf(DeliveryResult.Accepted.class);
-        var report = runtime.flush(PROMPT);
+        var report = gateway.flush(PROMPT);
 
         assertThat(report.rejectedItems()).isEqualTo(5);
         assertThat(report.failedBatches()).isEqualTo(1);
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isEqualTo(5);
-        assertThat(runtime.flush(PROMPT).isSuccess()).isTrue();
+        assertThat(gateway.flush(PROMPT).isSuccess()).isTrue();
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isEqualTo(5);
     }
 
-    @ParameterizedTest(name = "grpc={0}")
-    @ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @EnumSource
     @DisplayName("a permanent rejection is not retried")
-    void permanentFailureIsNotRetried(boolean grpc) throws InterruptedException {
-        var destination = new Destination(grpc, Destination.Mode.PERMANENT);
+    void permanentFailureIsNotRetried(OtlpProtocol protocol) throws InterruptedException {
+        var destination = new Destination(protocol, Destination.Mode.PERMANENT);
         var metrics = new RecordingGatewayMetrics();
-        var runtime = graph(grpc, metrics, List.of(toward(grpc, destination).build()));
-        var sender = sender(grpc, runtime);
+        var gateway = gateway(protocol, metrics, toward(protocol, destination));
+        var sender = sender(protocol, gateway);
 
         assertThat(send(sender, 2)).isInstanceOf(DeliveryResult.Accepted.class);
-        var report = runtime.flush(PROMPT);
+        var report = gateway.flush(PROMPT);
 
         assertThat(destination.calls).hasValue(1);
         assertThat(report.rejectedItems()).isEqualTo(2);
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isEqualTo(2);
     }
 
-    @ParameterizedTest(name = "grpc={0}")
-    @ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @EnumSource
     @DisplayName("a retry-after hint longer than the backoff is honoured")
-    void retryAfterHintIsHonoured(boolean grpc) throws InterruptedException {
-        var destination = new Destination(grpc, Destination.Mode.THROTTLE_ONCE);
-        var runtime = graph(grpc, new RecordingGatewayMetrics(), List.of(
-                toward(grpc, destination).retryPolicy(NO_WIRE_RETRY).redelivery(redelivery(5, 30_000)).build()));
-        var sender = sender(grpc, runtime);
+    void retryAfterHintIsHonoured(OtlpProtocol protocol) throws InterruptedException {
+        var destination = new Destination(protocol, Destination.Mode.THROTTLE_ONCE);
+        var gateway = gateway(protocol, new RecordingGatewayMetrics(),
+                toward(protocol, destination).withRetry(RetryPolicy.none()).withQueue(redelivering(5, 30_000)));
+        var sender = sender(protocol, gateway);
 
         assertThat(send(sender, 1)).isInstanceOf(DeliveryResult.Accepted.class);
-        runtime.flush(PROMPT);
+        gateway.flush(PROMPT);
 
         assertThat(destination.calls).hasValue(2);
         var gap = Duration.ofNanos(destination.callTimes.get(1) - destination.callTimes.get(0));
@@ -332,19 +303,19 @@ class QueuedExporterWireTest {
         assertThat(gap).isGreaterThanOrEqualTo(Duration.ofMillis(380));
     }
 
-    @ParameterizedTest(name = "grpc={0}")
-    @ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @EnumSource
     @DisplayName("a hint that would pass the redelivery budget gives up at once")
-    void hintBeyondTheBudgetGivesUpImmediately(boolean grpc) throws InterruptedException {
-        var destination = new Destination(grpc, Destination.Mode.THROTTLE_FOREVER);
+    void hintBeyondTheBudgetGivesUpImmediately(OtlpProtocol protocol) throws InterruptedException {
+        var destination = new Destination(protocol, Destination.Mode.THROTTLE_FOREVER);
         var metrics = new RecordingGatewayMetrics();
-        var runtime = graph(grpc, metrics, List.of(
-                toward(grpc, destination).retryPolicy(NO_WIRE_RETRY).redelivery(redelivery(5, 2_000)).build()));
-        var sender = sender(grpc, runtime);
+        var gateway = gateway(protocol, metrics,
+                toward(protocol, destination).withRetry(RetryPolicy.none()).withQueue(redelivering(5, 2_000)));
+        var sender = sender(protocol, gateway);
 
         assertThat(send(sender, 3)).isInstanceOf(DeliveryResult.Accepted.class);
         var begun = System.nanoTime();
-        var report = runtime.flush(PROMPT);
+        var report = gateway.flush(PROMPT);
 
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(2));
         assertThat(destination.calls).hasValue(1);
@@ -355,14 +326,12 @@ class QueuedExporterWireTest {
     @Test
     @DisplayName("shutdown gives a waiting request and the queued ones one attempt each and finishes in its budget")
     void shutdownAttemptsEachRequestOnce() throws InterruptedException {
-        var destination = new Destination(true, Destination.Mode.RETRYABLE);
+        var destination = new Destination(OtlpProtocol.GRPC, Destination.Mode.RETRYABLE);
         var metrics = new RecordingGatewayMetrics();
-        var runtime = graph(true, metrics, List.of(toward(true, destination)
-                .retryPolicy(NO_WIRE_RETRY)
-                .queue(unbatched(1024 * 1024, 1))
-                .redelivery(redelivery(60_000, 600_000))
-                .build()));
-        var sender = sender(true, runtime);
+        var gateway = gateway(OtlpProtocol.GRPC, metrics, toward(OtlpProtocol.GRPC, destination)
+                .withRetry(RetryPolicy.none())
+                .withQueue(redelivering(60_000, 600_000).withConsumers(1)));
+        var sender = sender(OtlpProtocol.GRPC, gateway);
 
         send(sender, 1);
         await().atMost(PROMPT).until(() -> destination.calls.get() == 1);
@@ -370,7 +339,7 @@ class QueuedExporterWireTest {
         send(sender, 4);
 
         var begun = System.nanoTime();
-        assertThatThrownBy(() -> runtime.shutdown(Duration.ofSeconds(10)))
+        assertThatThrownBy(() -> gateway.shutdown(Duration.ofSeconds(10)))
                 .isInstanceOf(GatewayLifecycleException.class);
 
         // 1 + 1 for the request that was waiting, 1 for each that was queued.
@@ -382,34 +351,33 @@ class QueuedExporterWireTest {
     @Test
     @DisplayName("shutdown finishes within its budget with a destination that never answers, and surfaces the loss")
     void shutdownWithADeadDestination() throws InterruptedException {
-        var dead = new Destination(true, Destination.Mode.HANG);
+        var dead = new Destination(OtlpProtocol.GRPC, Destination.Mode.HANG);
         var metrics = new RecordingGatewayMetrics();
-        var runtime = graph(true, metrics, List.of(toward(true, dead)
-                .retryPolicy(NO_WIRE_RETRY)
-                .timeoutPolicy(new TimeoutPolicy(Duration.ofSeconds(60), Duration.ofSeconds(60)))
-                .queue(unbatched(1024 * 1024, 1))
-                .build()));
-        var sender = sender(true, runtime);
+        var gateway = gateway(OtlpProtocol.GRPC, metrics, toward(OtlpProtocol.GRPC, dead)
+                .withRetry(RetryPolicy.none())
+                .withTimeout(Duration.ofSeconds(60))
+                .withQueue(QUEUE.withConsumers(1)));
+        var sender = sender(OtlpProtocol.GRPC, gateway);
 
         send(sender, 1);
         await().atMost(PROMPT).until(() -> dead.calls.get() == 1);
         send(sender, 2);
 
         var begun = System.nanoTime();
-        assertThatThrownBy(() -> runtime.shutdown(Duration.ofSeconds(2))).isInstanceOf(GatewayLifecycleException.class);
+        assertThatThrownBy(() -> gateway.shutdown(Duration.ofSeconds(2))).isInstanceOf(GatewayLifecycleException.class);
 
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(8));
         assertThat(metrics.counterValue("otlp4j.exporter.queue.lost.items")).isGreaterThanOrEqualTo(2);
     }
 
-    @ParameterizedTest(name = "grpc={0}")
-    @ValueSource(booleans = {true, false})
-    @DisplayName("with noQueue the exporter relays a downstream failure to the sender synchronously")
-    void noQueueRelaysSynchronously(boolean grpc) throws InterruptedException {
-        var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
-        var runtime = graph(grpc, new RecordingGatewayMetrics(), List.of(
-                toward(grpc, destination).retryPolicy(NO_WIRE_RETRY).noQueue().build()));
-        var sender = sender(grpc, runtime);
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("without a queue the exporter relays a downstream failure to the sender synchronously")
+    void withoutAQueueTheSenderWaits(OtlpProtocol protocol) throws InterruptedException {
+        var destination = new Destination(protocol, Destination.Mode.RETRYABLE);
+        var gateway = gateway(protocol, new RecordingGatewayMetrics(),
+                toward(protocol, destination).withRetry(RetryPolicy.none()).withoutQueue());
+        var sender = sender(protocol, gateway);
 
         var failed = send(sender, 1);
         assertThat(failed).isInstanceOfSatisfying(DeliveryResult.Rejected.class,
@@ -423,17 +391,14 @@ class QueuedExporterWireTest {
         assertThat(destination.acceptedItems).hasValue(2);
     }
 
-    @ParameterizedTest(name = "grpc={0}")
-    @ValueSource(booleans = {true, false})
-    @DisplayName("a standalone OtlpExporter is unqueued: the caller gets the result of the wire attempt")
-    void standaloneExporterIsUnqueued(boolean grpc) throws InterruptedException {
-        var destination = new Destination(grpc, Destination.Mode.RETRYABLE);
-        var exporter = cleanup.client(OtlpExporter.builder()
-                .config(toward(grpc, destination).build())
-                .build()
-                .start());
+    @ParameterizedTest
+    @EnumSource
+    @DisplayName("a client has no queue: the caller gets the result of the wire attempt")
+    void aClientHasNoQueue(OtlpProtocol protocol) throws InterruptedException {
+        var destination = new Destination(protocol, Destination.Mode.RETRYABLE);
+        var client = cleanup.client(toward(protocol, destination).open());
 
-        var result = exporter.export(TRACES, spans(1));
+        var result = client.export(spans(1));
 
         assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class,
                 rejected -> assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE));

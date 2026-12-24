@@ -78,7 +78,7 @@ final class ShopTraffic {
                 .status(status)
                 .build();
         var insert = span(traceId, server.spanId(), "INSERT payments", Span.Kind.CLIENT, end - query, query)
-                .attributes(Attributes.builder().put("db.system.name", "postgresql").build())
+                .attributes(Attributes.of("db.system.name", "postgresql"))
                 .build();
 
         var log = LogRecord.builder()
@@ -96,7 +96,7 @@ final class ShopTraffic {
         return new Order(
                 new TracesData(List.of(
                         spans(CHECKOUT, List.of(root, client)), spans(PAYMENT, List.of(server, insert)))),
-                LogsData.of(service(PAYMENT), SCOPE, List.of(log)));
+                LogsData.of(Resource.ofService(PAYMENT), SCOPE, log));
     }
 
     /// Generates one probe of the monitor.
@@ -124,7 +124,7 @@ final class ShopTraffic {
                 .data(Metric.gauge(NumberPoint.of(
                         Attributes.empty(), now, NumberPoint.longValue(random.nextInt(20, 80)))))
                 .build();
-        return MetricsData.of(service(CHECKOUT), SCOPE, List.of(orders, carts));
+        return MetricsData.of(Resource.ofService(CHECKOUT), SCOPE, orders, carts);
     }
 
     /// Generates one CPU profile of the checkout service that covers the last ten seconds.
@@ -141,11 +141,11 @@ final class ShopTraffic {
                 .sampleType(new Profile.ValueType("cpu", "nanoseconds"))
                 .samples(samples)
                 .build();
-        return ProfilesData.of(service(CHECKOUT), SCOPE, List.of(profile));
+        return ProfilesData.of(Resource.ofService(CHECKOUT), SCOPE, profile);
     }
 
     private NumberPoint orders(long now, String outcome, long count) {
-        return NumberPoint.of(Attributes.builder().put("shop.order.outcome", outcome).build(),
+        return NumberPoint.of(Attributes.of("shop.order.outcome", outcome),
                 startNanos, now, NumberPoint.longValue(count));
     }
 
@@ -176,11 +176,7 @@ final class ShopTraffic {
 
     private static TracesData.ResourceSpans spans(String serviceName, List<Span> spans) {
         return new TracesData.ResourceSpans(
-                service(serviceName), "", List.of(new TracesData.ScopeSpans(SCOPE, "", spans)));
-    }
-
-    private static Resource service(String name) {
-        return Resource.of(Attributes.builder().put("service.name", name).build());
+                Resource.ofService(serviceName), "", List.of(new TracesData.ScopeSpans(SCOPE, "", spans)));
     }
 
     /// A span id must have a bit set, and so must the trace ids that end in one.

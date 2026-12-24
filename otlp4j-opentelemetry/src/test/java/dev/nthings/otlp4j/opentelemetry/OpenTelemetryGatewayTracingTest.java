@@ -1,17 +1,15 @@
 package dev.nthings.otlp4j.opentelemetry;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.LOGS;
+import static dev.nthings.otlp4j.core.signal.Signal.LOGS;
 import static io.opentelemetry.api.common.AttributeKey.longKey;
 import static io.opentelemetry.api.common.AttributeKey.stringKey;
 import static io.opentelemetry.sdk.testing.assertj.OpenTelemetryAssertions.assertThat;
 import static io.opentelemetry.sdk.testing.assertj.OpenTelemetryAssertions.equalTo;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.LogRecord;
@@ -47,7 +45,7 @@ class OpenTelemetryGatewayTracingTest {
         var span = tracing.export(OUT, LOGS, List.of());
         span.carries(oneLogRecord(), 120);
         span.end(new DeliveryResult.Rejected(Disposition.RETRYABLE, DeliveryReason.DOWNSTREAM, "UNAVAILABLE", failure,
-                null, new Provenance(OUT, ComponentKind.EXPORTER, LOGS)));
+                null));
 
         assertThat(spans.getFinishedSpanItems()).singleElement().satisfies(exported -> assertThat(exported)
                 .hasName("export logs")
@@ -77,7 +75,7 @@ class OpenTelemetryGatewayTracingTest {
     }
 
     private static Payload<LogsData> oneLogRecord() {
-        return Payload.of(LOGS, LogsData.of(
+        return Payload.of(LogsData.of(
                 Resource.EMPTY, InstrumentationScope.of("lib"), List.of(LogRecord.builder().body("hello").build())));
     }
 }

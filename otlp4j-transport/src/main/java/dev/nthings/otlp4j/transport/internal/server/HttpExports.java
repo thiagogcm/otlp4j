@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.codec.WireEncoding;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
 import dev.nthings.otlp4j.transport.internal.protocol.OtlpHttpPaths;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.handler.codec.http.FullHttpRequest;
@@ -37,11 +36,11 @@ final class HttpExports {
                 implements Opened {}
     }
 
-    private final OtlpReceiverConfig config;
+    private final ReceiverSettings settings;
     private final Map<String, ExportEndpoint<?>> byPath;
 
-    HttpExports(OtlpReceiverConfig config, List<ExportEndpoint<?>> endpoints) {
-        this.config = config;
+    HttpExports(ReceiverSettings settings, List<ExportEndpoint<?>> endpoints) {
+        this.settings = settings;
         this.byPath = endpoints.stream()
                 .collect(Collectors.toMap(endpoint -> OtlpHttpPaths.of(endpoint.signal()), Function.identity()));
     }
@@ -75,7 +74,7 @@ final class HttpExports {
     HttpAnswer run(Opened.Export export, WireEncoding encoding, CompletionStage<?> abandoned) {
         var body = export.body();
         if (isGzip(export.headers())) {
-            var max = config.maxInboundMessageSizeBytes();
+            var max = settings.maxRequestBytes();
             try (var inflated = new GZIPInputStream(new ByteArrayInputStream(body))) {
                 body = inflated.readNBytes(max);
                 if (inflated.read() != -1) {
@@ -87,12 +86,12 @@ final class HttpExports {
             }
         }
         return HttpAnswer.of(
-                export.endpoint().serve(export.headers(), body, encoding, config.maxClientTimeout(), abandoned));
+                export.endpoint().serve(export.headers(), body, encoding, settings.requestTimeout(), abandoned));
     }
 
     HttpAnswer tooLarge() {
         return HttpAnswer.error(HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE,
-                "the request body exceeds " + config.maxInboundMessageSizeBytes() + " bytes");
+                "the request body exceeds " + settings.maxRequestBytes() + " bytes");
     }
 
     /// The encoding to answer the request in, also when it is refused for its own.

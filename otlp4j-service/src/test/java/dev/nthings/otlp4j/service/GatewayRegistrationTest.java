@@ -1,45 +1,55 @@
 package dev.nthings.otlp4j.service;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
+import dev.nthings.otlp4j.core.signal.Signal;
 import org.junit.jupiter.api.Test;
 
-/// What a gateway builder refuses at registration and wiring time.
+/// How a builder names components and pipelines, and what it refuses as soon as it is asked.
 class GatewayRegistrationTest {
 
-    private static final ComponentId ID = ComponentId.parse("x");
-    private final Fakes.Log log = new Fakes.Log();
+    private final Fakes fakes = new Fakes();
+    private final GatewayBuilder builder = Gateway.builder();
 
     @Test
-    void anIdIsUniqueWithinItsKindOnly() {
-        var gw = Gateway.builder();
-        gw.receiver(ID, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
-        gw.exporter(ID, new Fakes.ExporterFactoryImpl("e", log, null, null), Fakes.Config.ok());
+    void aSecondComponentOfATypeNeedsANameUnlessItIsOfAnotherKind() {
+        assertThat(builder.receiver(fakes.receiver()).id()).hasToString("receiver");
+        assertThat(builder.exporter(fakes.exporter("receiver")).id()).hasToString("receiver");
+        assertThat(builder.exporter("archive", fakes.exporter("receiver")).id()).hasToString("receiver/archive");
 
-        assertThatThrownBy(() -> gw.input(ID, TRACES))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("duplicate registration: x");
-        assertThatThrownBy(() -> gw.exporter(ID, new Fakes.ExporterFactoryImpl("e", log, null, null)))
-                .isInstanceOf(IllegalArgumentException.class);
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> builder.exporter(fakes.exporter("receiver")))
+                .withMessage("another component is registered as exporter receiver; give this one a name of its own");
     }
 
     @Test
-    void aPipelineRejectsAHandleFromAnotherBuilderAndARepeatedId() {
-        var gw = Gateway.builder();
-        var in = gw.receiver(ID, new Fakes.ReceiverFactoryImpl("otlp", log, null), Fakes.Config.ok());
-        var out = gw.exporter(ID, new Fakes.ExporterFactoryImpl("e", log, null, null), Fakes.Config.ok());
-        var foreign = Gateway.builder()
-                .exporter(ID, new Fakes.ExporterFactoryImpl("e", log, null, null), Fakes.Config.ok());
+    void aSecondExporterOfATypeInOnePipelineNeedsAName() {
+        var pipeline = builder.traces().to(fakes.exporter("sink"));
 
-        assertThatThrownBy(() -> gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(foreign)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("another builder");
-        gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out));
-        assertThatThrownBy(() -> gw.pipeline(PipelineId.of(TRACES), p -> p.from(in).to(out)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("duplicate registration: traces");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> pipeline.to(fakes.exporter("sink")))
+                .withMessageContaining("exporter sink/traces");
+        pipeline.to("copy", fakes.exporter("sink"));
+    }
+
+    @Test
+    void aSecondPipelineOfASignalNeedsAName() {
+        builder.traces();
+        builder.traces("audit");
+
+        assertThatIllegalArgumentException().isThrownBy(builder::traces)
+                .withMessage("there already is a pipeline traces; give this one another name");
+        assertThatIllegalArgumentException().isThrownBy(() -> builder.traces("audit"))
+                .withMessageContaining("traces/audit");
+    }
+
+    @Test
+    void aPipelineRefusesAHandleOfAnotherBuilder() {
+        var foreign = Gateway.builder().input(Signal.TRACES);
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> builder.traces().from(foreign))
+                .withMessageContaining("another builder");
     }
 }

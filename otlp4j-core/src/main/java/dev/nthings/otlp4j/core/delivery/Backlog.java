@@ -4,7 +4,8 @@ import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -31,7 +32,7 @@ import org.jspecify.annotations.Nullable;
 /// Admission does not slow down as the backlog grows: the only cost above constant time is one ordered
 /// map entry per batch. Not thread-safe: the queue guards it with its lock. Times are [System#nanoTime]
 /// values the caller supplies.
-final class Backlog<T> {
+final class Backlog<T extends SignalData> {
 
     private final long capacityBytes;
     private final @Nullable BatchPolicy policy;
@@ -51,7 +52,7 @@ final class Backlog<T> {
     private long heldBytes;
     private long waitingBytes;
 
-    Backlog(DeliveryQueuePolicy policy) {
+    Backlog(QueuePolicy policy) {
         this.capacityBytes = policy.capacityBytes();
         this.policy = policy.batch();
         this.flushTimeoutNanos =

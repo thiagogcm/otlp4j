@@ -1,27 +1,28 @@
 package dev.nthings.otlp4j.core.delivery;
 
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.delivery.storage.DiskStorage;
 import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
+import dev.nthings.otlp4j.core.delivery.storage.QueueId;
 import dev.nthings.otlp4j.core.delivery.storage.QueueStorage;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
-import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadCodec;
-import dev.nthings.otlp4j.core.signal.PayloadSizer;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
+import dev.nthings.otlp4j.model.SignalData;
 import java.time.Clock;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 
 /// Puts a queue in front of an exporter. The queue acknowledges a payload once it holds it, merges it with others,
-/// delivers it, and delivers it again after a retryable failure until the [RedeliveryPolicy] runs out. A
+/// delivers it, and delivers it again after a retryable failure until the redelivery of its [QueuePolicy] runs out. A
 /// destination that is down therefore holds up only its own queue, and no sender repeats a payload that other
 /// destinations already have.
 ///
@@ -33,47 +34,36 @@ import org.jspecify.annotations.Nullable;
 ///
 /// The queue drives the lifecycle of the exporter: it starts it before delivering anything and shuts it down last,
 /// whatever fails before.
-public final class QueuedExporter<T> implements Exporter<T> {
+public final class QueuedExporter<T extends SignalData> implements Exporter<T> {
 
     private final Exporter<T> delegate;
     private final DeliveryQueue<T> queue;
     private final QueueMetrics metrics;
+    private final Clock clock;
     private final AtomicBoolean stopping = new AtomicBoolean();
-    private final Provenance provenance;
 
     private volatile GatewayMetrics.@Nullable Registration size;
 
-    /// @param delegate   delivers the requests the queue makes
-    /// @param redelivery how a request that failed retryably is repeated, or null to attempt each once
-    /// @param sizer      weighs payloads against the limits of `policy`
-    /// @param codec      encodes payloads for the disk, or null for a queue in memory
-    /// @param provenance the exporter and signal the results name, and the name of the queue on disk
-    /// @param metrics    counts what the queue refuses and loses, and reports its size
+    /// @param delegate delivers the requests the queue makes
+    /// @param ctx      the context the exporter is created with
+    /// @param codec    weighs payloads against the limits of `policy`, and encodes them for the disk
     public QueuedExporter(
-            Exporter<T> delegate,
-            DeliveryQueuePolicy policy,
-            @Nullable RedeliveryPolicy redelivery,
-            PayloadSizer sizer,
-            @Nullable PayloadCodec<T> codec,
-            Provenance provenance,
-            GatewayMetrics metrics) {
+            Exporter<T> delegate, ComponentContext ctx, Signal<T> signal, QueuePolicy policy, PayloadCodec<T> codec) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
-        this.provenance = Objects.requireNonNull(provenance, "provenance");
-        this.metrics = new QueueMetrics(Objects.requireNonNull(metrics, "metrics"), provenance);
-        this.queue = new DeliveryQueue<>(
-                Objects.requireNonNull(policy, "policy"), redelivery,
-                Objects.requireNonNull(sizer, "sizer"), storage(policy, codec, provenance),
-                delegate, provenance, this.metrics);
+        Objects.requireNonNull(policy, "policy");
+        Objects.requireNonNull(codec, "codec");
+        var id = new QueueId(ctx.id(), Objects.requireNonNull(signal, "signal"));
+        this.metrics = new QueueMetrics(ctx.metrics(), id);
+        this.clock = ctx.clock();
+        this.queue = new DeliveryQueue<>(policy, codec::sizeOf, storage(policy, codec, id), delegate, id, metrics);
     }
 
-    private static <T> QueueStorage<T> storage(
-            DeliveryQueuePolicy policy, @Nullable PayloadCodec<T> codec, Provenance provenance) {
+    private static <T extends SignalData> QueueStorage<T> storage(
+            QueuePolicy policy, PayloadCodec<T> codec, QueueId id) {
         var persistence = policy.persistence();
-        if (persistence == null) {
-            return new MemoryStorage<>();
-        }
-        return DiskStorage.of(persistence, policy.capacityBytes(), provenance,
-                Objects.requireNonNull(codec, "a persistent queue needs a codec"));
+        return persistence == null
+                ? new MemoryStorage<>()
+                : DiskStorage.of(persistence, policy.capacityBytes(), id, codec);
     }
 
     /// Queues the payload. The deadline and the cancellation of `context` end with the acknowledgement; the
@@ -82,8 +72,8 @@ public final class QueuedExporter<T> implements Exporter<T> {
     public DeliveryResult consume(ConsumeContext context, Payload<T> data) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(data, "data");
-        if (context.deadline().isExpired(Clock.systemUTC())) {
-            return DeliveryResult.timedOut("submission deadline elapsed", provenance);
+        if (context.deadline().isExpired(clock)) {
+            return DeliveryResult.timedOut("submission deadline elapsed");
         }
         var result = queue.offer(context, data);
         return result instanceof DeliveryResult.Rejected refusal

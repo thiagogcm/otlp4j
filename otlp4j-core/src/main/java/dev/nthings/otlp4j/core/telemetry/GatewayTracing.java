@@ -4,7 +4,7 @@ import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,12 +20,12 @@ public interface GatewayTracing {
     /// Starts the span of a request that a receiver has read.
     ///
     /// @param headers the headers of the request by lower-case name, which may carry the trace of its sender
-    Span receive(ComponentId receiver, SignalDescriptor<?> signal, Map<String, List<String>> headers);
+    Span receive(ComponentId receiver, Signal<?> signal, Map<String, List<String>> headers);
 
     /// Starts the span of one export. A request that a queue delivers again gets a span for each delivery.
     ///
     /// @param origins the spans whose payloads the export carries
-    Span export(ComponentId exporter, SignalDescriptor<?> signal, List<TraceContext> origins);
+    Span export(ComponentId exporter, Signal<?> signal, List<TraceContext> origins);
 
     /// Records nothing.
     static GatewayTracing noop() {

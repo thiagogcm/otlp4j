@@ -5,17 +5,17 @@ import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
+import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
+import dev.nthings.otlp4j.core.delivery.storage.QueueId;
 import dev.nthings.otlp4j.core.delivery.storage.QueueStorage;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
-import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.PayloadSizer;
+import dev.nthings.otlp4j.model.SignalData;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
@@ -57,18 +57,18 @@ import org.slf4j.LoggerFactory;
 /// not suffice for. With one it only lets the attempts already running end, and leaves everything else to
 /// the next start, whose redelivery budget starts afresh. A request that was delivered but not recorded as
 /// finished when the process ended is delivered again.
-final class DeliveryQueue<T> {
+final class DeliveryQueue<T extends SignalData> {
 
     private static final Logger log = LoggerFactory.getLogger(DeliveryQueue.class);
     private static final Duration FULL_QUEUE_RETRY_AFTER = Duration.ofMillis(100);
     private static final String EVICTED = "evicted from a full delivery queue by DROP_OLDEST";
     private static final String DISCARDED = "discarded because the delivery queue is full";
 
-    private final DeliveryQueuePolicy policy;
-    private final PayloadSplitter splitter;
-    private final PayloadSizer sizer;
+    private final QueuePolicy policy;
+    private final PayloadSplitter<T> splitter;
+    private final PayloadSizer<T> sizer;
     private final QueueStorage<T> storage;
-    private final Provenance provenance;
+    private final QueueId id;
     private final QueueMetrics metrics;
     private final QueueLosses losses;
     private final BatchDelivery<T> delivery;
@@ -85,32 +85,30 @@ final class DeliveryQueue<T> {
     /// Guarded by `lock`.
     private boolean accepting = true;
 
-    /// @param policy      the capacity, consumer count, overflow behaviour and batching
-    /// @param redelivery  the redelivery schedule and budget, or null to attempt each request once
+    /// @param policy      the capacity, consumer count, overflow behaviour, batching and redelivery
     /// @param sizer       weighs payloads against the capacity and the batch sizes
     /// @param storage     holds the admitted payloads
     /// @param destination every admitted payload is delivered to it
-    /// @param provenance  the component identity attached to results
+    /// @param id          names the queue in the log
     /// @param metrics     counts every loss after admission and measures how long payloads wait
     DeliveryQueue(
-            DeliveryQueuePolicy policy,
-            @Nullable RedeliveryPolicy redelivery,
-            PayloadSizer sizer,
+            QueuePolicy policy,
+            PayloadSizer<T> sizer,
             QueueStorage<T> storage,
             SignalConsumer<T> destination,
-            Provenance provenance,
+            QueueId id,
             QueueMetrics metrics) {
         this.policy = policy;
-        this.splitter = new PayloadSplitter(policy.batch() == null ? Long.MAX_VALUE : policy.batch().maxBytes(), sizer);
+        this.splitter = new PayloadSplitter<>(policy.batch() == null ? Long.MAX_VALUE : policy.batch().maxBytes(), sizer);
         this.sizer = sizer;
         this.storage = storage;
-        this.provenance = provenance;
+        this.id = id;
         this.metrics = metrics;
-        this.losses = new QueueLosses(provenance, metrics);
+        this.losses = new QueueLosses(id, metrics);
         this.backlog = new Backlog<>(policy);
         this.delivery = new BatchDelivery<>(
                 new RequestDelivery<>(
-                        destination, redelivery, provenance, losses, stop, storage.isDurable(), storage::isClosed),
+                        destination, policy.redelivery(), id, losses, stop, storage.isDurable(), storage::isClosed),
                 splitter, storage, losses, stop);
     }
 
@@ -123,8 +121,8 @@ final class DeliveryQueue<T> {
             throw new IllegalStateException("delivery queue already started");
         }
         recover();
-        for (var i = 0; i < policy.numConsumers(); i++) {
-            workers.add(Thread.ofVirtual().name("delivery-queue-" + provenance.componentId() + "-" + i)
+        for (var i = 0; i < policy.consumers(); i++) {
+            workers.add(Thread.ofVirtual().name("delivery-queue-" + id.exporter() + "-" + i)
                     .start(this::deliverBatches));
         }
     }
@@ -152,7 +150,7 @@ final class DeliveryQueue<T> {
         }
         var items = recovered.stream().mapToLong(entry -> entry.payload().items()).sum();
         log.info("exporter {} ({}) found {} items an earlier run left on disk and is delivering them",
-                provenance.componentId(), provenance.signal(), items);
+                id.exporter(), id.signal(), items);
     }
 
     /// Offers a payload. A payload above the batch size cap is admitted as parts within it, all or none.
@@ -168,29 +166,29 @@ final class DeliveryQueue<T> {
         try {
             parts = splitter.split(WeighedPayload.of(payload, sizer));
         } catch (RuntimeException unusable) {
-            return DeliveryResult.permanentFrom("failed to queue the payload", unusable, provenance);
+            return DeliveryResult.permanentFrom("failed to queue the payload", unusable);
         }
         var bytes = parts.stream().mapToLong(WeighedPayload::bytes).sum();
         if (bytes == 0) {
             // Nothing to deliver, and it would occupy the queue without counting against its capacity.
-            return DeliveryResult.accepted(provenance);
+            return DeliveryResult.accepted();
         }
         if (bytes > policy.capacityBytes()) {
             return DeliveryResult.permanent("a payload of " + bytes + " bytes exceeds the delivery queue capacity of "
-                    + policy.capacityBytes() + " bytes", provenance);
+                    + policy.capacityBytes() + " bytes");
         }
         var partition = partitionOf(context.metadata());
         QueueStorage.Prepared<T> prepared;
         try {
             prepared = storage.prepare(parts, partition);
         } catch (RuntimeException unusable) {
-            return DeliveryResult.permanentFrom("failed to store the payload", unusable, provenance);
+            return DeliveryResult.permanentFrom("failed to store the payload", unusable);
         }
         try {
             return admit(prepared, partition, context.origins(), parts, bytes);
         } catch (IOException unstorable) {
             return DeliveryResult.retryable(
-                    "the delivery queue could not store the payload: " + unstorable, unstorable, provenance);
+                    "the delivery queue could not store the payload: " + unstorable, unstorable);
         }
     }
 
@@ -202,7 +200,7 @@ final class DeliveryQueue<T> {
         lock.lock();
         try {
             if (!accepting) {
-                return DeliveryResult.shuttingDown("delivery queue is shutting down", provenance);
+                return DeliveryResult.shuttingDown("delivery queue is shutting down");
             }
             var fits = policy.overflow() == OverflowPolicy.DROP_OLDEST
                     ? backlog.canMakeRoomFor(bytes)
@@ -213,7 +211,7 @@ final class DeliveryQueue<T> {
                 evictedItems = evictFor(bytes);
                 enqueue(stored, partition, origins);
             } else if (policy.overflow() == OverflowPolicy.FAIL) {
-                return DeliveryResult.throttled(FULL_QUEUE_RETRY_AFTER, "delivery queue full", provenance);
+                return DeliveryResult.throttled(FULL_QUEUE_RETRY_AFTER, "delivery queue full");
             } else {
                 losses.dropped(BatchDelivery.items(parts), DISCARDED);
             }
@@ -231,7 +229,7 @@ final class DeliveryQueue<T> {
             // its sender is told to retry and the destination may see it twice.
             storage.commit(stored);
         }
-        return DeliveryResult.accepted(provenance);
+        return DeliveryResult.accepted();
     }
 
     /// Makes room by dropping the oldest waiting payloads. Called with the lock held.
@@ -349,7 +347,7 @@ final class DeliveryQueue<T> {
             // A flush must not report that everything was delivered.
             losses.interrupted(fatal);
             log.error("the queue of exporter {} ({}) stopped and keeps its payloads for the next start: {}",
-                    provenance.componentId(), provenance.signal(), reason);
+                    id.exporter(), id.signal(), reason);
             finish(takeWaiting());
         } else {
             abandonWaiting(fatal, reason);
@@ -435,7 +433,7 @@ final class DeliveryQueue<T> {
             }
             if (kept > 0) {
                 log.info("exporter {} ({}) stopped with {} items undelivered, which stay on disk for its next start",
-                        provenance.componentId(), provenance.signal(), kept);
+                        id.exporter(), id.signal(), kept);
             }
         }
         return losses.take();

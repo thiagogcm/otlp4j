@@ -4,7 +4,8 @@ import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.Span;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -14,12 +15,12 @@ enum NoopGatewayTracing implements GatewayTracing, GatewayTracing.Span {
     INSTANCE;
 
     @Override
-    public Span receive(ComponentId receiver, SignalDescriptor<?> signal, Map<String, List<String>> headers) {
+    public Span receive(ComponentId receiver, Signal<?> signal, Map<String, List<String>> headers) {
         return this;
     }
 
     @Override
-    public Span export(ComponentId exporter, SignalDescriptor<?> signal, List<TraceContext> origins) {
+    public Span export(ComponentId exporter, Signal<?> signal, List<TraceContext> origins) {
         return this;
     }
 

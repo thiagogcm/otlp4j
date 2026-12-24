@@ -22,10 +22,9 @@ public final class NettyTls {
             Tls tls, ClientAuth clientAuth, UnaryOperator<SslContextBuilder> protocol) {
         return switch (tls) {
             case Tls.Disabled _ -> null;
-            case Tls.SystemTrust _ -> throw new IllegalArgumentException(
-                    "Tls.SystemTrust is not valid for a server; use Tls.Custom with a certificate and key");
-            case Tls.Custom(var cert, var key, var trust) -> {
-                requireServerCredentials(cert, key);
+            case Tls.SystemTrust _ -> throw withoutCertificate();
+            case Tls.Files(var cert, var key, var trust) -> {
+                requireCertificate(cert);
                 var builder = SslContextBuilder.forServer(cert.toFile(), key.toFile()).clientAuth(mode(clientAuth));
                 if (clientAuth != ClientAuth.NONE) {
                     requireTrust(trust);
@@ -34,7 +33,7 @@ public final class NettyTls {
                 yield build(protocol.apply(builder));
             }
             case Tls.Inline(var cert, var key, var trust) -> {
-                requireServerCredentials(cert, key);
+                requireCertificate(cert);
                 var builder = SslContextBuilder
                         .forServer(new ByteArrayInputStream(cert), new ByteArrayInputStream(key))
                         .clientAuth(mode(clientAuth));
@@ -54,8 +53,7 @@ public final class NettyTls {
         return switch (tls) {
             case Tls.Disabled _ -> null;
             case Tls.SystemTrust _ -> build(protocol.apply(SslContextBuilder.forClient()));
-            case Tls.Custom(var cert, var key, var trust) -> {
-                requireCompleteMutualTls(cert, key);
+            case Tls.Files(var cert, var key, var trust) -> {
                 var builder = SslContextBuilder.forClient();
                 if (cert != null) {
                     builder.keyManager(cert.toFile(), key.toFile());
@@ -66,7 +64,6 @@ public final class NettyTls {
                 yield build(protocol.apply(builder));
             }
             case Tls.Inline(var cert, var key, var trust) -> {
-                requireCompleteMutualTls(cert, key);
                 var builder = SslContextBuilder.forClient();
                 if (cert != null) {
                     builder.keyManager(new ByteArrayInputStream(cert), new ByteArrayInputStream(key));
@@ -87,18 +84,14 @@ public final class NettyTls {
         }
     }
 
-    private static void requireCompleteMutualTls(@Nullable Object cert, @Nullable Object key) {
-        if ((cert == null) != (key == null)) {
-            throw new IllegalArgumentException("incomplete client mutual-TLS material: a certificate and key must be "
-                    + "supplied together (got "
-                    + (cert != null ? "a certificate without a key" : "a key without a certificate") + ")");
+    private static void requireCertificate(@Nullable Object cert) {
+        if (cert == null) {
+            throw withoutCertificate();
         }
     }
 
-    private static void requireServerCredentials(@Nullable Object cert, @Nullable Object key) {
-        if (cert == null || key == null) {
-            throw new IllegalArgumentException("server TLS requires both a certificate and a key");
-        }
+    private static IllegalArgumentException withoutCertificate() {
+        return new IllegalArgumentException("a server needs a certificate and its key: see Tls.certificate");
     }
 
     private static void requireTrust(@Nullable Object trust) {

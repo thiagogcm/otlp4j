@@ -8,20 +8,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.UnknownFieldSet;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.signal.UndecodablePayloadException;
 import dev.nthings.otlp4j.model.LogRecord;
 import dev.nthings.otlp4j.model.ProfilesData;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.testing.Fixtures;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
+import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.profiles.v1development.Profile;
 import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
 import io.opentelemetry.proto.profiles.v1development.Sample;
 import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
 import java.util.List;
 import java.util.stream.Stream;
-import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,16 +34,16 @@ class EncodedRequestPayloadTest {
 
     static Stream<Arguments> batchesOfEverySignal() {
         return Stream.of(
-                Arguments.of(SignalDescriptor.TRACES, List.of(
+                Arguments.of(Signal.TRACES, List.of(
                         Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER)),
                         Fixtures.traceData(Fixtures.span("b", Span.Kind.CLIENT), Fixtures.span("c", Span.Kind.CLIENT)))),
-                Arguments.of(SignalDescriptor.METRICS, List.of(
+                Arguments.of(Signal.METRICS, List.of(
                         Fixtures.metricsData(Fixtures.metric("requests")),
                         Fixtures.metricsData(Fixtures.metric("errors")))),
-                Arguments.of(SignalDescriptor.LOGS, List.of(
+                Arguments.of(Signal.LOGS, List.of(
                         Fixtures.logsData(Fixtures.logRecord("started", LogRecord.Severity.INFO)),
                         Fixtures.logsData(Fixtures.logRecord("finished", LogRecord.Severity.INFO)))),
-                Arguments.of(SignalDescriptor.PROFILES, List.of(
+                Arguments.of(Signal.PROFILES, List.of(
                         Fixtures.profilesData(Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock")),
                         Fixtures.profilesData(Fixtures.profile("1112131415161718191a1b1c1d1e1f20", "chargeCard")))));
     }
@@ -50,8 +51,8 @@ class EncodedRequestPayloadTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("batchesOfEverySignal")
     @DisplayName("merging encoded payloads carries the telemetry of every one, in order")
-    <T> void mergesEverySignal(SignalDescriptor<T> signal, List<T> batches) {
-        var payloads = batches.stream().map(batch -> ExportRequests.encoded(Payload.of(signal, batch))).toList();
+    <T extends SignalData> void mergesEverySignal(Signal<T> signal, List<T> batches) {
+        var payloads = batches.stream().map(batch -> ExportRequests.encoded(Payload.of(batch))).toList();
 
         var merged = payloads.getFirst().mergedWith(payloads.subList(1, payloads.size()));
 
@@ -72,7 +73,7 @@ class EncodedRequestPayloadTest {
                         .build())).build();
         var received = ExportRequests.encoded(new ProtoRequestPayload<>(TRACES, extended));
 
-        var merged = ExportRequests.encoded(Payload.of(SignalDescriptor.TRACES, span)).mergedWith(List.of(received));
+        var merged = ExportRequests.encoded(Payload.of(span)).mergedWith(List.of(received));
 
         assertThat(ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(merged)).getResourceSpansList())
                 .containsExactly(request.getResourceSpans(0), extended.getResourceSpans(0));
@@ -87,7 +88,7 @@ class EncodedRequestPayloadTest {
                                 .addSamples(Sample.newBuilder().setStackIndex(9).addValues(1L)))))
                 .build();
         Payload<ProfilesData> invalid = ExportRequests.encoded(new ProtoRequestPayload<>(PROFILES, request));
-        var valid = ExportRequests.encoded(Payload.of(SignalDescriptor.PROFILES, Fixtures.profilesData(
+        var valid = ExportRequests.encoded(Payload.of(Fixtures.profilesData(
                 Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock"))));
 
         assertThat(ExportRequests.bytes(invalid)).isEqualTo(request.toByteString());

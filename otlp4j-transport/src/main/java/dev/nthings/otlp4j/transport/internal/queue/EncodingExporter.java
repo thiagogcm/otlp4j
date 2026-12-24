@@ -8,10 +8,10 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.delivery.QueuedExporter;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.transport.internal.client.ExportHeaders;
+import dev.nthings.otlp4j.transport.internal.client.ExporterSettings;
 import java.util.Set;
 
 /// Encodes each payload before it enters an exporter's queue, on the thread that submits it. The queue then
@@ -22,20 +22,18 @@ import java.util.Set;
 /// The queue never holds a client header that has no use in it. One that batches keeps the headers it
 /// partitions by, and one that does not is given only the headers to forward, so a sender's credentials do
 /// not wait in it with the telemetry.
-final class EncodingExporter<T> implements Exporter<T> {
+final class EncodingExporter<T extends SignalData> implements Exporter<T> {
 
     private final QueuedExporter<T> queue;
-    private final Provenance provenance;
     private final Set<String> forwardedHeaders;
     private final long maxRequestBytes;
     private final boolean batches;
 
     /// @param batches whether the queue batches, and so splits a payload larger than one request
-    EncodingExporter(QueuedExporter<T> queue, Provenance provenance, OtlpExporterConfig config, boolean batches) {
+    EncodingExporter(QueuedExporter<T> queue, ExporterSettings settings, boolean batches) {
         this.queue = queue;
-        this.provenance = provenance;
-        this.forwardedHeaders = config.forwardedHeaders();
-        this.maxRequestBytes = config.maxRequestBytes();
+        this.forwardedHeaders = settings.forwardedHeaders();
+        this.maxRequestBytes = settings.maxRequestBytes();
         this.batches = batches;
     }
 
@@ -51,12 +49,12 @@ final class EncodingExporter<T> implements Exporter<T> {
         } catch (RuntimeException e) {
             // Re-sending the same payload or header cannot change that.
             return queue.refuse(
-                    data, DeliveryResult.permanentFrom("failed to prepare the OTLP request", e, provenance));
+                    data, DeliveryResult.permanentFrom("failed to prepare the OTLP request", e));
         }
         var bytes = ExportRequests.size(encoded);
         if (bytes > maxRequestBytes && (!batches || encoded.itemCount() <= 1)) {
             return queue.refuse(data, DeliveryResult.permanent(
-                    "OTLP request of " + bytes + " bytes exceeds maxRequestBytes=" + maxRequestBytes, provenance));
+                    "OTLP request of " + bytes + " bytes exceeds maxRequestBytes=" + maxRequestBytes));
         }
         return queue.consume(queued, encoded);
     }

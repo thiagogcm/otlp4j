@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -18,15 +17,15 @@ public final class ExportHeaders {
     /// @param trace the headers that carry the trace of the export
     /// @throws IllegalArgumentException when a supplied or forwarded header cannot be sent
     static Map<String, List<String>> resolve(
-            OtlpExporterConfig config, ClientMetadata client, Map<String, String> trace) {
+            ExporterSettings settings, ClientMetadata client, Map<String, String> trace) {
         var resolved = new HashMap<String, List<String>>();
-        config.headers().forEach((name, value) -> resolved.put(name, List.of(value)));
-        var supplier = config.headerSupplier();
+        settings.headers().forEach((name, value) -> resolved.put(name, List.of(value)));
+        var supplier = settings.headerSupplier();
         if (supplier != null) {
             Headers.requireValid(supplier.get())
                     .forEach((name, value) -> resolved.put(name.toLowerCase(Locale.ROOT), List.of(value)));
         }
-        resolved.putAll(forwarded(config.forwardedHeaders(), client));
+        resolved.putAll(forwarded(settings.forwardedHeaders(), client));
         if (trace.containsKey("traceparent")) {
             // The state belongs to the trace it came with, and the new one may have none to replace it.
             resolved.remove("tracestate");

@@ -14,11 +14,11 @@ import java.util.Set;
 final class Topology {
 
     /// A connector that routes `from` into `into`, a pipeline that already feeds it.
-    record Cycle(ConnectorHandle connector, PipelineSpec from, PipelineSpec into) {}
+    record Cycle(ConnectorHandle<?, ?> connector, PipelineSpec from, PipelineSpec into) {}
 
     private final List<ComponentHandle> components;
     private final List<PipelineSpec> pipelines;
-    private final Map<PipelineSource, List<PipelineSpec>> fedBy = new HashMap<>();
+    private final Map<PipelineSource<?>, List<PipelineSpec>> fedBy = new HashMap<>();
     private final List<PipelineSpec> downstreamFirst = new ArrayList<>();
     private final List<Cycle> cycles = new ArrayList<>();
 
@@ -38,7 +38,7 @@ final class Topology {
         if (!visited.add(pipeline)) {
             return;
         }
-        for (var connector : pipeline.sinks(ConnectorHandle.class)) {
+        for (var connector : pipeline.connectors()) {
             for (var fed : fedBy(connector)) {
                 if (visited.contains(fed) && !downstreamFirst.contains(fed)) {
                     cycles.add(new Cycle(connector, pipeline, fed));
@@ -50,9 +50,9 @@ final class Topology {
         downstreamFirst.add(pipeline);
     }
 
-    /// The components of one kind, in the order they were registered.
-    <H extends ComponentHandle> List<H> components(Class<H> kind) {
-        return components.stream().filter(kind::isInstance).map(kind::cast).toList();
+    /// The components, in the order they were registered.
+    List<ComponentHandle> components() {
+        return components;
     }
 
     /// The pipelines in the order they were declared.
@@ -70,12 +70,12 @@ final class Topology {
     }
 
     /// The pipelines `source` feeds, in the order they were declared.
-    List<PipelineSpec> fedBy(PipelineSource source) {
+    List<PipelineSpec> fedBy(PipelineSource<?> source) {
         return fedBy.getOrDefault(source, List.of());
     }
 
-    /// The pipelines that end in `sink`, in the order they were declared.
-    List<PipelineSpec> feeding(PipelineTarget sink) {
-        return pipelines.stream().filter(pipeline -> pipeline.sinks().contains(sink)).toList();
+    /// Whether any pipeline ends in `sink`.
+    boolean isFed(PipelineTarget<?> sink) {
+        return pipelines.stream().anyMatch(pipeline -> pipeline.sinks().contains(sink));
     }
 }

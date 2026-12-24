@@ -1,25 +1,26 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
+import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
+import dev.nthings.otlp4j.core.delivery.storage.QueueId;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.PayloadSizer;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.PayloadCodec;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
+import java.nio.ByteBuffer;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -39,22 +40,41 @@ import org.jspecify.annotations.Nullable;
 /// programmable downstream that records what it receives and can be gated on a latch.
 final class DeliverySupport {
 
-    static final Provenance PROV =
-            new Provenance(ComponentId.parse("queue"), ComponentKind.EXPORTER, SignalDescriptor.TRACES);
     static final ConsumeContext CTX = ConsumeContext.of(
             ClientMetadata.empty(), Deadline.after(Duration.ofSeconds(30), Clock.systemUTC()));
     static final ConsumeContext ANYONE = ConsumeContext.defaults();
     static final Duration FIVE_SECONDS = Duration.ofSeconds(5);
 
+    /// The queue the tests observe.
+    static final QueueId QUEUE = new QueueId(ComponentId.parse("test"), Signal.TRACES);
+
     /// Weighs a payload at one byte per span, so a test reads capacities and batch sizes in spans.
-    static final PayloadSizer SPANS = Payload::itemCount;
+    static final PayloadSizer<TracesData> SPANS = Payload::itemCount;
+
+    /// As [#SPANS], for a queue that keeps its payloads in memory and so never encodes one.
+    static final PayloadCodec<TracesData> SPAN_COUNTS = new PayloadCodec<>() {
+        @Override
+        public long sizeOf(Payload<TracesData> payload) {
+            return payload.itemCount();
+        }
+
+        @Override
+        public ByteBuffer encode(Payload<TracesData> payload) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Payload<TracesData> decode(ByteBuffer bytes, long itemCount) {
+            throw new UnsupportedOperationException();
+        }
+    };
 
     private DeliverySupport() {}
 
     /// A queue without batching or redelivery.
     static DeliveryQueue<TracesData> queue(
-            DeliveryQueuePolicy policy, SignalConsumer<TracesData> next, Measured measured) {
-        return new DeliveryQueue<>(policy, null, SPANS, new MemoryStorage<>(), next, PROV, measured.metrics());
+            QueuePolicy policy, SignalConsumer<TracesData> next, Measured measured) {
+        return new DeliveryQueue<>(policy, SPANS, new MemoryStorage<>(), next, QUEUE, measured.metrics());
     }
 
     /// What the instruments of one queue report.
@@ -65,7 +85,7 @@ final class DeliverySupport {
         private volatile @Nullable LongSupplier heldBytes;
 
         QueueMetrics metrics() {
-            return new QueueMetrics(this, PROV);
+            return new QueueMetrics(this, QUEUE);
         }
 
         long lost() {
@@ -126,9 +146,7 @@ final class DeliverySupport {
         for (var i = 0; i < spanCount; i++) {
             spans.add(Span.builder().name("span-" + i).build());
         }
-        return Payload.of(
-                SignalDescriptor.TRACES,
-                TracesData.of(Resource.EMPTY, InstrumentationScope.of("lib"), spans));
+        return Payload.of(TracesData.of(Resource.EMPTY, InstrumentationScope.of("lib"), spans));
     }
 
     /// A downstream that records each attempt, optionally blocks on a latch, and answers with a
@@ -139,7 +157,7 @@ final class DeliverySupport {
         private final List<Long> attemptTimes = new CopyOnWriteArrayList<>();
         private final AtomicInteger completions = new AtomicInteger();
         private volatile @Nullable CountDownLatch gate;
-        private volatile Function<Integer, DeliveryResult> answer = attempt -> DeliveryResult.accepted(PROV);
+        private volatile Function<Integer, DeliveryResult> answer = attempt -> DeliveryResult.accepted();
 
         /// Answers every attempt with `result`.
         void always(DeliveryResult result) {

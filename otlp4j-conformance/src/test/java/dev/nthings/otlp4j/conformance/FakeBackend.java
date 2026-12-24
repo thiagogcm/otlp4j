@@ -2,9 +2,8 @@ package dev.nthings.otlp4j.conformance;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import dev.nthings.otlp4j.transport.OtlpExporter;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import io.grpc.Grpc;
 import io.grpc.InsecureServerCredentials;
@@ -97,7 +96,6 @@ final class FakeBackend implements AutoCloseable {
         }
     }
 
-    private static final RetryPolicy ONE_ATTEMPT = new RetryPolicy(1, BackoffPolicy.defaults(), true);
 
     private final OtlpProtocol protocol;
     private final List<Answer> script;
@@ -150,12 +148,11 @@ final class FakeBackend implements AutoCloseable {
         return start(OtlpProtocol.GRPC, new Answer(Answer.NONE.http(), answer));
     }
 
-    /// The configuration of an exporter that sends here and, unless the test changes it, does not retry.
-    OtlpExporterConfig.Builder destination() {
-        return OtlpExporterConfig.builder()
-                .protocol(protocol)
-                .endpoint("127.0.0.1", port)
-                .retryPolicy(ONE_ATTEMPT);
+    /// An exporter that sends here and, unless the test changes it, does not retry.
+    OtlpExporter destination() {
+        return OtlpExporter.of(protocol)
+                .withEndpoint("http://127.0.0.1:" + port)
+                .withRetry(RetryPolicy.none());
     }
 
     synchronized int attempts() {

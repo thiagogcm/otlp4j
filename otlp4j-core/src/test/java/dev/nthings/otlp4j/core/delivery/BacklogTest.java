@@ -7,8 +7,8 @@ import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test;
 /// hold at most 20, and time out after 100 nanoseconds. The capacity is 60.
 class BacklogTest {
 
-    private final Backlog<TracesData> backlog = new Backlog<>(new DeliveryQueuePolicy(
-            60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), List.of()), null));
+    private final Backlog<TracesData> backlog = new Backlog<>(new QueuePolicy(
+            60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), List.of()), null, null));
 
     private static WeighedPayload<TracesData> weighing(long bytes) {
         return new WeighedPayload<>(traces(1), bytes);

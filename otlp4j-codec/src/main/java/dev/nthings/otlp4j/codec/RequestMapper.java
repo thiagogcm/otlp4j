@@ -3,12 +3,13 @@ package dev.nthings.otlp4j.codec;
 import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.MessageLite;
 import com.google.protobuf.Parser;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.List;
 
 /// Maps the export request of one signal to the batch it carries, and back.
-interface RequestMapper<T, REQ extends MessageLite> {
+interface RequestMapper<T extends SignalData, REQ extends MessageLite> {
 
     TraceMapper TRACES = new TraceMapper();
     MetricsMapper METRICS = new MetricsMapper();
@@ -16,7 +17,7 @@ interface RequestMapper<T, REQ extends MessageLite> {
     ProfilesMapper PROFILES = new ProfilesMapper();
 
     @SuppressWarnings("unchecked")
-    static <T> RequestMapper<T, ?> of(SignalDescriptor<T> signal) {
+    static <T extends SignalData> RequestMapper<T, ?> of(Signal<T> signal) {
         for (var mapper : List.of(TRACES, METRICS, LOGS, PROFILES)) {
             if (mapper.signal() == signal) {
                 return (RequestMapper<T, ?>) mapper;
@@ -25,7 +26,7 @@ interface RequestMapper<T, REQ extends MessageLite> {
         throw new IllegalArgumentException("no mapper for " + signal);
     }
 
-    SignalDescriptor<T> signal();
+    Signal<T> signal();
 
     Parser<REQ> parser();
 

@@ -3,19 +3,20 @@ package dev.nthings.otlp4j.components.memory;
 import static dev.nthings.otlp4j.components.support.TestPayloads.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.components.support.RecordingConsumer;
 import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.CreateContext;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
+import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -28,11 +29,14 @@ class MemoryLimiterProcessorTest {
 
     private final AtomicLong used = new AtomicLong();
     private final RecordingGatewayMetrics metrics = new RecordingGatewayMetrics();
-    private final RecordingConsumer<TracesData> next = new RecordingConsumer<>();
+    private final List<Payload<TracesData>> forwarded = new ArrayList<>();
     private final MemoryLimiterProcessor<TracesData> processor = new MemoryLimiterProcessor<>(
-            new CreateContext(ComponentId.parse("memory_limiter"), ComponentContext.defaults().withMetrics(metrics)),
-            SignalDescriptor.TRACES,
-            new MemoryLimiterConfig(Duration.ofSeconds(1), 200, RETRY_AFTER), used::get, next);
+            ComponentContext.of("memory_limiter").withMetrics(metrics), Signal.TRACES,
+            MemoryLimiter.defaults().withLimitBytes(200).withRetryAfter(RETRY_AFTER), used::get,
+            Downstream.of((_, payload) -> {
+                forwarded.add(payload);
+                return DeliveryResult.accepted();
+            }, "test"));
 
     @AfterEach
     void shutdown() {
@@ -49,7 +53,7 @@ class MemoryLimiterProcessorTest {
             assertThat(rejected.retryAfter()).isEqualTo(RETRY_AFTER);
             assertThat(rejected.message()).contains("memory limit");
         });
-        assertThat(next.received()).isEmpty();
+        assertThat(forwarded).isEmpty();
         assertThat(metrics.counterValue("otlp4j.processor.refused.items")).isEqualTo(1);
     }
 
@@ -62,7 +66,7 @@ class MemoryLimiterProcessorTest {
         used.set(199);
         processor.measure();
         assertThat(consume()).isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(next.received()).hasSize(1);
+        assertThat(forwarded).hasSize(1);
     }
 
     @Test
@@ -81,7 +85,7 @@ class MemoryLimiterProcessorTest {
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN);
         });
-        assertThat(next.received()).isEmpty();
+        assertThat(forwarded).isEmpty();
     }
 
     private DeliveryResult consume() throws InterruptedException {

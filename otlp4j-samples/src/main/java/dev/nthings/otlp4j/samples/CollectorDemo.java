@@ -1,36 +1,23 @@
 package dev.nthings.otlp4j.samples;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.LOGS;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.METRICS;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.PROFILES;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
-
-import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorConfig;
-import dev.nthings.otlp4j.components.connector.SpanMetricsConnectorFactory;
-import dev.nthings.otlp4j.components.routing.FilterConfig;
-import dev.nthings.otlp4j.components.routing.FilterProcessorFactory;
-import dev.nthings.otlp4j.components.routing.MatchRule;
-import dev.nthings.otlp4j.components.routing.MatchSpec;
-import dev.nthings.otlp4j.core.component.ComponentContext;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ProcessorFactory;
-import dev.nthings.otlp4j.core.pipeline.PipelineId;
+import dev.nthings.otlp4j.components.connector.SpanMetrics;
+import dev.nthings.otlp4j.components.routing.Match;
+import dev.nthings.otlp4j.components.routing.ResourceFilter;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.model.AttributeValue;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.opentelemetry.OpenTelemetryGatewayMetrics;
 import dev.nthings.otlp4j.opentelemetry.OpenTelemetryGatewayTracing;
 import dev.nthings.otlp4j.opentelemetry.SdkExporters;
 import dev.nthings.otlp4j.service.Gateway;
-import dev.nthings.otlp4j.service.GatewayRuntime;
+import dev.nthings.otlp4j.service.GatewayBuilder;
 import dev.nthings.otlp4j.service.Pipeline;
+import dev.nthings.otlp4j.service.ReceiverHandle;
+import dev.nthings.otlp4j.transport.OtlpClient;
 import dev.nthings.otlp4j.transport.OtlpExporter;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
-import dev.nthings.otlp4j.transport.OtlpExporterFactory;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
-import dev.nthings.otlp4j.transport.OtlpReceiverFactory;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
 import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
@@ -57,7 +44,6 @@ public final class CollectorDemo {
 
     private static final Logger log = LoggerFactory.getLogger(CollectorDemo.class);
 
-    private static final ComponentId IN = ComponentId.parse("otlp/in");
     private static final Duration REPORT_INTERVAL = Duration.ofSeconds(10);
 
     /// What the gateway's own metrics and spans are attributed to.
@@ -70,9 +56,9 @@ public final class CollectorDemo {
 
     public static void main(String[] args) throws Exception {
         var ordersPerSecond = Integer.parseInt(System.getenv().getOrDefault("DEMO_ORDERS_PER_SECOND", "5"));
-        var collector = OtlpExporterConfig.builder().fromEnvironment().build();
+        var collector = OtlpExporter.fromEnvironment();
         // Other containers and the host send to this port too, so it listens on every interface.
-        var receiver = OtlpReceiverConfig.builder().bindHost("0.0.0.0").build();
+        var receiver = OtlpReceiver.grpc().withBindHost("0.0.0.0");
 
         var stop = new CountDownLatch(1);
         var stopped = new CountDownLatch(1);
@@ -87,73 +73,63 @@ public final class CollectorDemo {
 
         // Closing in reverse order drains the gateway before the last report of its metrics and spans, and
         // that report before the pipelines that carry it.
-        try (var ownMetrics = Pipeline.builder(METRICS).to(new OtlpExporterFactory(), collector).build();
-                var ownSpans = Pipeline.builder(TRACES).to(new OtlpExporterFactory(), collector).build()) {
-            ownMetrics.start();
-            ownSpans.start();
-            try (var meterProvider = SdkMeterProvider.builder()
-                            .addResource(GATEWAY_SERVICE)
-                            .registerMetricReader(PeriodicMetricReader.builder(SdkExporters.metrics(ownMetrics))
-                                    .setInterval(REPORT_INTERVAL)
-                                    .build())
-                            .build();
-                    var tracerProvider = SdkTracerProvider.builder()
-                            .addResource(GATEWAY_SERVICE)
-                            .addSpanProcessor(BatchSpanProcessor.builder(SdkExporters.spans(ownSpans)).build())
-                            .build();
-                    var gateway = gateway(receiver, collector, ComponentContext.defaults()
-                            .withMetrics(OpenTelemetryGatewayMetrics.create(meterProvider))
-                            .withTracing(OpenTelemetryGatewayTracing.create(tracerProvider)))) {
-                gateway.start();
-                log.info("Gateway receives OTLP/gRPC on port {} and exports to {}:{}.",
-                        gateway.boundPort(IN).orElseThrow(), collector.host(), collector.port());
-                sendTraffic(gateway.boundPort(IN).orElseThrow(), ordersPerSecond, stop);
+        try (var ownMetrics = Pipeline.metrics().to(collector).start();
+                var ownSpans = Pipeline.traces().to(collector).start();
+                var meterProvider = SdkMeterProvider.builder()
+                        .addResource(GATEWAY_SERVICE)
+                        .registerMetricReader(PeriodicMetricReader.builder(SdkExporters.metrics(ownMetrics))
+                                .setInterval(REPORT_INTERVAL)
+                                .build())
+                        .build();
+                var tracerProvider = SdkTracerProvider.builder()
+                        .addResource(GATEWAY_SERVICE)
+                        .addSpanProcessor(BatchSpanProcessor.builder(SdkExporters.spans(ownSpans)).build())
+                        .build()) {
+            var builder = Gateway.builder()
+                    .reportMetrics(OpenTelemetryGatewayMetrics.create(meterProvider))
+                    .reportSpans(OpenTelemetryGatewayTracing.create(tracerProvider));
+            var in = builder.receiver(receiver);
+            wire(builder, in, collector);
+            try (var gateway = builder.start()) {
+                log.info("Gateway receives OTLP/gRPC on port {} and exports to {}.",
+                        gateway.port(in), collector.endpoint());
+                sendTraffic(gateway.port(in), ordersPerSecond, stop);
             }
         } finally {
             stopped.countDown();
         }
     }
 
-    static GatewayRuntime gateway(
-            OtlpReceiverConfig receiver, OtlpExporterConfig collector, ComponentContext context) {
-        var graph = Gateway.builder();
-        var in = graph.receiver(IN, new OtlpReceiverFactory(), receiver);
-        var out = graph.exporter(ComponentId.parse("otlp/collector"), new OtlpExporterFactory(), collector);
+    /// Adds the pipelines between `in` and the Collector.
+    static void wire(GatewayBuilder gateway, ReceiverHandle in, OtlpExporter collector) {
+        var out = gateway.exporter("collector", collector);
+        var spanMetrics = gateway.connector(SpanMetrics.defaults().withInterval(REPORT_INTERVAL));
 
-        var dropMonitor = graph.processor(ComponentId.parse("drop-monitor"), new FilterProcessorFactory(),
-                new FilterConfig(MatchSpec.all(), MatchSpec.of(MatchRule.builder()
-                        .resourceAttribute("service.name", ShopTraffic.MONITOR_SERVICE)
-                        .build())));
-        var maskUsers = graph.processor(ComponentId.parse("mask-users"),
-                ProcessorFactory.map("mask-users", TRACES, CollectorDemo::maskUsers));
-        var tagTraces = graph.processor(ComponentId.parse("tag-traces"),
-                ProcessorFactory.map("tag", TRACES, traces -> traces.mapResources(CollectorDemo::tag)));
-        var tagMetrics = graph.processor(ComponentId.parse("tag-metrics"),
-                ProcessorFactory.map("tag", METRICS, metrics -> metrics.mapResources(CollectorDemo::tag)));
-        var tagLogs = graph.processor(ComponentId.parse("tag-logs"),
-                ProcessorFactory.map("tag", LOGS, logs -> logs.mapResources(CollectorDemo::tag)));
-        var tagProfiles = graph.processor(ComponentId.parse("tag-profiles"),
-                ProcessorFactory.map("tag", PROFILES, profiles -> profiles.mapResources(CollectorDemo::tag)));
-
-        var spanMetrics = graph.connector(ComponentId.parse("span_metrics"), new SpanMetricsConnectorFactory(),
-                SpanMetricsConnectorConfig.builder().interval(REPORT_INTERVAL).build());
-
-        graph.pipeline(PipelineId.of(TRACES),
-                path -> path.from(in).via(dropMonitor, maskUsers, tagTraces).to(out, spanMetrics));
-        graph.pipeline(PipelineId.of(METRICS), path -> path.from(in, spanMetrics).via(tagMetrics).to(out));
-        graph.pipeline(PipelineId.of(LOGS), path -> path.from(in).via(tagLogs).to(out));
-        graph.pipeline(PipelineId.of(PROFILES), path -> path.from(in).via(tagProfiles).to(out));
-        return graph.build(context);
+        gateway.traces()
+                .from(in)
+                .via(ResourceFilter.drop(Match.resourceAttribute("service.name", ShopTraffic.MONITOR_SERVICE)))
+                .map(CollectorDemo::maskUsers)
+                .map(traces -> traces.mapResources(CollectorDemo::tag))
+                .to(out, spanMetrics);
+        gateway.metrics()
+                .from(in, spanMetrics)
+                .map(metrics -> metrics.mapResources(CollectorDemo::tag))
+                .to(out);
+        gateway.logs()
+                .from(in)
+                .map(logs -> logs.mapResources(CollectorDemo::tag))
+                .to(out);
+        gateway.profiles()
+                .from(in)
+                .map(profiles -> profiles.mapResources(CollectorDemo::tag))
+                .to(out);
     }
 
     /// Sends orders at a steady rate until `stop`, with one probe a second and a report of the metrics
     /// and a profile every ten seconds. The last report follows the last order.
     private static void sendTraffic(int port, int ordersPerSecond, CountDownLatch stop) throws InterruptedException {
         var traffic = new ShopTraffic(new Random());
-        // Without a queue the result of each export is the gateway's answer.
-        var toGateway = OtlpExporterConfig.builder().endpoint("localhost", port).noQueue().build();
-        try (var client = OtlpExporter.builder().config(toGateway).build()) {
-            client.start();
+        try (var client = OtlpExporter.grpc("http://localhost:" + port).open()) {
             var reportEvery = REPORT_INTERVAL.toSeconds() * ordersPerSecond;
             var pause = TimeUnit.SECONDS.toNanos(1) / ordersPerSecond;
             var next = System.nanoTime();
@@ -162,37 +138,35 @@ public final class CollectorDemo {
                 next += pause;
                 sent++;
                 var order = traffic.order();
-                send(client, TRACES, order.traces());
-                send(client, LOGS, order.logs());
+                send(client, order.traces());
+                send(client, order.logs());
                 if (sent % ordersPerSecond == 0) {
-                    send(client, TRACES, traffic.probe());
+                    send(client, traffic.probe());
                 }
                 if (sent % reportEvery == 0) {
-                    send(client, METRICS, traffic.metrics());
-                    send(client, PROFILES, traffic.profile());
+                    send(client, traffic.metrics());
+                    send(client, traffic.profile());
                     log.info("Sent {} orders.", sent);
                 }
             }
-            send(client, METRICS, traffic.metrics());
+            send(client, traffic.metrics());
             log.info("Stopping after {} orders.", sent);
         }
     }
 
-    private static <T> void send(OtlpExporter client, SignalDescriptor<T> signal, T batch)
-            throws InterruptedException {
+    private static void send(OtlpClient client, SignalData batch) throws InterruptedException {
         // A failure on the wire is a rejected result, not an exception.
-        if (client.export(signal, batch) instanceof DeliveryResult.Rejected rejected) {
-            log.warn("The gateway rejected {}: {}", signal, rejected.message());
+        if (client.export(batch) instanceof DeliveryResult.Rejected rejected) {
+            log.warn("The gateway rejected {}: {}", Signal.of(batch), rejected.message());
         }
     }
 
     private static TracesData maskUsers(TracesData traces) {
-        return traces.mapSpans(span -> span.attributes().contains(ShopTraffic.ENDUSER_ID)
-                ? span.toBuilder().attributes(span.attributes().with(ShopTraffic.ENDUSER_ID, "***")).build()
-                : span);
+        return traces.mapSpans(span -> span.mapAttributes(
+                attributes -> attributes.replace(ShopTraffic.ENDUSER_ID, "***")));
     }
 
     private static Resource tag(Resource resource) {
-        return resource.withAttribute("deployment.environment.name", AttributeValue.of("demo"));
+        return resource.withAttribute("deployment.environment.name", "demo");
     }
 }

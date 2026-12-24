@@ -1,18 +1,19 @@
 package dev.nthings.otlp4j.transport;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.PROFILES;
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.PROFILES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
-import dev.nthings.otlp4j.core.policy.DeliveryQueuePolicy;
-import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Pipeline;
@@ -45,32 +46,17 @@ class BatchedExporterWireTest {
     static final WireCleanup cleanup = new WireCleanup();
 
     /// Starts a destination that records each request it accepts, and a pipeline exporting to it.
-    private static <T> Pipeline<T> pipeline(SignalDescriptor<T> signal, OtlpProtocol protocol, List<T> requests) {
-        var destination = cleanup.receiver(OtlpReceiver.builder()
-                .config(OtlpReceiverConfig.builder()
-                        .protocol(protocol)
-                        .ephemeralPort()
-                        .maxInboundMessageSizeBytes(REQUEST_LIMIT)
-                        .build())
-                .route(signal, (context, payload) -> {
-                    requests.add(payload.data());
-                    return DeliveryResult.accepted(Consumers.PROV);
-                })
-                .build()
+    private static <T extends SignalData> Pipeline<T> pipeline(Signal<T> signal, OtlpProtocol protocol, List<T> requests) {
+        var destination = cleanup.server(Loopback.receiver(protocol).withMaxRequestBytes(REQUEST_LIMIT)
+                .open(SignalConsumers.of(signal, Consumers.collecting(requests))));
+        var queue = QueuePolicy.defaults().withConsumers(1).withoutRedelivery()
+                .withBatch(new BatchPolicy(REQUEST_LIMIT, 1024 * 1024, NEVER, List.of()));
+        return cleanup.client(Pipeline.of(signal)
+                .to(Loopback.exporter(protocol, destination.port()).withMaxRequestBytes(REQUEST_LIMIT).withQueue(queue))
                 .start());
-        var exporter = OtlpExporterConfig.builder()
-                .protocol(protocol)
-                .endpoint("127.0.0.1", destination.port())
-                .maxRequestBytes(REQUEST_LIMIT)
-                .queue(new DeliveryQueuePolicy(16 * 1024 * 1024, 1, OverflowPolicy.FAIL,
-                        new BatchPolicy(REQUEST_LIMIT, 1024 * 1024, NEVER, List.of()), null))
-                .build();
-        var pipeline = cleanup.client(Pipeline.builder(signal).to(new OtlpExporterFactory(), exporter).build());
-        pipeline.start();
-        return pipeline;
     }
 
-    private static <T> void submit(Pipeline<T> pipeline, T batch) throws InterruptedException {
+    private static <T extends SignalData> void submit(Pipeline<T> pipeline, T batch) throws InterruptedException {
         assertThat(pipeline.submit(batch)).isInstanceOf(DeliveryResult.Accepted.class);
     }
 

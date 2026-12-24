@@ -2,24 +2,29 @@ package dev.nthings.otlp4j.core.consumer;
 
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 
-record UninterruptedConsumer<T>(SignalConsumer<T> delegate) implements SignalConsumer<T> {
+record UninterruptedConsumer<T extends SignalData>(SignalConsumer<T> delegate) implements SignalConsumer<T> {
 
     @Override
-    public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
-        var delivery = new FutureTask<>(() -> delegate.consume(context, data));
+    public DeliveryResult consume(ConsumeContext context, Payload<T> payload) throws Exception {
+        var delivery = new FutureTask<>(() -> delegate.consume(context, payload));
         Thread.ofVirtual().name("otlp4j-uninterrupted").start(delivery);
         try {
             return delivery.get();
         } catch (ExecutionException failure) {
-            switch (failure.getCause()) {
-                case InterruptedException interrupted -> throw interrupted;
-                case RuntimeException thrown -> throw thrown;
+            throw switch (failure.getCause()) {
                 case Error fatal -> throw fatal;
-                default -> throw new IllegalStateException(failure.getCause());
-            }
+                case Exception thrown -> thrown;
+                default -> failure;
+            };
         }
+    }
+
+    @Override
+    public boolean answersAtOnce() {
+        return delegate.answersAtOnce();
     }
 }

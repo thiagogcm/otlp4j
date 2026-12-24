@@ -8,16 +8,14 @@ import static dev.nthings.otlp4j.conformance.FakeBackend.Answer.unavailableFor;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.conformance.FakeBackend.Answer;
+import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
-import dev.nthings.otlp4j.core.policy.TimeoutPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
-import dev.nthings.otlp4j.transport.OtlpExporter;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import java.time.Duration;
 import java.util.List;
@@ -43,7 +41,9 @@ class ExporterPolicyTest {
     private static final Duration EARLY = Duration.ofMillis(30);
 
     private static final BackoffPolicy NO_WAIT = constant(Duration.ofMillis(1));
-    private static final TimeoutPolicy AMPLE = new TimeoutPolicy(Duration.ofSeconds(2), Duration.ofSeconds(20));
+    private static final Timeouts AMPLE = new Timeouts(Duration.ofSeconds(2), Duration.ofSeconds(20));
+
+    private record Timeouts(Duration perAttempt, Duration total) {}
 
     /// One export as the caller and the backend saw it.
     private record Export(DeliveryResult result, Duration elapsed, int attempts, List<Duration> gaps, long retries) {}
@@ -134,7 +134,7 @@ class ExporterPolicyTest {
     @ParameterizedTest
     @EnumSource
     void attemptTimeoutIsRetried(OtlpProtocol protocol) throws InterruptedException {
-        var timeout = new TimeoutPolicy(Duration.ofMillis(200), Duration.ofSeconds(5));
+        var timeout = new Timeouts(Duration.ofMillis(200), Duration.ofSeconds(5));
         var export = export(protocol, retry(5, NO_WAIT), timeout, NONE, ACCEPTED);
 
         assertThat(export.result()).isInstanceOf(DeliveryResult.Accepted.class);
@@ -148,7 +148,7 @@ class ExporterPolicyTest {
     @EnumSource
     void totalTimeoutEndsTheExport(OtlpProtocol protocol) throws InterruptedException {
         var total = Duration.ofMillis(600);
-        var export = export(protocol, retry(100, NO_WAIT), new TimeoutPolicy(Duration.ofMillis(150), total), NONE);
+        var export = export(protocol, retry(100, NO_WAIT), new Timeouts(Duration.ofMillis(150), total), NONE);
 
         assertThat(reason(export)).isEqualTo(DeliveryReason.TIMEOUT);
         assertThat(export.elapsed()).isBetween(total.minus(EARLY), total.plus(LATE));
@@ -162,7 +162,7 @@ class ExporterPolicyTest {
     void oneTimeoutForBoth(OtlpProtocol protocol) throws InterruptedException {
         // Long enough for the first connection.
         var timeout = Duration.ofSeconds(1);
-        var export = export(protocol, retry(3, constant(Duration.ofMillis(50))), new TimeoutPolicy(timeout, timeout), NONE);
+        var export = export(protocol, retry(3, constant(Duration.ofMillis(50))), new Timeouts(timeout, timeout), NONE);
 
         assertThat(reason(export)).isEqualTo(DeliveryReason.TIMEOUT);
         assertThat(export.elapsed()).isLessThanOrEqualTo(timeout.plus(LATE));
@@ -170,19 +170,20 @@ class ExporterPolicyTest {
     }
 
     private static Export export(
-            OtlpProtocol protocol, RetryPolicy retry, TimeoutPolicy timeout, Answer... script) throws InterruptedException {
+            OtlpProtocol protocol, RetryPolicy retry, Timeouts timeout, Answer... script) throws InterruptedException {
         var metrics = new RecordingGatewayMetrics();
         try (var backend = FakeBackend.start(protocol, script)) {
-            var config = backend.destination().retryPolicy(retry).timeoutPolicy(timeout).build();
+            var exporter = backend.destination()
+                    .withRetry(retry).withTimeout(timeout.perAttempt(), timeout.total());
             DeliveryResult result;
             Duration elapsed;
-            try (var exporter = OtlpExporter.builder().config(config).metrics(metrics).build().start()) {
+            try (var client = exporter.open(ComponentContext.of("otlp").withMetrics(metrics))) {
                 var batch = Fixtures.traceData(Fixtures.span("probe", Span.Kind.SERVER));
                 var start = System.nanoTime();
-                result = exporter.export(SignalDescriptor.TRACES, batch);
+                result = client.export(batch);
                 elapsed = Duration.ofNanos(System.nanoTime() - start);
             }
-            // The exporter is closed, so no further attempt can arrive.
+            // The client is closed, so no further attempt can arrive.
             return new Export(result, elapsed, backend.attempts(), backend.gaps(),
                     metrics.counterValue("otlp4j.exporter.export.retries"));
         }

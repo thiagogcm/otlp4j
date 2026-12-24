@@ -3,11 +3,12 @@ package dev.nthings.otlp4j.core.delivery;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
+import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
 import dev.nthings.otlp4j.core.delivery.storage.QueueStorage;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.PayloadSizer;
+import dev.nthings.otlp4j.model.SignalData;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -23,12 +24,12 @@ import org.slf4j.LoggerFactory;
 /// payload alone as it arrived. A payload that cannot be merged therefore never takes the others down.
 ///
 /// A payload leaves the storage once its request is finished.
-final class BatchDelivery<T> {
+final class BatchDelivery<T extends SignalData> {
 
     private static final Logger log = LoggerFactory.getLogger(BatchDelivery.class);
 
     /// A payload of the batch and what it holds, read once for however many groups the batch is divided into.
-    private record Loaded<T>(Batch.Arrival<T> arrival, Payload<T> payload) {
+    private record Loaded<T extends SignalData>(Batch.Arrival<T> arrival, Payload<T> payload) {
 
         StoredPayload<T> stored() {
             return arrival.part();
@@ -36,15 +37,15 @@ final class BatchDelivery<T> {
     }
 
     private final RequestDelivery<T> requests;
-    private final PayloadSplitter splitter;
-    private final PayloadSizer sizer;
+    private final PayloadSplitter<T> splitter;
+    private final PayloadSizer<T> sizer;
     private final QueueStorage<T> storage;
     private final QueueLosses losses;
     private final StopSignal stop;
 
     BatchDelivery(
             RequestDelivery<T> requests,
-            PayloadSplitter splitter,
+            PayloadSplitter<T> splitter,
             QueueStorage<T> storage,
             QueueLosses losses,
             StopSignal stop) {
@@ -142,12 +143,12 @@ final class BatchDelivery<T> {
         }
     }
 
-    private static <T> List<StoredPayload<T>> stored(List<Loaded<T>> group) {
+    private static <T extends SignalData> List<StoredPayload<T>> stored(List<Loaded<T>> group) {
         return group.stream().map(Loaded::stored).toList();
     }
 
     /// The spans a group comes from. The parts of one payload share theirs.
-    private static <T> List<TraceContext> origins(List<Loaded<T>> group) {
+    private static <T extends SignalData> List<TraceContext> origins(List<Loaded<T>> group) {
         return group.stream().flatMap(loaded -> loaded.arrival().origins().stream()).distinct().toList();
     }
 

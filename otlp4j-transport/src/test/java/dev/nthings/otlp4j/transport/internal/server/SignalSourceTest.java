@@ -1,27 +1,25 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
-import static dev.nthings.otlp4j.core.signal.SignalDescriptor.TRACES;
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
+import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
+import java.io.IOException;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +33,7 @@ class SignalSourceTest {
     private final RecordingGatewayMetrics registry = new RecordingGatewayMetrics();
 
     private SignalSource<TracesData> source(SignalConsumer<TracesData> consumer) {
-        return new SignalSource<>(TRACES, RECEIVER, consumer, registry);
+        return new SignalSource<>(TRACES, RECEIVER, Downstream.of(consumer, "traces"), registry);
     }
 
     private long received(String outcome) {
@@ -48,7 +46,7 @@ class SignalSourceTest {
     }
 
     private static Payload<TracesData> payload() {
-        return Payload.of(TRACES, Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER)));
+        return Payload.of(Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER)));
     }
 
     private static DeliveryResult dispatch(SignalSource<TracesData> source) throws InterruptedException {
@@ -58,7 +56,7 @@ class SignalSourceTest {
     @DisplayName("dispatch returns a retryable NO_CONSUMER rejection when no consumer is attached")
     @Test
     void dispatchWithoutConsumerReturnsNoConsumer() throws InterruptedException {
-        var result = dispatch(source(null));
+        var result = dispatch(new SignalSource<>(TRACES, RECEIVER, null, registry));
         assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.reason()).isEqualTo(DeliveryReason.NO_CONSUMER);
@@ -79,17 +77,14 @@ class SignalSourceTest {
         assertThat(received("accepted")).isEqualTo(2);
     }
 
-    @DisplayName("dispatch turns a synchronous consumer throw into a retryable rejection")
+    @DisplayName("an exception of the consumer is a retryable rejection")
     @Test
     void dispatchNormalizesAConsumerException() throws InterruptedException {
-        var source = source(new SignalConsumer<>() {
-            @Override
-            public DeliveryResult consume(ConsumeContext context, Payload<TracesData> data) throws InterruptedException {
-                throw new RuntimeException("boom");
-            }
+        var source = source((_, _) -> {
+            throw new IOException("boom");
         });
-        var result = source.dispatch(ConsumeContext.defaults(), payload());
-        assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
+
+        assertThat(dispatch(source)).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
             assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
             assertThat(rejected.message()).contains("boom");
         });
@@ -98,13 +93,13 @@ class SignalSourceTest {
     @DisplayName("a request is measured until its consumer answers")
     @Test
     void requestIsMeasuredUntilItsConsumerAnswers() throws InterruptedException {
-        var source = source((context, data) -> {
+        var source = source((_, _) -> {
             Thread.sleep(20);
-            return DeliveryResult.accepted(new Provenance(RECEIVER, ComponentKind.EXPORTER, TRACES));
+            return DeliveryResult.accepted();
         });
 
         var startedAt = System.nanoTime();
-        source.dispatch(ConsumeContext.defaults(), payload());
+        dispatch(source);
 
         assertThat(received("accepted")).isEqualTo(1);
         assertThat(registry.durations("otlp4j.receiver.request.duration", series("accepted")))
@@ -115,35 +110,20 @@ class SignalSourceTest {
     @DisplayName("a fatal consumer error is counted as the permanent rejection its sender gets")
     @Test
     void fatalErrorIsPermanent() {
-        var source = source((context, data) -> {
+        var source = source((_, _) -> {
             throw new StackOverflowError();
         });
 
-        assertThatThrownBy(() -> source.dispatch(ConsumeContext.defaults(), payload()))
+        assertThatThrownBy(() -> dispatch(source))
                 .isInstanceOf(StackOverflowError.class);
         assertThat(received("permanent")).isEqualTo(1);
         assertThat(received("retryable")).isZero();
     }
 
-    @DisplayName("dispatch keeps the empty payload path exercised")
-    @Test
-    void emptyPayloadStillDispatches() throws InterruptedException {
-        var hits = new AtomicInteger();
-        var source = source(accepting(hits));
-        var result = source.dispatch(
-                ConsumeContext.defaults(), Payload.of(TRACES, new TracesData(List.of())));
-        assertThat(result).isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(hits.get()).isEqualTo(1);
-    }
-
     private static SignalConsumer<TracesData> accepting(AtomicInteger hits) {
-        var provenance = new Provenance(RECEIVER, ComponentKind.EXPORTER, TRACES);
-        return new SignalConsumer<>() {
-            @Override
-            public DeliveryResult consume(ConsumeContext context, Payload<TracesData> data) throws InterruptedException {
-                hits.incrementAndGet();
-                return DeliveryResult.accepted(provenance);
-            }
+        return (_, _) -> {
+            hits.incrementAndGet();
+            return DeliveryResult.accepted();
         };
     }
 }

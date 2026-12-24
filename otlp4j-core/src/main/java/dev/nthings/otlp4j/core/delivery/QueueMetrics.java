@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.core.delivery;
 
-import dev.nthings.otlp4j.core.result.Provenance;
+import dev.nthings.otlp4j.core.delivery.storage.QueueId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.core.telemetry.LogThrottle;
 import java.util.Map;
@@ -21,9 +21,9 @@ final class QueueMetrics {
     private final GatewayMetrics.LongCounter lost;
     private final GatewayMetrics.DurationHistogram wait;
 
-    QueueMetrics(GatewayMetrics metrics, Provenance provenance) {
+    QueueMetrics(GatewayMetrics metrics, QueueId id) {
         this.metrics = metrics;
-        this.attributes = GatewayMetrics.attributes(provenance.componentId(), provenance.signal());
+        this.attributes = GatewayMetrics.attributes(id.exporter(), id.signal());
         this.refused = metrics.counter("otlp4j.exporter.queue.refused.items", "{item}",
                 "items an exporter queue refused to its sender", attributes);
         this.lost = metrics.counter("otlp4j.exporter.queue.lost.items", "{item}",

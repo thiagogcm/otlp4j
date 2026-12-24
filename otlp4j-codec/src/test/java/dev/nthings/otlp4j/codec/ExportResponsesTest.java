@@ -4,11 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
-import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsPartialSuccess;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceResponse;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsPartialSuccess;
@@ -27,25 +24,22 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Export responses")
 class ExportResponsesTest {
 
-    private static final Provenance PROV =
-            new Provenance(new ComponentId("otlp", "e"), ComponentKind.EXPORTER, SignalDescriptor.TRACES);
-
     /// For each signal, its own response for a partial success that rejected three items.
     static Stream<Arguments> partialSuccesses() {
         return Stream.of(
-                Arguments.of(SignalDescriptor.TRACES, ExportTraceServiceResponse.newBuilder()
+                Arguments.of(Signal.TRACES, ExportTraceServiceResponse.newBuilder()
                         .setPartialSuccess(ExportTracePartialSuccess.newBuilder()
                                 .setRejectedSpans(3).setErrorMessage("dropped"))
                         .build()),
-                Arguments.of(SignalDescriptor.METRICS, ExportMetricsServiceResponse.newBuilder()
+                Arguments.of(Signal.METRICS, ExportMetricsServiceResponse.newBuilder()
                         .setPartialSuccess(ExportMetricsPartialSuccess.newBuilder()
                                 .setRejectedDataPoints(3).setErrorMessage("dropped"))
                         .build()),
-                Arguments.of(SignalDescriptor.LOGS, ExportLogsServiceResponse.newBuilder()
+                Arguments.of(Signal.LOGS, ExportLogsServiceResponse.newBuilder()
                         .setPartialSuccess(ExportLogsPartialSuccess.newBuilder()
                                 .setRejectedLogRecords(3).setErrorMessage("dropped"))
                         .build()),
-                Arguments.of(SignalDescriptor.PROFILES, ExportProfilesServiceResponse.newBuilder()
+                Arguments.of(Signal.PROFILES, ExportProfilesServiceResponse.newBuilder()
                         .setPartialSuccess(ExportProfilesPartialSuccess.newBuilder()
                                 .setRejectedProfiles(3).setErrorMessage("dropped"))
                         .build()));
@@ -54,21 +48,21 @@ class ExportResponsesTest {
     @DisplayName("a partial success is written and read as the response of its own signal")
     @ParameterizedTest(name = "{0}")
     @MethodSource("partialSuccesses")
-    void partialSuccess(SignalDescriptor<?> signal, Message response) throws InvalidProtocolBufferException {
-        var partial = DeliveryResult.partial(3, "dropped", PROV);
+    void partialSuccess(Signal<?> signal, Message response) throws InvalidProtocolBufferException {
+        var partial = DeliveryResult.partial(3, "dropped");
 
         assertThat(ExportResponses.encode(signal, partial, WireEncoding.PROTOBUF)).isEqualTo(response.toByteArray());
-        assertThat(ExportResponses.decode(response.toByteArray(), PROV)).isEqualTo(partial);
+        assertThat(ExportResponses.decode(response.toByteArray())).isEqualTo(partial);
     }
 
     @DisplayName("an accepted payload is answered without a partial success")
     @Test
     void accepted() throws InvalidProtocolBufferException {
         var response = ExportResponses.encode(
-                SignalDescriptor.TRACES, DeliveryResult.accepted(PROV), WireEncoding.PROTOBUF);
+                Signal.TRACES, DeliveryResult.accepted(), WireEncoding.PROTOBUF);
 
         assertThat(ExportTraceServiceResponse.parseFrom(response).hasPartialSuccess()).isFalse();
-        assertThat(ExportResponses.decode(response, PROV)).isEqualTo(DeliveryResult.accepted(PROV));
+        assertThat(ExportResponses.decode(response)).isEqualTo(DeliveryResult.accepted());
     }
 
     @DisplayName("an empty partial success is none, and one with only a message is a warning")
@@ -81,8 +75,8 @@ class ExportResponsesTest {
                 .setPartialSuccess(ExportTracePartialSuccess.newBuilder().setErrorMessage("clock skew"))
                 .build();
 
-        assertThat(ExportResponses.decode(empty.toByteArray(), PROV)).isEqualTo(DeliveryResult.accepted(PROV));
-        assertThat(ExportResponses.decode(warning.toByteArray(), PROV))
-                .isEqualTo(DeliveryResult.partial(0, "clock skew", PROV));
+        assertThat(ExportResponses.decode(empty.toByteArray())).isEqualTo(DeliveryResult.accepted());
+        assertThat(ExportResponses.decode(warning.toByteArray()))
+                .isEqualTo(DeliveryResult.partial(0, "clock skew"));
     }
 }

@@ -1,21 +1,21 @@
 package dev.nthings.otlp4j.service;
 
-import dev.nthings.otlp4j.core.component.ComponentConfig;
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.service.internal.ApplicationInput;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.SignalData;
 
-/// A registered application input. [GatewayRuntime#input] returns the input itself.
-public final class InputHandle<T> extends ReceiverHandle {
+/// A registered application input, which can feed pipelines of its signal. [Gateway#input] returns the input itself.
+public final class InputHandle<T extends SignalData> extends ComponentHandle implements PipelineSource<T> {
 
-    private final SignalDescriptor<T> signal;
+    private final Signal<T> signal;
 
-    InputHandle(ComponentId id, GatewayBuilder owner, SignalDescriptor<T> signal) {
-        super(id, owner, new ApplicationInput.Factory<>(signal, owner.inputOwner()), ComponentConfig.NONE);
+    InputHandle(ComponentId id, GatewayBuilder owner, Signal<T> signal) {
+        super(new ComponentKey(ComponentKind.RECEIVER, id), owner);
         this.signal = signal;
     }
 
-    public SignalDescriptor<T> signal() {
+    /// The signal of the pipelines it feeds.
+    public Signal<T> signal() {
         return signal;
     }
 }

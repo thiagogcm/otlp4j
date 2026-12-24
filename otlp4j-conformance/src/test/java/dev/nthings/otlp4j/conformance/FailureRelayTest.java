@@ -5,9 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.conformance.FakeBackend.GrpcAnswer;
 import dev.nthings.otlp4j.conformance.FakeBackend.HttpAnswer;
-import dev.nthings.otlp4j.transport.OtlpExporterFactory;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
 import io.grpc.Status;
 import java.net.http.HttpResponse;
 import org.junit.jupiter.api.DisplayName;
@@ -101,7 +100,6 @@ class FailureRelayTest {
     }
 
     private static int gatewayTo(FakeBackend backend, OtlpProtocol protocol) {
-        return GATEWAYS.start(OtlpReceiverConfig.builder().protocol(protocol),
-                new OtlpExporterFactory(), backend.destination().noQueue().build());
+        return GATEWAYS.start(OtlpReceiver.of(protocol), backend.destination().withoutQueue());
     }
 }

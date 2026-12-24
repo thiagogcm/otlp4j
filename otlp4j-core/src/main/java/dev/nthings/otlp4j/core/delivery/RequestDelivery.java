@@ -2,12 +2,13 @@ package dev.nthings.otlp4j.core.delivery;
 
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
+import dev.nthings.otlp4j.core.delivery.storage.QueueId;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.DeliveryResult.Rejected;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.model.SignalData;
 import java.time.Duration;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
@@ -24,13 +25,13 @@ import org.slf4j.LoggerFactory;
 ///
 /// When the queue stops, a wait ends at once and the request gets one last attempt, or stays where it is
 /// when the storage is durable.
-final class RequestDelivery<T> {
+final class RequestDelivery<T extends SignalData> {
 
     private static final Logger log = LoggerFactory.getLogger(RequestDelivery.class);
 
     private final SignalConsumer<T> destination;
     private final @Nullable RedeliveryPolicy redelivery;
-    private final Provenance provenance;
+    private final QueueId id;
     private final QueueLosses losses;
     private final StopSignal stop;
     private final boolean durable;
@@ -41,14 +42,14 @@ final class RequestDelivery<T> {
     RequestDelivery(
             SignalConsumer<T> destination,
             @Nullable RedeliveryPolicy redelivery,
-            Provenance provenance,
+            QueueId id,
             QueueLosses losses,
             StopSignal stop,
             boolean durable,
             BooleanSupplier storageClosed) {
         this.destination = destination;
         this.redelivery = redelivery;
-        this.provenance = provenance;
+        this.id = id;
         this.losses = losses;
         this.stop = stop;
         this.durable = durable;
@@ -82,7 +83,7 @@ final class RequestDelivery<T> {
                         + " exhausted after " + attempts + " attempts, the next wait of " + wait + " would pass it");
             }
             log.debug("exporter {} ({}) redelivers a request in {} ms, after attempt {}: {}",
-                    provenance.componentId(), provenance.signal(), wait.toMillis(), attempts, rejected.message());
+                    id.exporter(), id.signal(), wait.toMillis(), attempts, rejected.message());
             try {
                 if (stop.await(wait) && durable) {
                     return false;
@@ -112,10 +113,10 @@ final class RequestDelivery<T> {
             var result = destination.consume(context, request);
             return result != null
                     ? result
-                    : DeliveryResult.permanent("downstream returned a null delivery result", provenance);
+                    : DeliveryResult.permanent("downstream returned a null delivery result");
         } catch (Throwable failure) {
             // Rethrows a fatal error, which ends this worker and the queue with it.
-            return DeliveryResult.fromFailure("delivery queue drain", failure, provenance);
+            return DeliveryResult.fromFailure("delivery queue drain", failure);
         }
     }
 }

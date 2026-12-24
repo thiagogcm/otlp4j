@@ -4,7 +4,6 @@ import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcPushback;
 import io.grpc.Metadata;
 import io.grpc.Status;
@@ -43,10 +42,10 @@ final class RetryRules {
         }
 
         /// The result of an export whose last attempt failed this way.
-        DeliveryResult toResult(String message, @Nullable Throwable cause, Provenance provenance) {
+        DeliveryResult toResult(String message, @Nullable Throwable cause) {
             return new DeliveryResult.Rejected(
                     retryable ? Disposition.RETRYABLE : Disposition.PERMANENT,
-                    DeliveryReason.DOWNSTREAM, message, cause, serverWait, provenance);
+                    DeliveryReason.DOWNSTREAM, message, cause, serverWait);
         }
     }
 

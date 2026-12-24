@@ -10,17 +10,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.core.component.ExporterFactory;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.transport.ClientAuth;
-import dev.nthings.otlp4j.transport.OtlpProtocol;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
 import io.grpc.CallOptions;
 import io.grpc.Metadata;
 import io.grpc.Status;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -48,7 +45,7 @@ class OtlpGrpcConformanceTest {
     @ParameterizedTest
     @EnumSource
     void partialReturnsOkWithPartialSuccess(WireSignal signal) {
-        try (var client = answering(provenance -> DeliveryResult.partial(1, "one item rejected", provenance))) {
+        try (var client = answering(DeliveryResult.partial(1, "one item rejected"))) {
             var answer = client.export(signal);
 
             assertThat(answer.code()).isEqualTo(Status.Code.OK);
@@ -58,7 +55,7 @@ class OtlpGrpcConformanceTest {
 
     @Test
     void retryableRejectionReturnsUnavailableWithoutPushback() {
-        try (var client = answering(provenance -> DeliveryResult.retryable("try again", provenance))) {
+        try (var client = answering(DeliveryResult.retryable("try again"))) {
             var answer = client.export(TRACES);
 
             assertThat(answer.code()).isEqualTo(Status.Code.UNAVAILABLE);
@@ -69,7 +66,7 @@ class OtlpGrpcConformanceTest {
     @Test
     void throttledRejectionReturnsUnavailableWithPushback() {
         try (var client = answering(
-                provenance -> DeliveryResult.throttled(Duration.ofSeconds(3), "slow down", provenance))) {
+                DeliveryResult.throttled(Duration.ofSeconds(3), "slow down"))) {
             var answer = client.export(TRACES);
 
             assertThat(answer.code()).isEqualTo(Status.Code.UNAVAILABLE);
@@ -79,7 +76,7 @@ class OtlpGrpcConformanceTest {
 
     @Test
     void permanentRejectionReturnsInternal() {
-        try (var client = answering(provenance -> DeliveryResult.permanent("bad request", provenance))) {
+        try (var client = answering(DeliveryResult.permanent("bad request"))) {
             assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.INTERNAL);
         }
     }
@@ -87,7 +84,7 @@ class OtlpGrpcConformanceTest {
     /// As in the OpenTelemetry Collector: `INTERNAL` would tell the sender not to retry what may be a passing fault.
     @Test
     void unexpectedExceptionReturnsUnavailable() {
-        try (var client = client(receiver(), ClientTls.PLAINTEXT, (_, _, _) -> {
+        try (var client = client(receiver(), ClientTls.PLAINTEXT, (_, _) -> {
             throw new IllegalStateException("boom");
         })) {
             assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.UNAVAILABLE);
@@ -99,12 +96,12 @@ class OtlpGrpcConformanceTest {
         var admitted = new CountDownLatch(1);
         var release = new CompletableFuture<Void>();
         try (var client = client(
-                receiver().maxInFlightRequests(1).throttleRetryAfter(Duration.ofSeconds(2)),
+                receiver().withMaxInFlightRequests(1).withRetryAfter(Duration.ofSeconds(2)),
                 ClientTls.PLAINTEXT,
-                (_, _, provenance) -> {
+                (_, _) -> {
                     admitted.countDown();
                     release.join();
-                    return DeliveryResult.accepted(provenance);
+                    return DeliveryResult.accepted();
                 })) {
             var held = CompletableFuture.supplyAsync(() -> client.export(TRACES), Thread::startVirtualThread);
             admitted.await();
@@ -125,7 +122,7 @@ class OtlpGrpcConformanceTest {
     @Test
     void oversizedPayloadReturnsResourceExhausted() {
         try (var client = client(
-                receiver().maxInboundMessageSizeBytes(1024), ClientTls.PLAINTEXT, accept())) {
+                receiver().withMaxRequestBytes(1024), ClientTls.PLAINTEXT, accept())) {
             assertThat(client.export(TRACES, TRACES.request(8192), new Metadata(), CallOptions.DEFAULT).code())
                     .isEqualTo(Status.Code.RESOURCE_EXHAUSTED);
         }
@@ -173,21 +170,21 @@ class OtlpGrpcConformanceTest {
 
     @Test
     void tlsWithTrustedServerReturnsOk() {
-        try (var client = client(receiver().tls(SERVER_TLS), ClientTls.TRUSTING, accept())) {
+        try (var client = client(receiver().withTls(SERVER_TLS), ClientTls.TRUSTING, accept())) {
             assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.OK);
         }
     }
 
     @Test
     void tlsWithUntrustedServerFailsTheHandshake() {
-        try (var client = client(receiver().tls(SERVER_TLS), ClientTls.DISTRUSTING, accept())) {
+        try (var client = client(receiver().withTls(SERVER_TLS), ClientTls.DISTRUSTING, accept())) {
             assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.UNAVAILABLE);
         }
     }
 
     @Test
     void requiredClientCertificateReturnsOk() {
-        var receiver = receiver().tls(SERVER_TLS).clientAuth(ClientAuth.REQUIRE);
+        var receiver = receiver().withTls(SERVER_TLS).withClientAuth(ClientAuth.REQUIRE);
         try (var client = client(receiver, ClientTls.CERTIFIED, accept())) {
             assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.OK);
         }
@@ -195,7 +192,7 @@ class OtlpGrpcConformanceTest {
 
     @Test
     void missingClientCertificateFailsTheHandshake() {
-        var receiver = receiver().tls(SERVER_TLS).clientAuth(ClientAuth.REQUIRE);
+        var receiver = receiver().withTls(SERVER_TLS).withClientAuth(ClientAuth.REQUIRE);
         try (var client = client(receiver, ClientTls.TRUSTING, accept())) {
             assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.UNAVAILABLE);
         }
@@ -214,16 +211,16 @@ class OtlpGrpcConformanceTest {
     }
 
     /// A client of a gateway that gives every request the same result.
-    private static GrpcWireClient answering(Function<Provenance, DeliveryResult> result) {
+    private static GrpcWireClient answering(DeliveryResult result) {
         return client(receiver(), ClientTls.PLAINTEXT, answer(result));
     }
 
     private static GrpcWireClient client(
-            OtlpReceiverConfig.Builder receiver, ClientTls tls, ExporterFactory.Terminal terminal) {
+            OtlpReceiver receiver, ClientTls tls, ExporterFactory.Terminal terminal) {
         return new GrpcWireClient(GATEWAYS.start(receiver, terminal), tls);
     }
 
-    private static OtlpReceiverConfig.Builder receiver() {
-        return OtlpReceiverConfig.builder().protocol(OtlpProtocol.GRPC);
+    private static OtlpReceiver receiver() {
+        return OtlpReceiver.grpc();
     }
 }

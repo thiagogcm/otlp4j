@@ -4,7 +4,7 @@ import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
 import io.opentelemetry.api.common.AttributeKey;
@@ -56,14 +56,14 @@ public final class OpenTelemetryGatewayTracing implements GatewayTracing {
     }
 
     @Override
-    public Span receive(ComponentId receiver, SignalDescriptor<?> signal, Map<String, List<String>> headers) {
+    public Span receive(ComponentId receiver, Signal<?> signal, Map<String, List<String>> headers) {
         return start(span("receive", receiver, signal)
                 .setSpanKind(SpanKind.SERVER)
                 .setParent(PROPAGATOR.extract(Context.root(), headers, RequestHeaders.INSTANCE)));
     }
 
     @Override
-    public Span export(ComponentId exporter, SignalDescriptor<?> signal, List<TraceContext> origins) {
+    public Span export(ComponentId exporter, Signal<?> signal, List<TraceContext> origins) {
         var span = span("export", exporter, signal).setSpanKind(SpanKind.CLIENT);
         if (origins.size() == 1) {
             span.setParent(contextOf(origins.getFirst()));
@@ -75,10 +75,10 @@ public final class OpenTelemetryGatewayTracing implements GatewayTracing {
         return start(span);
     }
 
-    private SpanBuilder span(String operation, ComponentId component, SignalDescriptor<?> signal) {
-        return tracer.spanBuilder(operation + " " + signal.signalName())
+    private SpanBuilder span(String operation, ComponentId component, Signal<?> signal) {
+        return tracer.spanBuilder(operation + " " + signal.name())
                 .setAttribute(GatewayMetrics.COMPONENT, component.toString())
-                .setAttribute(GatewayMetrics.SIGNAL, signal.signalName());
+                .setAttribute(GatewayMetrics.SIGNAL, signal.name());
     }
 
     private static Span start(SpanBuilder builder) {

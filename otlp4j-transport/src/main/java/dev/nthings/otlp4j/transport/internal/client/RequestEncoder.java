@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.transport.internal.client;
 
 import com.google.protobuf.ByteString;
 import dev.nthings.otlp4j.transport.Compression;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -18,9 +17,9 @@ final class RequestEncoder {
     private final long maxRequestBytes;
     private final boolean gzip;
 
-    RequestEncoder(OtlpExporterConfig config) {
-        this.maxRequestBytes = config.maxRequestBytes();
-        this.gzip = config.compression() == Compression.GZIP;
+    RequestEncoder(ExporterSettings settings) {
+        this.maxRequestBytes = settings.maxRequestBytes();
+        this.gzip = settings.compression() == Compression.GZIP;
     }
 
     /// @throws IllegalArgumentException if the request exceeds the cap before or after compression

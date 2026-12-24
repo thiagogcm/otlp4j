@@ -1,5 +1,7 @@
 package dev.nthings.otlp4j.core.consumer;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 
@@ -29,5 +31,15 @@ public record ConsumeContext(ClientMetadata metadata, Deadline deadline, List<Tr
     /// A context without origins.
     public static ConsumeContext of(ClientMetadata metadata, Deadline deadline) {
         return new ConsumeContext(metadata, deadline, List.of());
+    }
+
+    /// A context without headers whose answer is due `timeout` from now.
+    public static ConsumeContext within(Duration timeout) {
+        return of(ClientMetadata.empty(), Deadline.after(timeout, Clock.systemUTC()));
+    }
+
+    /// This context with the answer due `timeout` from now.
+    public ConsumeContext withTimeout(Duration timeout) {
+        return new ConsumeContext(metadata, Deadline.after(timeout, Clock.systemUTC()), origins);
     }
 }

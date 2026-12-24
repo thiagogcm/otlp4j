@@ -13,10 +13,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.component.ExporterFactory;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Provenance;
 import dev.nthings.otlp4j.transport.ClientAuth;
-import dev.nthings.otlp4j.transport.OtlpProtocol;
-import dev.nthings.otlp4j.transport.OtlpReceiverConfig;
+import dev.nthings.otlp4j.transport.OtlpReceiver;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -25,7 +23,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.function.Function;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -55,7 +52,7 @@ class OtlpHttpConformanceTest {
     @ParameterizedTest
     @EnumSource
     void partialReturns200WithPartialSuccess(WireSignal signal) {
-        try (var client = answering(provenance -> DeliveryResult.partial(1, "one item rejected", provenance))) {
+        try (var client = answering(DeliveryResult.partial(1, "one item rejected"))) {
             var response = client.export(signal);
 
             assertThat(response.statusCode()).isEqualTo(200);
@@ -65,7 +62,7 @@ class OtlpHttpConformanceTest {
 
     @Test
     void retryableRejectionReturns503WithoutRetryAfter() {
-        try (var client = answering(provenance -> DeliveryResult.retryable("try again", provenance))) {
+        try (var client = answering(DeliveryResult.retryable("try again"))) {
             var response = client.export(TRACES);
 
             assertThat(response.statusCode()).isEqualTo(503);
@@ -76,7 +73,7 @@ class OtlpHttpConformanceTest {
     @Test
     void throttledRejectionReturns503WithRetryAfter() {
         try (var client = answering(
-                provenance -> DeliveryResult.throttled(Duration.ofSeconds(3), "slow down", provenance))) {
+                DeliveryResult.throttled(Duration.ofSeconds(3), "slow down"))) {
             var response = client.export(TRACES);
 
             assertThat(response.statusCode()).isEqualTo(503);
@@ -86,7 +83,7 @@ class OtlpHttpConformanceTest {
 
     @Test
     void permanentRejectionReturns500() {
-        try (var client = answering(provenance -> DeliveryResult.permanent("bad request", provenance))) {
+        try (var client = answering(DeliveryResult.permanent("bad request"))) {
             assertThat(client.export(TRACES).statusCode()).isEqualTo(500);
         }
     }
@@ -94,7 +91,7 @@ class OtlpHttpConformanceTest {
     /// As in the OpenTelemetry Collector: a 500 would tell the sender not to retry what may be a passing fault.
     @Test
     void unexpectedExceptionReturns503() {
-        try (var client = client(receiver(), ClientTls.PLAINTEXT, (_, _, _) -> {
+        try (var client = client(receiver(), ClientTls.PLAINTEXT, (_, _) -> {
             throw new IllegalStateException("boom");
         })) {
             assertThat(client.export(TRACES).statusCode()).isEqualTo(503);
@@ -106,12 +103,12 @@ class OtlpHttpConformanceTest {
         var admitted = new CountDownLatch(1);
         var release = new CompletableFuture<Void>();
         try (var client = client(
-                receiver().maxInFlightRequests(1).throttleRetryAfter(Duration.ofSeconds(2)),
+                receiver().withMaxInFlightRequests(1).withRetryAfter(Duration.ofSeconds(2)),
                 ClientTls.PLAINTEXT,
-                (_, _, provenance) -> {
+                (_, _) -> {
                     admitted.countDown();
                     release.join();
-                    return DeliveryResult.accepted(provenance);
+                    return DeliveryResult.accepted();
                 })) {
             var held = client.sendAsync(client.post(TRACES, PROTOBUF, TRACES.request()));
             admitted.await();
@@ -131,7 +128,7 @@ class OtlpHttpConformanceTest {
     @Test
     void oversizedPayloadReturns413() {
         try (var client = client(
-                receiver().maxInboundMessageSizeBytes(1024), ClientTls.PLAINTEXT, accept())) {
+                receiver().withMaxRequestBytes(1024), ClientTls.PLAINTEXT, accept())) {
             assertThat(client.send(client.post(TRACES, PROTOBUF, TRACES.request(8192))).statusCode())
                     .isEqualTo(413);
         }
@@ -160,7 +157,7 @@ class OtlpHttpConformanceTest {
     @ParameterizedTest
     @EnumSource
     void partialJsonReturns200WithPartialSuccess(WireSignal signal) {
-        try (var client = answering(provenance -> DeliveryResult.partial(1, "rejected", provenance))) {
+        try (var client = answering(DeliveryResult.partial(1, "rejected"))) {
             var response = client.send(client.post(signal, JSON, utf8("{}")));
 
             assertThat(response.statusCode()).isEqualTo(200);
@@ -245,21 +242,21 @@ class OtlpHttpConformanceTest {
 
     @Test
     void tlsWithTrustedServerReturns200() {
-        try (var client = client(receiver().tls(SERVER_TLS), ClientTls.TRUSTING, accept())) {
+        try (var client = client(receiver().withTls(SERVER_TLS), ClientTls.TRUSTING, accept())) {
             assertThat(client.export(TRACES).statusCode()).isEqualTo(200);
         }
     }
 
     @Test
     void tlsWithUntrustedServerFailsTheHandshake() {
-        try (var client = client(receiver().tls(SERVER_TLS), ClientTls.DISTRUSTING, accept())) {
+        try (var client = client(receiver().withTls(SERVER_TLS), ClientTls.DISTRUSTING, accept())) {
             assertThatThrownBy(() -> client.export(TRACES)).isInstanceOf(UncheckedIOException.class);
         }
     }
 
     @Test
     void requiredClientCertificateReturns200() {
-        var receiver = receiver().tls(SERVER_TLS).clientAuth(ClientAuth.REQUIRE);
+        var receiver = receiver().withTls(SERVER_TLS).withClientAuth(ClientAuth.REQUIRE);
         try (var client = client(receiver, ClientTls.CERTIFIED, accept())) {
             assertThat(client.export(TRACES).statusCode()).isEqualTo(200);
         }
@@ -267,7 +264,7 @@ class OtlpHttpConformanceTest {
 
     @Test
     void missingClientCertificateFailsTheHandshake() {
-        var receiver = receiver().tls(SERVER_TLS).clientAuth(ClientAuth.REQUIRE);
+        var receiver = receiver().withTls(SERVER_TLS).withClientAuth(ClientAuth.REQUIRE);
         try (var client = client(receiver, ClientTls.TRUSTING, accept())) {
             assertThatThrownBy(() -> client.export(TRACES)).isInstanceOf(UncheckedIOException.class);
         }
@@ -289,17 +286,17 @@ class OtlpHttpConformanceTest {
     }
 
     /// A client of a gateway that gives every request the same result.
-    private static HttpWireClient answering(Function<Provenance, DeliveryResult> result) {
+    private static HttpWireClient answering(DeliveryResult result) {
         return client(receiver(), ClientTls.PLAINTEXT, answer(result));
     }
 
     private static HttpWireClient client(
-            OtlpReceiverConfig.Builder receiver, ClientTls tls, ExporterFactory.Terminal terminal) {
+            OtlpReceiver receiver, ClientTls tls, ExporterFactory.Terminal terminal) {
         return new HttpWireClient(GATEWAYS.start(receiver, terminal), tls);
     }
 
-    private static OtlpReceiverConfig.Builder receiver() {
-        return OtlpReceiverConfig.builder().protocol(OtlpProtocol.HTTP);
+    private static OtlpReceiver receiver() {
+        return OtlpReceiver.http();
     }
 
     /// The JSON of a response, without the whitespace that an encoder is free to add.

@@ -29,13 +29,6 @@ class PolicyTest {
     }
 
     @Test
-    @DisplayName("timeout policy rejects a total below its per-attempt bound")
-    void timeoutPolicy() {
-        assertThatThrownBy(() -> new TimeoutPolicy(Duration.ofSeconds(10), Duration.ofSeconds(5)))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
     @DisplayName("batch policy rejects a cap below its target and defensively copies the metadata keys")
     void batchPolicy() {
         var keys = new ArrayList<>(List.of("x-tenant"));
@@ -51,7 +44,7 @@ class PolicyTest {
     @DisplayName("queue policy rejects a capacity no full batch would fit in")
     void queuePolicy() {
         var batch = new BatchPolicy(100, 200, Duration.ofSeconds(1), List.of());
-        assertThatThrownBy(() -> new DeliveryQueuePolicy(199, 1, OverflowPolicy.FAIL, batch, null))
+        assertThatThrownBy(() -> new QueuePolicy(199, 1, OverflowPolicy.FAIL, batch, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

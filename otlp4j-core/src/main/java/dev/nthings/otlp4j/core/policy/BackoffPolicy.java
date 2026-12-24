@@ -44,4 +44,17 @@ public record BackoffPolicy(Duration initial, double multiplier, double jitter, 
     public static BackoffPolicy defaults() {
         return DEFAULT;
     }
+
+    /// Sets the first and the longest wait, because one bounds the other.
+    public BackoffPolicy withDelays(Duration initial, Duration max) {
+        return new BackoffPolicy(initial, multiplier, jitter, max);
+    }
+
+    public BackoffPolicy withMultiplier(double multiplier) {
+        return new BackoffPolicy(initial, multiplier, jitter, max);
+    }
+
+    public BackoffPolicy withJitter(double jitter) {
+        return new BackoffPolicy(initial, multiplier, jitter, max);
+    }
 }

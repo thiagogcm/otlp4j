@@ -1,10 +1,11 @@
 package dev.nthings.otlp4j.core.delivery.storage;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.List;
 
 /// Keeps payloads as the objects they are. They are gone when the process ends.
-public final class MemoryStorage<T> implements QueueStorage<T> {
+public final class MemoryStorage<T extends SignalData> implements QueueStorage<T> {
 
     @Override
     public boolean isDurable() {

@@ -5,7 +5,8 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.SignalData;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -35,7 +36,7 @@ public class CodecMarshallingBenchmark {
     @Param({"small", "large"})
     public String size;
 
-    private SignalDescriptor<?> descriptor;
+    private Signal<?> descriptor;
     private byte[] request;
 
     /// Encodes the request that every invocation starts from.
@@ -43,9 +44,9 @@ public class CodecMarshallingBenchmark {
     public void setUp() {
         var items = BenchmarkPayloads.itemCount(size);
         var payload = switch (signal) {
-            case "TRACES" -> Payload.of(SignalDescriptor.TRACES, BenchmarkPayloads.traces(items));
-            case "METRICS" -> Payload.of(SignalDescriptor.METRICS, BenchmarkPayloads.metrics(items));
-            case "LOGS" -> Payload.of(SignalDescriptor.LOGS, BenchmarkPayloads.logs(items));
+            case "TRACES" -> Payload.of(BenchmarkPayloads.traces(items));
+            case "METRICS" -> Payload.of(BenchmarkPayloads.metrics(items));
+            case "LOGS" -> Payload.of(BenchmarkPayloads.logs(items));
             default -> throw new IllegalArgumentException("unknown signal: " + signal);
         };
         descriptor = payload.signal();
@@ -58,9 +59,9 @@ public class CodecMarshallingBenchmark {
         return roundTrip(descriptor);
     }
 
-    private <T> ByteString roundTrip(SignalDescriptor<T> signal) throws InvalidProtocolBufferException {
+    private <T extends SignalData> ByteString roundTrip(Signal<T> signal) throws InvalidProtocolBufferException {
         var received = ExportRequests.decode(signal, request, WireEncoding.PROTOBUF);
-        return ExportRequests.bytes(Payload.of(signal, received.data()));
+        return ExportRequests.bytes(Payload.of(received.data()));
     }
 
     /// A gateway that forwards what it received.

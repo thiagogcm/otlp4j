@@ -2,7 +2,7 @@ package dev.nthings.otlp4j.codec;
 
 import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Parser;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
@@ -18,8 +18,8 @@ import java.util.List;
 final class TraceMapper implements RequestMapper<TracesData, ExportTraceServiceRequest> {
 
     @Override
-    public SignalDescriptor<TracesData> signal() {
-        return SignalDescriptor.TRACES;
+    public Signal<TracesData> signal() {
+        return Signal.TRACES;
     }
 
     @Override

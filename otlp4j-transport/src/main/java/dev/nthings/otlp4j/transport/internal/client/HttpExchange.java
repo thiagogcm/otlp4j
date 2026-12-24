@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.transport.internal.client;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.rpc.Status;
+import dev.nthings.otlp4j.codec.ExportResponses;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.transport.internal.client.Wire.Outcome;
@@ -31,16 +32,16 @@ record HttpExchange(Wire.Request request, FullHttpRequest message, boolean respe
         if (response.status().codeClass() != HttpStatusClass.SUCCESS) {
             return new Outcome.Failed(
                     RetryRules.http(code, response.headers().get(HttpHeaderNames.RETRY_AFTER), respectHints),
-                    "OTLP/HTTP export of " + request.signal().signalName() + " rejected: HTTP " + code + reason(body),
+                    "OTLP/HTTP export of " + request.signal().name() + " rejected: HTTP " + code + reason(body),
                     null);
         }
         // The status says the endpoint has the data. A body that is no OTLP response adds nothing to it.
         var contentType = HttpUtil.getMimeType(response);
         if (body.length == 0 || contentType == null || OtlpHttpPaths.encoding(contentType) != WireEncoding.PROTOBUF) {
-            return new Outcome.Settled(DeliveryResult.accepted(request.provenance()));
+            return new Outcome.Settled(DeliveryResult.accepted());
         }
         try {
-            return new Outcome.Settled(request.resultOf(body));
+            return new Outcome.Settled(ExportResponses.decode(body));
         } catch (InvalidProtocolBufferException e) {
             // The endpoint has the data, so another attempt would only duplicate it.
             return new Outcome.Failed(RetryRules.Decision.PERMANENT,

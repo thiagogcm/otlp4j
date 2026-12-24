@@ -1,19 +1,23 @@
 package dev.nthings.otlp4j.core.component;
 
-import dev.nthings.otlp4j.core.consumer.SignalConsumer;
-import dev.nthings.otlp4j.core.signal.SignalPair;
-import java.util.Set;
+import dev.nthings.otlp4j.core.consumer.Downstream;
+import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.SignalData;
 
 /// Creates connectors.
 ///
-/// @param <C> the configuration type
-public interface ConnectorFactory<C extends ComponentConfig> extends ComponentFactory<C> {
+/// @param <I> the batch type its connectors consume
+/// @param <O> the batch type they emit
+public interface ConnectorFactory<I extends SignalData, O extends SignalData> extends ComponentFactory {
 
-    /// The signal pairs its connectors can bridge. A gateway that asks for another does not build.
-    Set<SignalPair<?, ?>> supportedPairs();
+    /// The signal of the pipelines a connector ends.
+    Signal<I> from();
 
-    /// Creates a connector for one of the [#supportedPairs()].
+    /// The signal of the pipelines it feeds.
+    Signal<O> to();
+
+    /// Creates a connector.
     ///
     /// @param next receives what the connector emits
-    <I, O> Connector<I> create(CreateContext ctx, C config, SignalPair<I, O> pair, SignalConsumer<O> next);
+    Connector<I> create(ComponentContext ctx, Downstream<O> next);
 }

@@ -1,15 +1,13 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
+import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
-import dev.nthings.otlp4j.core.component.ComponentKind;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
-import dev.nthings.otlp4j.core.result.Provenance;
-import dev.nthings.otlp4j.core.signal.SignalDescriptor;
-import dev.nthings.otlp4j.transport.OtlpExporterConfig;
+import dev.nthings.otlp4j.transport.OtlpProtocol;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,34 +21,32 @@ import org.slf4j.helpers.MessageFormatter;
 
 class OutageLogTest {
 
-    private static final Provenance EXPORTER =
-            new Provenance(ComponentId.parse("otlp/out"), ComponentKind.EXPORTER, SignalDescriptor.TRACES);
     private static final DeliveryResult UNREACHABLE = new DeliveryResult.Rejected(
-            Disposition.RETRYABLE, DeliveryReason.DOWNSTREAM, "connection refused", null, null, EXPORTER);
+            Disposition.RETRYABLE, DeliveryReason.DOWNSTREAM, "connection refused", null, null);
 
     private final RecordingLogger log = new RecordingLogger();
     private final AtomicLong now = new AtomicLong();
-    private final OutageLog outages = new OutageLog(log, EXPORTER.componentId(),
-            OtlpExporterConfig.builder().endpoint("collector", 4317).build(), now::get);
+    private final OutageLog outages = new OutageLog(log, ComponentId.parse("otlp/out"),
+            ExporterSettings.defaults(OtlpProtocol.GRPC).with(draft -> draft.host = "collector"), now::get);
 
     @Test
     void anOutageIsLoggedWhenItBeginsAndWhenItEnds() {
-        outages.ended(DeliveryResult.accepted(EXPORTER));
-        outages.ended(UNREACHABLE);
-        outages.ended(UNREACHABLE);
+        outages.ended(TRACES, DeliveryResult.accepted());
+        outages.ended(TRACES, UNREACHABLE);
+        outages.ended(TRACES, UNREACHABLE);
         now.addAndGet(Duration.ofMinutes(5).toNanos());
-        outages.ended(DeliveryResult.accepted(EXPORTER));
-        outages.ended(DeliveryResult.accepted(EXPORTER));
+        outages.ended(TRACES, DeliveryResult.accepted());
+        outages.ended(TRACES, DeliveryResult.accepted());
 
         assertThat(log.from(Level.INFO)).containsExactly(
-                "exporter otlp/out could not deliver traces to collector:4317: connection refused (failures in a row: 1)",
-                "exporter otlp/out delivers to collector:4317 again, after 2 failed exports in 300 s");
+                "exporter otlp/out could not deliver traces to http://collector:4317: connection refused (failures in a row: 1)",
+                "exporter otlp/out delivers to http://collector:4317 again, after 2 failed exports in 300 s");
     }
 
     @Test
     void aFailureOfTheExporterItselfIsNoOutage() {
-        outages.ended(DeliveryResult.shuttingDown("exporter is stopping", EXPORTER));
-        outages.ended(null);
+        outages.ended(TRACES, DeliveryResult.shuttingDown("exporter is stopping"));
+        outages.ended(TRACES, null);
 
         assertThat(log.from(Level.TRACE)).isEmpty();
     }

@@ -13,6 +13,7 @@ import dev.nthings.otlp4j.model.LogsData;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -68,7 +69,7 @@ class ResourceAttributesTest {
         assertParity(PROFILES, batch);
     }
 
-    private static <T, REQ extends MessageLite> void assertParity(
+    private static <T extends SignalData, REQ extends MessageLite> void assertParity(
             RequestMapper<T, REQ> mapper, T batch) {
         var proto = new ProtoRequestPayload<>(mapper, mapper.toProto(batch));
         var domain = new DomainRequestPayload<>(mapper, batch);
