@@ -75,6 +75,50 @@ class BacklogTest {
     }
 
     @Test
+    void aFailedDeliveryHoldsBackItsOwnPartitionUntilItIsFinished() {
+        backlog.add(weighing(10), tenant("a"), List.of(), 0);
+        var failed = backlog.take(0);
+        backlog.postpone(failed, failed.remaining(failed.arrivals(), dueAt(50)));
+        backlog.add(weighing(11), tenant("a"), List.of(), 0);
+        backlog.add(weighing(12), tenant("b"), List.of(), 0);
+
+        var other = backlog.take(0);
+        assertThat(weights(other)).containsExactly(12L);
+        backlog.finish(other);
+        assertThat(backlog.take(49)).isNull();
+        assertThat(backlog.nanosUntilReady(49)).hasValue(1);
+
+        var redelivered = backlog.take(50);
+        assertThat(weights(redelivered)).containsExactly(10L);
+        assertThat(backlog.take(50)).isNull();
+        backlog.finish(redelivered);
+        assertThat(weights(backlog.take(50))).containsExactly(11L);
+        assertThat(backlog.heldBytes()).isEqualTo(11);
+    }
+
+    @Test
+    void aPostponedBatchKeepsTheRoomAndTheBarrierOfWhatIsLeftOfIt() {
+        backlog.add(weighing(4), ClientMetadata.empty(), List.of(), 0);
+        backlog.add(weighing(6), ClientMetadata.empty(), List.of(), 0);
+        var barrier = backlog.lastSequence();
+        var batch = backlog.take(0);
+
+        var left = batch.remaining(batch.arrivals().subList(1, 2), dueAt(50));
+        backlog.postpone(batch, left);
+
+        assertThat(backlog.heldBytes()).isEqualTo(6);
+        assertThat(backlog.canMakeRoomFor(55)).isFalse();
+        assertThat(backlog.isFinishedThrough(barrier)).isFalse();
+        backlog.finish(backlog.take(50));
+        assertThat(backlog.heldBytes()).isZero();
+        assertThat(backlog.isFinishedThrough(barrier)).isTrue();
+    }
+
+    private static Batch.Redelivery dueAt(long time) {
+        return new Batch.Redelivery(1, 0, new Batch.Attempts(1, 0), time);
+    }
+
+    @Test
     void makingRoomEvictsPayloadsInTheOrderTheyArrivedWhateverTheirBatch() {
         backlog.add(weighing(10), tenant("a"), List.of(), 0);
         var inDelivery = backlog.take(0);

@@ -87,17 +87,26 @@ With the defaults, a gateway with little traffic exports a payload up to 200 mil
 | `Rejected` with `PERMANENT` | Lost at once                                                                         |
 | `Rejected` with `RETRYABLE` | Wait for the larger of the jittered backoff and the retry-after hint, then try again |
 
-The queue gives up a request as soon as the next wait would pass the budget, so a hint longer than the remaining budget gives up immediately. A policy `withoutTimeLimit()` never gives up: the queue then holds its data until the destination returns, and the overflow policy decides what happens to the telemetry that no longer fits. A redelivering request occupies its worker, which keeps concurrency within the consumer count. A flush waits for a redelivering request, up to the flush deadline.
+The queue gives up a request as soon as the next wait would pass the budget, so a hint longer than the remaining budget gives up immediately. A policy `withoutTimeLimit()` never gives up: the queue then holds its data until the destination returns, and the overflow policy decides what happens to the telemetry that no longer fits. A flush waits for a redelivering request, up to the flush deadline.
+
+**Consumers.** A request that waits for its redelivery counts as one of the consumers until it is settled. When all of them are taken, the queue holds back the [partitions](#batching) that have such a request and goes on exporting the others:
+
+| The destination    | What the queue exports                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Is down            | As many requests as there are consumers, plus one for each other partition. The budget of the rest has not begun               |
+| Refuses one tenant | The telemetry of the other tenants, when the tenant's header is [forwarded](exporting.md#forward-client-headers) or partitions |
+
+Partitions share the capacity and the consumers. A tenant that the destination refuses for long can therefore still fill the queue, and an export that is under way takes a consumer from the others until it ends. Without batching the queue has no partitions, so a request that waits holds back all others once the consumers are taken.
 
 ## Overflow
 
 A refusal belongs to the caller it is returned to, so it is not a loss.
 
-| Overflow policy | A full queue                                                                                                                                                         | Accounting                                                                |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `FAIL`          | Returns a retryable refusal with a retry-after hint; the sender sees `503` or `UNAVAILABLE`                                                                          | Counted in `otlp4j.exporter.queue.refused.items`; not in the flush report |
-| `DROP_NEWEST`   | Discards the arriving payload and acknowledges it                                                                                                                    | A loss                                                                    |
-| `DROP_OLDEST`   | Evicts the oldest waiting payloads until the arriving one fits, and acknowledges it. Discards the arriving payload when requests being exported leave no room for it | A loss                                                                    |
+| Overflow policy | A full queue                                                                                                                                                                        | Accounting                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `FAIL`          | Returns a retryable refusal with a retry-after hint; the sender sees `503` or `UNAVAILABLE`                                                                                         | Counted in `otlp4j.exporter.queue.refused.items`; not in the flush report |
+| `DROP_NEWEST`   | Discards the arriving payload and acknowledges it                                                                                                                                   | A loss                                                                    |
+| `DROP_OLDEST`   | Evicts the oldest waiting payloads until the arriving one fits, and acknowledges it. Discards the arriving payload when requests being exported or redelivered leave no room for it | A loss                                                                    |
 
 A queue that has stopped accepting returns a retryable shutdown refusal and records nothing.
 

@@ -15,19 +15,31 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/// Delivers one request at a time to the destination and records what it did not take.
+/// Makes one attempt at a time to deliver a request and records what the destination did not take.
 ///
-/// Without a [RedeliveryPolicy] a request gets one attempt. With one, a retryable rejection is retried by
-/// the worker that made the attempt, which stays occupied during the wait, so that concurrency never
-/// exceeds the consumer count. Any other answer ends the request, a partial success too, because the
-/// accepted items would be delivered twice. The request is given up as soon as the next wait would pass
-/// the policy's budget.
+/// Without a [RedeliveryPolicy] a request gets one attempt. With one, a retryable rejection calls for
+/// [another][Outcome.Again]. Any other answer ends the request, a partial success too, because the accepted
+/// items would be delivered twice. The request is given up as soon as the next wait would pass the policy's
+/// budget.
 ///
-/// When the queue stops, a wait ends at once and the request gets one last attempt, or stays where it is
-/// when the storage is durable.
+/// Once the queue stops, a request gets no further attempt after a failure, and stays where it is when the
+/// storage is durable.
 final class RequestDelivery<T extends SignalData> {
 
     private static final Logger log = LoggerFactory.getLogger(RequestDelivery.class);
+
+    /// What an attempt means for its request.
+    sealed interface Outcome {
+
+        /// The queue is finished with it, delivered or not.
+        record Settled() implements Outcome {}
+
+        /// The storage keeps it for the next start.
+        record Kept() implements Outcome {}
+
+        /// It is to be attempted again after `delay`.
+        record Again(Batch.Attempts attempts, Duration delay) implements Outcome {}
+    }
 
     private final SignalConsumer<T> destination;
     private final @Nullable RedeliveryPolicy redelivery;
@@ -56,50 +68,41 @@ final class RequestDelivery<T extends SignalData> {
         this.storageClosed = storageClosed;
     }
 
-    /// @return whether the queue is finished with the request, rather than leaving it to the next start
-    boolean deliver(Payload<T> request, ConsumeContext context) {
-        var startedAt = System.nanoTime();
-        for (var attempts = 1; ; attempts++) {
-            var result = attempt(request, context);
-            // Read once, so that one attempt gets one answer. A stop that begins after this ends the wait
-            // below, where the request is kept or gets its last attempt.
-            var stopping = stop.isRaised();
-            if (!(result instanceof Rejected rejected && rejected.isRetryable())) {
-                // What the storage cannot record any more is delivered again, so a rejection is no loss yet.
-                return !(stopping && durable && storageClosed.getAsBoolean()) && finished(request, result, null);
-            }
-            if (stopping && durable) {
-                return false;
-            }
-            if (redelivery == null) {
-                return finished(request, result, null);
-            }
-            if (stopping) {
-                return finished(request, result, "redelivery stopped by shutdown after " + attempts + " attempts");
-            }
-            var wait = waitAfter(attempts, redelivery.backoff(), rejected.retryAfter());
-            if (wait.compareTo(redelivery.maxElapsed().minusNanos(System.nanoTime() - startedAt)) > 0) {
-                return finished(request, result, "redelivery budget of " + redelivery.maxElapsed()
-                        + " exhausted after " + attempts + " attempts, the next wait of " + wait + " would pass it");
-            }
-            log.debug("exporter {} ({}) redelivers a request in {} ms, after attempt {}: {}",
-                    id.exporter(), id.signal(), wait.toMillis(), attempts, rejected.message());
-            try {
-                if (stop.await(wait) && durable) {
-                    return false;
-                }
-            } catch (InterruptedException e) {
-                // Only a stop that ran out of time interrupts a worker.
-                Thread.currentThread().interrupt();
-                return !durable
-                        && finished(request, result, "redelivery interrupted after " + attempts + " attempts");
-            }
+    /// @param earlier the attempts made at the request before this one
+    Outcome deliver(Payload<T> request, ConsumeContext context, Batch.Attempts earlier) {
+        var result = attempt(request, context);
+        var attempts = new Batch.Attempts(earlier.made() + 1, earlier.startedAt());
+        // Read once, so that one attempt gets one answer. A stop that begins after this ends the wait, after
+        // which the request is kept or gets its last attempt.
+        var stopping = stop.isRaised();
+        if (!(result instanceof Rejected rejected && rejected.isRetryable())) {
+            // What the storage cannot record any more is delivered again, so a rejection is no loss yet.
+            return stopping && durable && storageClosed.getAsBoolean()
+                    ? new Outcome.Kept()
+                    : settled(request, result, null);
         }
+        if (stopping && durable) {
+            return new Outcome.Kept();
+        }
+        if (redelivery == null) {
+            return settled(request, result, null);
+        }
+        if (stopping) {
+            return settled(request, result, "redelivery stopped by shutdown after " + attempts.made() + " attempts");
+        }
+        var wait = waitAfter(attempts.made(), redelivery.backoff(), rejected.retryAfter());
+        if (wait.compareTo(redelivery.maxElapsed().minusNanos(System.nanoTime() - attempts.startedAt())) > 0) {
+            return settled(request, result, "redelivery budget of " + redelivery.maxElapsed() + " exhausted after "
+                    + attempts.made() + " attempts, the next wait of " + wait + " would pass it");
+        }
+        log.debug("exporter {} ({}) redelivers a request in {} ms, after attempt {}: {}",
+                id.exporter(), id.signal(), wait.toMillis(), attempts.made(), rejected.message());
+        return new Outcome.Again(attempts, wait);
     }
 
-    private boolean finished(Payload<T> request, DeliveryResult result, @Nullable String gaveUp) {
+    private Outcome settled(Payload<T> request, DeliveryResult result, @Nullable String gaveUp) {
         losses.settled(request.itemCount(), result, gaveUp);
-        return true;
+        return new Outcome.Settled();
     }
 
     /// The larger of the backoff and the time the destination asked for.

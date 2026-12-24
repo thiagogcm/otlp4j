@@ -12,10 +12,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.component.TimeBudget;
+import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
+import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
+import dev.nthings.otlp4j.core.policy.BatchPolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
@@ -24,12 +27,15 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -49,8 +55,13 @@ class DeliveryQueueRedeliveryTest {
 
     private DeliveryQueue<TracesData> started(
             int consumers, RedeliveryPolicy redelivery, SignalConsumer<TracesData> next) {
+        return started(consumers, null, redelivery, next);
+    }
+
+    private DeliveryQueue<TracesData> started(
+            int consumers, @Nullable BatchPolicy batch, RedeliveryPolicy redelivery, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
-                new QueuePolicy(16, consumers, OverflowPolicy.FAIL, null, redelivery, null),
+                new QueuePolicy(16, consumers, OverflowPolicy.FAIL, batch, redelivery, null),
                 SPANS, new MemoryStorage<>(), next, QUEUE,
                 measured.metrics());
         q.start();
@@ -194,7 +205,7 @@ class DeliveryQueueRedeliveryTest {
     }
 
     @Test
-    void aRetryingRequestKeepsItsWorkerSoConcurrencyStaysBoundedByTheConsumerCount() {
+    void aRetryingRequestCountsAsAConsumerSoADestinationThatIsDownGetsNoMoreRequests() {
         var order = new CopyOnWriteArrayList<Long>();
         var failuresLeft = new AtomicInteger(2);
         SignalConsumer<TracesData> next = (context, payload) -> {
@@ -210,6 +221,35 @@ class DeliveryQueueRedeliveryTest {
 
         // With one consumer the second request waits behind the first request's whole redelivery.
         assertThat(order).containsExactly(1L, 1L, 1L, 2L);
+    }
+
+    @Test
+    void aDestinationThatRefusesOneTenantStillGetsTheTelemetryOfTheOthers() {
+        var attempts = new ConcurrentHashMap<String, AtomicInteger>();
+        SignalConsumer<TracesData> next = (context, payload) -> {
+            var tenant = context.metadata().header("x-tenant").getFirst();
+            attempts.computeIfAbsent(tenant, _ -> new AtomicInteger()).incrementAndGet();
+            return tenant.equals("limited") ? DeliveryResult.retryable("over its limit") : DeliveryResult.accepted();
+        };
+        var byTenant = new BatchPolicy(1, 1, Duration.ofSeconds(1), List.of("x-tenant"));
+        // A wait far longer than the test, during which the tenant has more requests than there are consumers.
+        var q = started(2, byTenant, redelivery(60_000, 60_000, 600_000), next);
+
+        for (var i = 0; i < 5; i++) {
+            q.offer(from("limited"), traces(1));
+        }
+        await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> assertThat(attempts.get("limited")).hasValue(2));
+        for (var i = 0; i < 5; i++) {
+            q.offer(from("healthy"), traces(1));
+        }
+
+        await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> assertThat(attempts.get("healthy")).hasValue(5));
+        assertThat(attempts.get("limited")).hasValue(2);
+        assertThat(q.heldBytes()).isEqualTo(5);
+    }
+
+    private static ConsumeContext from(String tenant) {
+        return ConsumeContext.of(new ClientMetadata(Map.of("x-tenant", List.of(tenant))), Deadline.never());
     }
 
     @Test
@@ -312,7 +352,7 @@ class DeliveryQueueRedeliveryTest {
     }
 
     @Test
-    void aFatalWorkerErrorWakesARequestWaitingOutItsBackoff() {
+    void aFatalWorkerErrorLosesARequestWaitingOutItsBackoff() {
         var attemptsAtOne = new AtomicInteger();
         SignalConsumer<TracesData> next = (context, payload) -> {
             if (payload.itemCount() == 2) {
@@ -330,7 +370,7 @@ class DeliveryQueueRedeliveryTest {
         var report = flushed(q);
 
         assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(3));
-        assertThat(attemptsAtOne).hasValue(2);
+        assertThat(attemptsAtOne).hasValue(1);
         assertThat(report.rejectedItems()).isEqualTo(3);
     }
 
