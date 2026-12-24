@@ -30,6 +30,11 @@ public final class Attributes {
         return new Attributes(Collections.unmodifiableMap(new LinkedHashMap<>(values)));
     }
 
+    /// One attribute. [#with(String, String)] adds more.
+    public static Attributes of(String key, String value) {
+        return EMPTY.with(key, value);
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -59,6 +64,27 @@ public final class Attributes {
 
     public Attributes with(String key, boolean value) {
         return with(key, AttributeValue.of(value));
+    }
+
+    /// A copy in which `key` has this value if it had one before, and these attributes otherwise. It masks a value
+    /// without adding it where there was none.
+    public Attributes replace(String key, AttributeValue value) {
+        return contains(key) ? with(key, value) : this;
+    }
+
+    /// As [#replace(String, AttributeValue)], with a string.
+    public Attributes replace(String key, String value) {
+        return replace(key, AttributeValue.of(value));
+    }
+
+    /// A copy without `key`, or these attributes if they do not have it.
+    public Attributes without(String key) {
+        if (!contains(key)) {
+            return this;
+        }
+        var copy = new LinkedHashMap<>(values);
+        copy.remove(key);
+        return copy.isEmpty() ? EMPTY : new Attributes(Collections.unmodifiableMap(copy));
     }
 
     public @Nullable AttributeValue get(String key) {

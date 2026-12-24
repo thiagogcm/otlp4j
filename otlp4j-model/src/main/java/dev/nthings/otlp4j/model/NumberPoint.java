@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.model;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -43,6 +44,14 @@ public record NumberPoint(
         return new NumberPoint(attributes, startEpochNanos, epochNanos, value, 0L, List.of());
     }
 
+    public Instant startTime() {
+        return EpochNanos.toInstant(startEpochNanos);
+    }
+
+    public Instant time() {
+        return EpochNanos.toInstant(epochNanos);
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -74,6 +83,14 @@ public record NumberPoint(
         public Builder attributes(Attributes attributes) {
             this.attributes = attributes;
             return this;
+        }
+
+        public Builder startTime(Instant start) {
+            return startEpochNanos(EpochNanos.of(start));
+        }
+
+        public Builder time(Instant time) {
+            return epochNanos(EpochNanos.of(time));
         }
 
         public Builder startEpochNanos(long startEpochNanos) {

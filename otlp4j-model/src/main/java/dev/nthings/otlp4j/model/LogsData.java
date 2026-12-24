@@ -7,7 +7,7 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /// A batch of log records, grouped by [Resource] and then by [InstrumentationScope].
-public record LogsData(List<ResourceLogs> resourceLogs) {
+public record LogsData(List<ResourceLogs> resourceLogs) implements SignalData {
 
     public LogsData {
         resourceLogs = List.copyOf(resourceLogs);
@@ -16,6 +16,11 @@ public record LogsData(List<ResourceLogs> resourceLogs) {
     /// Wraps `logRecords` under one `resource` and `scope`.
     public static LogsData of(Resource resource, InstrumentationScope scope, List<LogRecord> logRecords) {
         return new LogsData(List.of(new ResourceLogs(resource, "", List.of(new ScopeLogs(scope, "", logRecords)))));
+    }
+
+    /// Wraps `logRecords` under one `resource` and `scope`.
+    public static LogsData of(Resource resource, InstrumentationScope scope, LogRecord... logRecords) {
+        return of(resource, scope, List.of(logRecords));
     }
 
     /// All log records in the batch, as a new list. [#forEachLogRecord] visits them without allocating one.
@@ -45,6 +50,11 @@ public record LogsData(List<ResourceLogs> resourceLogs) {
             }
         }
         return count;
+    }
+
+    @Override
+    public long itemCount() {
+        return logRecordCount();
     }
 
     /// Replaces every resource with `mapper`'s result, which must be non-null.

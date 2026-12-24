@@ -7,7 +7,7 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /// A batch of metrics, grouped by [Resource] and then by [InstrumentationScope].
-public record MetricsData(List<ResourceMetrics> resourceMetrics) {
+public record MetricsData(List<ResourceMetrics> resourceMetrics) implements SignalData {
 
     public MetricsData {
         resourceMetrics = List.copyOf(resourceMetrics);
@@ -17,6 +17,11 @@ public record MetricsData(List<ResourceMetrics> resourceMetrics) {
     public static MetricsData of(Resource resource, InstrumentationScope scope, List<Metric> metrics) {
         return new MetricsData(
                 List.of(new ResourceMetrics(resource, "", List.of(new ScopeMetrics(scope, "", metrics)))));
+    }
+
+    /// Wraps `metrics` under one `resource` and `scope`.
+    public static MetricsData of(Resource resource, InstrumentationScope scope, Metric... metrics) {
+        return of(resource, scope, List.of(metrics));
     }
 
     /// All metrics in the batch, as a new list. [#forEachMetric] visits them without allocating one.
@@ -49,6 +54,11 @@ public record MetricsData(List<ResourceMetrics> resourceMetrics) {
             }
         }
         return count;
+    }
+
+    @Override
+    public long itemCount() {
+        return dataPointCount();
     }
 
     /// Replaces every resource with `mapper`'s result, which must be non-null.

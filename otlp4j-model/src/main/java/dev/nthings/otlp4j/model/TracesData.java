@@ -7,7 +7,7 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /// A batch of spans, grouped by [Resource] and then by [InstrumentationScope].
-public record TracesData(List<ResourceSpans> resourceSpans) {
+public record TracesData(List<ResourceSpans> resourceSpans) implements SignalData {
 
     public TracesData {
         resourceSpans = List.copyOf(resourceSpans);
@@ -16,6 +16,11 @@ public record TracesData(List<ResourceSpans> resourceSpans) {
     /// Wraps `spans` under one `resource` and `scope`.
     public static TracesData of(Resource resource, InstrumentationScope scope, List<Span> spans) {
         return new TracesData(List.of(new ResourceSpans(resource, "", List.of(new ScopeSpans(scope, "", spans)))));
+    }
+
+    /// Wraps `spans` under one `resource` and `scope`.
+    public static TracesData of(Resource resource, InstrumentationScope scope, Span... spans) {
+        return of(resource, scope, List.of(spans));
     }
 
     /// All spans in the batch, as a new list. [#forEachSpan] visits them without allocating one.
@@ -45,6 +50,11 @@ public record TracesData(List<ResourceSpans> resourceSpans) {
             }
         }
         return count;
+    }
+
+    @Override
+    public long itemCount() {
+        return spanCount();
     }
 
     /// Replaces every resource with `mapper`'s result, which must be non-null.

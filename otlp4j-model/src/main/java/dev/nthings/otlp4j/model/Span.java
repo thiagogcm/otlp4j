@@ -1,8 +1,11 @@
 package dev.nthings.otlp4j.model;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 /// An operation within a trace.
 ///
@@ -40,6 +43,25 @@ public record Span(
         Objects.requireNonNull(status, "status");
         events = List.copyOf(events);
         links = List.copyOf(links);
+    }
+
+    public Instant startTime() {
+        return EpochNanos.toInstant(startEpochNanos);
+    }
+
+    public Instant endTime() {
+        return EpochNanos.toInstant(endEpochNanos);
+    }
+
+    /// The time from the start to the end. It is negative when the clock was set back in between.
+    public Duration duration() {
+        return Duration.ofNanos(endEpochNanos - startEpochNanos);
+    }
+
+    /// Replaces the attributes with `mapper`'s result. Returns this span when they stay the same.
+    public Span mapAttributes(UnaryOperator<Attributes> mapper) {
+        var mapped = mapper.apply(attributes);
+        return mapped == attributes ? this : toBuilder().attributes(mapped).build();
     }
 
     public static Builder builder() {
@@ -120,6 +142,11 @@ public record Span(
     public record Status(Code code, String message) {
 
         public static final Status UNSET = new Status(Code.UNSET, "");
+        public static final Status OK = new Status(Code.OK, "");
+
+        public static Status error(String message) {
+            return new Status(Code.ERROR, message);
+        }
 
         public enum Code {
             UNSET(0),
@@ -211,6 +238,14 @@ public record Span(
         public Builder kind(Kind kind) {
             this.kind = kind;
             return this;
+        }
+
+        public Builder startTime(Instant start) {
+            return startEpochNanos(EpochNanos.of(start));
+        }
+
+        public Builder endTime(Instant end) {
+            return endEpochNanos(EpochNanos.of(end));
         }
 
         public Builder startEpochNanos(long startEpochNanos) {

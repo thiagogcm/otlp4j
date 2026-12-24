@@ -1,6 +1,8 @@
 package dev.nthings.otlp4j.model;
 
+import java.time.Instant;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 public record LogRecord(
         long epochNanos,
@@ -24,6 +26,22 @@ public record LogRecord(
         traceId = Ids.traceId(traceId);
         spanId = Ids.spanId(spanId);
         flags = Ids.flags(flags);
+    }
+
+    /// When the event happened, or the epoch when the sender does not know.
+    public Instant time() {
+        return EpochNanos.toInstant(epochNanos);
+    }
+
+    /// When the event was observed by the collection system.
+    public Instant observedTime() {
+        return EpochNanos.toInstant(observedEpochNanos);
+    }
+
+    /// Replaces the attributes with `mapper`'s result. Returns this log record when they stay the same.
+    public LogRecord mapAttributes(UnaryOperator<Attributes> mapper) {
+        var mapped = mapper.apply(attributes);
+        return mapped == attributes ? this : toBuilder().attributes(mapped).build();
     }
 
     public static Builder builder() {
@@ -111,6 +129,14 @@ public record LogRecord(
         private String eventName = "";
 
         private Builder() {}
+
+        public Builder time(Instant time) {
+            return epochNanos(EpochNanos.of(time));
+        }
+
+        public Builder observedTime(Instant time) {
+            return observedEpochNanos(EpochNanos.of(time));
+        }
 
         public Builder epochNanos(long epochNanos) {
             this.epochNanos = epochNanos;
