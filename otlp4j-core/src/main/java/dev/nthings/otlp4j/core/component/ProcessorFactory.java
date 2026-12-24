@@ -5,16 +5,14 @@ import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.SignalData;
 
 /// Creates processors.
-public interface ProcessorFactory extends ComponentFactory {
-
-    /// Whether its processors work on `signal`. A gateway that needs a signal the factory does not support does not
-    /// build.
-    default boolean supports(Signal<?> signal) {
-        return true;
-    }
+///
+/// @param <T> the batches its processors work on; [SignalData] when they work on those of any signal, and then they
+///            hand on batches of the type they get
+public interface ProcessorFactory<T extends SignalData> extends ComponentFactory {
 
     /// Creates the processor of one pipeline.
     ///
-    /// @param next receives what the processor lets through
-    <T extends SignalData> Processor<T> create(ComponentContext ctx, Signal<T> signal, Downstream<T> next);
+    /// @param signal the signal of the pipeline
+    /// @param next   receives what the processor lets through
+    Processor<T> create(ComponentContext ctx, Signal<T> signal, Downstream<T> next);
 }

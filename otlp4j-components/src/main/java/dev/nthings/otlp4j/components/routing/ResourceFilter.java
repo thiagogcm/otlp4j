@@ -17,7 +17,7 @@ import java.util.Objects;
 /// gateway.traces("eu").from(in).via(ResourceFilter.keep(Match.resourceAttribute("region", "eu"))).to(frankfurt);
 /// gateway.traces("us").from(in).via(ResourceFilter.keep(Match.resourceAttribute("region", "us"))).to(oregon);
 /// ```
-public final class ResourceFilter implements ProcessorFactory {
+public final class ResourceFilter implements ProcessorFactory<SignalData> {
 
     private final Match kept;
 
@@ -41,7 +41,8 @@ public final class ResourceFilter implements ProcessorFactory {
     }
 
     @Override
-    public <T extends SignalData> Processor<T> create(ComponentContext ctx, Signal<T> signal, Downstream<T> next) {
+    public Processor<SignalData> create(
+            ComponentContext ctx, Signal<SignalData> signal, Downstream<SignalData> next) {
         return new FilterProcessor<>(ctx, signal, kept, next);
     }
 }

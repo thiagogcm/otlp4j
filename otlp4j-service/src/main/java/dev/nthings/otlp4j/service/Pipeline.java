@@ -125,13 +125,13 @@ public final class Pipeline<T extends SignalData> implements TelemetryInput<T>, 
         }
 
         /// Adds a processor.
-        public Builder<T> via(ProcessorFactory factory) {
+        public Builder<T> via(ProcessorFactory<? super T> factory) {
             pipeline.via(factory);
             return this;
         }
 
         /// Adds a processor under a name of its own, which its metrics and logs carry.
-        public Builder<T> via(String name, ProcessorFactory factory) {
+        public Builder<T> via(String name, ProcessorFactory<? super T> factory) {
             pipeline.via(name, factory);
             return this;
         }

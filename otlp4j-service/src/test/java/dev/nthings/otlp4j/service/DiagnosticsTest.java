@@ -11,7 +11,6 @@ import static dev.nthings.otlp4j.service.validation.DiagnosticCode.EXPORTER_SIGN
 import static dev.nthings.otlp4j.service.validation.DiagnosticCode.ORPHANED_COMPONENT;
 import static dev.nthings.otlp4j.service.validation.DiagnosticCode.PIPELINE_NO_EXPORTERS;
 import static dev.nthings.otlp4j.service.validation.DiagnosticCode.PIPELINE_NO_RECEIVERS;
-import static dev.nthings.otlp4j.service.validation.DiagnosticCode.PROCESSOR_SIGNAL_UNSUPPORTED;
 import static dev.nthings.otlp4j.service.validation.DiagnosticCode.RECEIVER_SIGNAL_UNSUPPORTED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -60,11 +59,9 @@ class DiagnosticsTest {
     void componentsThatDoNotSupportTheSignal() {
         builder.traces()
                 .from(builder.receiver(fakes.receiver(METRICS)))
-                .via(fakes.processor("redact", METRICS))
                 .to(fakes.exporter("sink", METRICS));
 
-        assertThat(problems()).containsExactly(
-                RECEIVER_SIGNAL_UNSUPPORTED, PROCESSOR_SIGNAL_UNSUPPORTED, EXPORTER_SIGNAL_UNSUPPORTED);
+        assertThat(problems()).containsExactly(RECEIVER_SIGNAL_UNSUPPORTED, EXPORTER_SIGNAL_UNSUPPORTED);
     }
 
     @Test

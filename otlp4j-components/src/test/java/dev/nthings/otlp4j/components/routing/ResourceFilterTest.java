@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.nthings.otlp4j.components.support.MaterialisationTrackingPayload;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.Processor;
+import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Downstream;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -16,6 +17,7 @@ import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -112,11 +114,10 @@ class ResourceFilterTest {
         var checkout = profiles("checkout", "0102030405060708090a0b0c0d0e0f10");
         var billing = profiles("billing", "1112131415161718191a1b1c1d1e1f20");
         var kept = new ArrayList<ProfilesData>();
-        var filter = ResourceFilter.keep(service("billing")).create(
-                ComponentContext.of("filter"), Signal.PROFILES, Downstream.of((_, payload) -> {
-                    kept.add(payload.data());
-                    return DeliveryResult.accepted();
-                }, "test"));
+        var filter = filter(ResourceFilter.keep(service("billing")), Signal.PROFILES, (_, payload) -> {
+            kept.add(payload.data());
+            return DeliveryResult.accepted();
+        });
 
         filter.consume(CTX, Payload.of(new ProfilesData(List.of(checkout, billing))));
 
@@ -124,11 +125,18 @@ class ResourceFilterTest {
     }
 
     private Processor<TracesData> filter(ResourceFilter factory) {
-        return factory.create(ComponentContext.of("filter").withMetrics(metrics), Signal.TRACES,
-                Downstream.of((_, payload) -> {
-                    forwarded.add(payload);
-                    return DeliveryResult.accepted();
-                }, "test"));
+        return filter(factory, Signal.TRACES, (_, payload) -> {
+            forwarded.add(payload);
+            return DeliveryResult.accepted();
+        });
+    }
+
+    /// Places the filter in a pipeline of `signal`, as a gateway does.
+    @SuppressWarnings("unchecked")
+    private <T extends SignalData> Processor<T> filter(
+            ProcessorFactory<? super T> factory, Signal<T> signal, Downstream<T> next) {
+        return ((ProcessorFactory<T>) factory).create(
+                ComponentContext.of("filter").withMetrics(metrics), signal, next);
     }
 
     private static Match service(String name) {

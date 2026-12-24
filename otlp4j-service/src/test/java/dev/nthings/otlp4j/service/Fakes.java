@@ -58,12 +58,12 @@ final class Fakes {
         return new FakeReceiverFactory(fault, supported());
     }
 
-    ProcessorFactory processor(String type, Signal<?>... supported) {
-        return new FakeProcessorFactory(type, Fault.NONE, supported(supported));
+    ProcessorFactory<SignalData> processor(String type) {
+        return processor(type, Fault.NONE);
     }
 
-    ProcessorFactory processor(String type, Fault fault) {
-        return new FakeProcessorFactory(type, fault, supported());
+    ProcessorFactory<SignalData> processor(String type, Fault fault) {
+        return new FakeProcessorFactory(type, fault);
     }
 
     ExporterFactory exporter(String type, Signal<?>... supported) {
@@ -203,16 +203,14 @@ final class Fakes {
         }
     }
 
-    private final class FakeProcessorFactory implements ProcessorFactory {
+    private final class FakeProcessorFactory implements ProcessorFactory<SignalData> {
 
         private final String type;
         private final Fault fault;
-        private final Set<Signal<?>> supported;
 
-        FakeProcessorFactory(String type, Fault fault, Set<Signal<?>> supported) {
+        FakeProcessorFactory(String type, Fault fault) {
             this.type = type;
             this.fault = fault;
-            this.supported = supported;
         }
 
         @Override
@@ -221,12 +219,8 @@ final class Fakes {
         }
 
         @Override
-        public boolean supports(Signal<?> signal) {
-            return supported.contains(signal);
-        }
-
-        @Override
-        public <T extends SignalData> Processor<T> create(ComponentContext ctx, Signal<T> signal, Downstream<T> next) {
+        public Processor<SignalData> create(
+                ComponentContext ctx, Signal<SignalData> signal, Downstream<SignalData> next) {
             return new FakeProcessor<>(ctx.id(), fault, next);
         }
     }

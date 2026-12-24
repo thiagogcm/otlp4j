@@ -104,7 +104,7 @@ See [Span metrics](components.md#span-metrics) for the meaning of the metrics, t
 
 ## Validate and inspect a graph
 
-`build()` and `start()` check what the types cannot express before they create any component: every pipeline has a source and a destination, every component supports its signals and is used, and connectors form no cycle. A `GraphValidationException` carries every problem found, not only the first.
+`build()` and `start()` check what the types cannot express before they create any component: every pipeline has a source and a destination, every receiver and exporter supports its signals, every component is used, and connectors form no cycle. A `GraphValidationException` carries every problem found, not only the first.
 
 An application that reads gateways from a configuration format of its own drives the same builder. It registers each configured component, keeps the handles by name, and wires the pipelines from them. `pipeline(signal)` adds a pipeline for a signal that is known only at run time.
 

@@ -18,7 +18,7 @@ Implement a factory when the component has settings, resources, a buffer, or a s
 | Factory                  | Creates                                                                     |
 | ------------------------ | --------------------------------------------------------------------------- |
 | `ReceiverFactory`        | A source that feeds pipelines of one or more signals                        |
-| `ProcessorFactory`       | A stage of one pipeline, which hands on what it lets through                |
+| `ProcessorFactory<T>`    | A stage of one pipeline, which hands on what it lets through                |
 | `ExporterFactory`        | The end of the pipelines of one signal                                      |
 | `ConnectorFactory<I, O>` | The end of the pipelines of signal `I`, which feeds pipelines of signal `O` |
 
@@ -68,7 +68,11 @@ An exporter that has resources to open and close is a class that implements `Exp
 
 **Next step.** A processor or connector gets a `Downstream` to hand telemetry on to. It always answers with a result, whatever happens behind it. Return that result unless your component took responsibility for the payload.
 
-**Signals.** A factory serves every signal unless it overrides `supports(signal)`. A connector factory names its signals with `from()` and `to()`. A gateway that needs a signal the factory does not support does not build.
+**Signals.** How a factory says which signals it works on depends on its kind:
+
+- **Processors.** The type parameter decides. A `ProcessorFactory<TracesData>` fits only pipelines of traces, and any other use does not compile. A `ProcessorFactory<SignalData>` fits every pipeline. Its processors must hand on batches of the type they get.
+- **Connectors.** The type parameters decide, and `from()` and `to()` name the same signals.
+- **Receivers and exporters.** They serve every signal unless the factory overrides `supports(signal)`. A gateway that needs a signal the factory does not support does not build.
 
 **Lifecycle.** `start()`, `flush(budget)`, and `shutdown(budget)` do nothing by default. They may block, because the gateway calls them on virtual threads and never two at once on one component. A `TimeBudget` counts from the start of the operation, so pass it on to every step instead of computing deadlines. Release every resource in `shutdown`, also when `start` failed or never ran.
 
