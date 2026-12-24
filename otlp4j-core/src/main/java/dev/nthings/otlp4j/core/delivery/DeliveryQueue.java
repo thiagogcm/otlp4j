@@ -287,19 +287,16 @@ final class DeliveryQueue<T extends SignalData> {
 
     private void deliverBatches() {
         try {
-            for (var batch = take(); batch != null; batch = take()) {
-                if (batch.redelivery() == null) {
-                    metrics.waited(System.nanoTime() - batch.openedAt());
-                }
-                @Nullable Batch<T> remaining = null;
+            var more = true;
+            while (more) {
                 try {
-                    remaining = delivery.deliver(batch);
-                } catch (Error fatal) {
-                    closeAfter(fatal);
-                    throw fatal;
-                } finally {
-                    // Last, so that a flush this completes sees every loss.
-                    settle(batch, remaining);
+                    more = deliverNext();
+                } catch (Error failure) {
+                    // No memory was left even to arrange another attempt, for example. A queue without workers
+                    // would go on accepting payloads that nobody delivers.
+                    losses.interrupted(failure);
+                    log.error("a worker of exporter {} ({}) ran into an error and goes on with the next batch",
+                            id.exporter(), id.signal(), failure);
                 }
             }
         } catch (InterruptedException e) {
@@ -311,6 +308,25 @@ final class DeliveryQueue<T extends SignalData> {
                 abandonWaiting(e, ABANDONED);
             }
         }
+    }
+
+    /// @return false once admission has closed and nothing is left to deliver
+    private boolean deliverNext() throws InterruptedException {
+        var batch = take();
+        if (batch == null) {
+            return false;
+        }
+        @Nullable Batch<T> remaining = null;
+        try {
+            if (batch.redelivery() == null) {
+                metrics.waited(System.nanoTime() - batch.openedAt());
+            }
+            remaining = delivery.deliver(batch);
+        } finally {
+            // Last, so that a flush this completes sees every loss.
+            settle(batch, remaining);
+        }
+        return true;
     }
 
     /// @param remaining what is to be delivered again, or null when the queue is finished with the batch
@@ -365,30 +381,6 @@ final class DeliveryQueue<T extends SignalData> {
             progress.signalAll();
         } finally {
             lock.unlock();
-        }
-    }
-
-    /// Closes the queue after a fatal error killed a worker: callers cannot queue work that may have no
-    /// consumer left. What waits is lost to the same failure, or left to the next start when the storage is
-    /// durable.
-    private void closeAfter(Error fatal) {
-        List<Batch<T>> waiting;
-        lock.lock();
-        try {
-            stopAccepting();
-            waiting = backlog.takeAll();
-        } finally {
-            lock.unlock();
-        }
-        var reason = "delivery worker died of a fatal error: " + fatal;
-        if (storage.isDurable()) {
-            // A flush must not report that everything was delivered.
-            losses.interrupted(fatal);
-            log.error("the queue of exporter {} ({}) stopped and keeps its payloads for the next start: {}",
-                    id.exporter(), id.signal(), reason);
-            finish(waiting);
-        } else {
-            abandon(waiting, fatal, reason);
         }
     }
 

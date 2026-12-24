@@ -473,22 +473,6 @@ class PersistentQueueTest {
     }
 
     @Test
-    void aFatalErrorKeepsThePayloadsAndFailsTheFlush() {
-        var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), ONE_SEGMENT, (context, payload) -> {
-            throw new OutOfMemoryError("test");
-        });
-        accept(queue, "a");
-
-        assertThat(flushed(queue).isSuccess()).isFalse();
-        stopped(queue);
-
-        var up = Destination.up();
-        flushed(queue(directory, up));
-        assertThat(up.accepted).containsExactly("a");
-        assertThat(measured.lost()).isZero();
-    }
-
-    @Test
     void concurrentSendersAndWorkersNeitherLoseNorRepeatAPayloadAcrossARestart() throws Exception {
         var names = IntStream.range(0, 4000).mapToObj(i -> "span-" + i).toList();
         var batching = new QueuePolicy(100_000, 4, OverflowPolicy.FAIL,

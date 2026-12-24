@@ -352,26 +352,48 @@ class DeliveryQueueRedeliveryTest {
     }
 
     @Test
-    void aFatalWorkerErrorLosesARequestWaitingOutItsBackoff() {
-        var attemptsAtOne = new AtomicInteger();
-        SignalConsumer<TracesData> next = (context, payload) -> {
-            if (payload.itemCount() == 2) {
-                throw new AssertionError("fatal downstream failure");
+    void aRequestThatRanIntoAnErrorIsDeliveredAgain() {
+        var next = new DeliverySupport.Recording();
+        next.byAttempt(attempt -> {
+            if (attempt == 1) {
+                throw new OutOfMemoryError("Java heap space");
             }
-            attemptsAtOne.incrementAndGet();
-            return DeliveryResult.retryable("down");
-        };
-        var q = started(2, redelivery(60_000, 60_000, 600_000), next);
+            return DeliveryResult.accepted();
+        });
+        var q = started(1, redelivery(5, 5, 5_000), next);
+
+        q.offer(ANYONE, traces(3));
+
+        assertThat(flushed(q).isSuccess()).isTrue();
+        assertThat(next.received()).hasSize(2);
+        assertThat(measured.lost()).isZero();
+    }
+
+    @Test
+    void payloadsForWhichThereWasNoMemoryToMergeThemAreDeliveredLater() {
+        var next = new DeliverySupport.Recording();
+        var merges = new AtomicInteger();
+        var q = new DeliveryQueue<TracesData>(
+                new QueuePolicy(16, 1, OverflowPolicy.FAIL,
+                        new BatchPolicy(3, 8, Duration.ofMinutes(1), List.of()), redelivery(5, 5, 5_000), null),
+                payload -> {
+                    if (payload.itemCount() == 3 && merges.incrementAndGet() == 1) {
+                        throw new OutOfMemoryError("Java heap space");
+                    }
+                    return payload.itemCount();
+                },
+                new MemoryStorage<>(), next, QUEUE, measured.metrics());
+        q.start();
+        started.add(q);
 
         q.offer(ANYONE, traces(1));
-        await().atMost(2, TimeUnit.SECONDS).until(() -> attemptsAtOne.get() == 1);
         q.offer(ANYONE, traces(2));
-        var begun = System.nanoTime();
-        var report = flushed(q);
 
-        assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(3));
-        assertThat(attemptsAtOne).hasValue(1);
-        assertThat(report.rejectedItems()).isEqualTo(3);
+        assertThat(flushed(q).isSuccess()).isTrue();
+        assertThat(merges).hasValue(2);
+        assertThat(next.received()).extracting(Payload::itemCount).containsExactly(3L);
+        assertThat(measured.lost()).isZero();
+        assertThat(q.heldBytes()).isZero();
     }
 
     @Test

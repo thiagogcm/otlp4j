@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
@@ -68,13 +69,12 @@ final class BatchDelivery<T extends SignalData> {
     /// durable storage keeps the rest.
     ///
     /// @return what is to be delivered again, or null when the queue is finished with the batch
-    /// @throws Error when the destination failed fatally; what was not delivered is then lost, or kept
     @Nullable Batch<T> deliver(Batch<T> batch) {
         // The oldest payloads first.
         var groups = new ArrayDeque<List<Loaded<T>>>();
+        var arrivals = batch.arrivals();
+        var failed = batch.redelivery();
         try {
-            var arrivals = batch.arrivals();
-            var failed = batch.redelivery();
             var retried = load(arrivals.subList(0, failed == null ? 0 : failed.payloads()));
             var others = load(arrivals.subList(failed == null ? 0 : failed.payloads(), arrivals.size()));
             if (!others.isEmpty()) {
@@ -89,9 +89,11 @@ final class BatchDelivery<T extends SignalData> {
                 var group = groups.element();
                 var merged = merge(group);
                 if (merged.isEmpty()) {
+                    var older = group.subList(0, group.size() / 2);
+                    var newer = group.subList(group.size() / 2, group.size());
                     groups.pop();
-                    groups.push(group.subList(group.size() / 2, group.size()));
-                    groups.push(group.subList(0, group.size() / 2));
+                    groups.push(newer);
+                    groups.push(older);
                     continue;
                 }
                 var context = new ConsumeContext(batch.metadata(), Deadline.never(), origins(group));
@@ -104,8 +106,7 @@ final class BatchDelivery<T extends SignalData> {
                             return null;
                         }
                         case Outcome.Again again -> {
-                            var left = groups.stream().flatMap(List::stream).map(Loaded::arrival).toList();
-                            return batch.remaining(left, new Batch.Redelivery(
+                            return batch.remaining(arrivals(groups), new Batch.Redelivery(
                                     group.size(), next, again.attempts(), dueAfter(again.delay())));
                         }
                     }
@@ -114,13 +115,26 @@ final class BatchDelivery<T extends SignalData> {
                 groups.pop();
             }
             return null;
-        } catch (Error fatal) {
-            if (!storage.isDurable()) {
-                losses.failed(groups.stream().map(group -> items(stored(group))).toList(), fatal,
-                        "delivery worker died of a fatal error: " + fatal);
-            }
-            throw fatal;
+        } catch (Error failure) {
+            // The destination's own errors do not get here. There was no memory to read the payloads or to merge
+            // them, for example. What is left then counts as one request that failed.
+            var left = groups.isEmpty() ? arrivals : arrivals(groups);
+            var parts = left.stream().map(Batch.Arrival::part).toList();
+            var attempts = failed == null ? Batch.Attempts.none() : failed.attempts();
+            return switch (requests.failed(items(parts), failure, attempts)) {
+                case Outcome.Settled _ -> {
+                    storage.remove(parts);
+                    yield null;
+                }
+                case Outcome.Kept _ -> null;
+                case Outcome.Again again -> batch.remaining(left, new Batch.Redelivery(
+                        left.size(), 0, again.attempts(), dueAfter(again.delay())));
+            };
         }
+    }
+
+    private static <T extends SignalData> List<Batch.Arrival<T>> arrivals(Collection<List<Loaded<T>>> groups) {
+        return groups.stream().flatMap(List::stream).map(Loaded::arrival).toList();
     }
 
     /// The time to go on, kept within what [System#nanoTime] values can be compared over.
