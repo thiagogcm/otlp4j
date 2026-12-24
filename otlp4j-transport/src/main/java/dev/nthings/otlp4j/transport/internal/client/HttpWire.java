@@ -6,7 +6,6 @@ import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
 import dev.nthings.otlp4j.transport.internal.protocol.OtlpHttpPaths;
 import io.netty.bootstrap.Bootstrap;
-import io.netty.buffer.PooledByteBufAllocator;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelOption;
@@ -53,8 +52,6 @@ final class HttpWire implements Wire {
         var bootstrap = new Bootstrap()
                 .group(loops)
                 .channel(NioSocketChannel.class)
-                // As in the HTTP server, a native image needs this allocator.
-                .option(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS,
                         Math.clamp(settings.attemptTimeout().toMillis(), 1, Integer.MAX_VALUE))
                 .remoteAddress(settings.host(), settings.port());
