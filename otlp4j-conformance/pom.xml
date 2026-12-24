@@ -129,6 +129,15 @@
                         </executions>
                         <configuration>
                             <quickBuild>true</quickBuild>
+                            <buildArgs>
+                                <!-- Reflection that no metadata lists fails in the code of the transport and in the
+                                     libraries that it brings. The test libraries do not have complete metadata. -->
+                                <buildArg>--exact-reachability-metadata=package=dev.nthings.otlp4j.transport.*,package=io.grpc.*,package=io.netty.*,package=com.google.*</buildArg>
+                            </buildArgs>
+                            <runtimeArgs>
+                                <!-- Ends the run at the first failure, which the libraries may otherwise catch. -->
+                                <runtimeArg>-XX:MissingRegistrationReportingMode=Exit</runtimeArg>
+                            </runtimeArgs>
                         </configuration>
                     </plugin>
                 </plugins>
