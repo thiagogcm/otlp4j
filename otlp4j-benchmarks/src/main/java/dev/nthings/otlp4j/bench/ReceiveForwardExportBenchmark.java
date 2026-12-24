@@ -52,7 +52,9 @@ public class ReceiveForwardExportBenchmark {
 
         var backendBuilder = Gateway.builder();
         var backendIn = backendBuilder.receiver(receiver());
-        backendBuilder.traces().from(backendIn).to(ExporterFactory.of("accept", _ -> {}));
+        backendBuilder.traces().from(backendIn)
+                // A function of the batch would have it decoded, which no other step here does.
+                .to(ExporterFactory.ofConsumer("accept", (_, _) -> DeliveryResult.accepted()));
         backend = backendBuilder.start();
 
         var gatewayBuilder = Gateway.builder();
