@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.service.internal;
 
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Downstream;
+import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.DeliveryResult.Partial;
 import dev.nthings.otlp4j.core.result.DeliveryResult.Rejected;
@@ -81,6 +82,9 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
     /// satisfy that peer. The merged rejection is that of the first peer that forced it, with the longest
     /// wait any peer asked for. Without a rejection the largest partial count is reported, because a sum
     /// would count an item once per peer.
+    ///
+    /// Too large is the answer only when no peer accepted anything, because it invites the sender to send the payload
+    /// again in parts.
     static DeliveryResult merge(List<DeliveryResult> results) {
         var messages = results.stream()
                 .map(result -> switch (result) {
@@ -100,7 +104,10 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
                     .filter(Objects::nonNull)
                     .max(Comparator.<Duration>naturalOrder())
                     .orElse(null);
-            return new Rejected(decisive.disposition(), decisive.reason(), messages, decisive.cause(), retryAfter);
+            var reason = decisive.reason() == DeliveryReason.TOO_LARGE && rejections.size() < results.size()
+                    ? DeliveryReason.LOCAL_FAILURE
+                    : decisive.reason();
+            return new Rejected(decisive.disposition(), reason, messages, decisive.cause(), retryAfter);
         }
         var partials = only(Partial.class, results);
         if (partials.isEmpty()) {

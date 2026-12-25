@@ -117,6 +117,12 @@ public sealed interface DeliveryResult {
         return new Rejected(Disposition.PERMANENT, DeliveryReason.LOCAL_FAILURE, message, cause, null);
     }
 
+    /// A rejection the sender must not retry, because the payload is larger than the producing component takes at once.
+    /// The sender may send it in smaller parts.
+    static Rejected tooLarge(String message) {
+        return new Rejected(Disposition.PERMANENT, DeliveryReason.TOO_LARGE, message, null, null);
+    }
+
     /// Turns a failure into a rejection. It is retryable unless the payload could not be decoded: a failure
     /// that nobody classified is more likely a passing fault, and calling it permanent would make senders
     /// drop data they could have delivered. The OpenTelemetry Collector decides the same way.

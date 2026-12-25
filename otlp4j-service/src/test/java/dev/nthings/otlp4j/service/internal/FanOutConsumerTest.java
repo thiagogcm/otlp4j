@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Downstream;
+import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.DeliveryResult.Accepted;
 import dev.nthings.otlp4j.core.result.DeliveryResult.Partial;
@@ -73,6 +74,19 @@ class FanOutConsumerTest {
         // The permanent peer forced the disposition, so its reason and cause are the ones carried, even though a
         // retryable peer came first in the list.
         assertThat(merged.reason()).isEqualTo(permanent.reason());
+    }
+
+    @Test
+    @DisplayName("a merge invites the sender to divide the payload only when no peer has accepted it")
+    void tooLarge() {
+        var tooLarge = DeliveryResult.tooLarge("too large");
+        var refused = (Rejected) FanOutConsumer.merge(List.of(tooLarge, DeliveryResult.retryable("full")));
+        assertThat(refused.disposition()).isEqualTo(Disposition.PERMANENT);
+        assertThat(refused.reason()).isEqualTo(DeliveryReason.TOO_LARGE);
+
+        var acceptedByOne = (Rejected) FanOutConsumer.merge(List.of(tooLarge, DeliveryResult.accepted()));
+        assertThat(acceptedByOne.disposition()).isEqualTo(Disposition.PERMANENT);
+        assertThat(acceptedByOne.reason()).isEqualTo(DeliveryReason.LOCAL_FAILURE);
     }
 
     @Test

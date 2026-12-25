@@ -174,7 +174,7 @@ final class DeliveryQueue<T extends SignalData> {
             return DeliveryResult.accepted();
         }
         if (bytes > policy.capacityBytes()) {
-            return DeliveryResult.permanent("a payload of " + bytes + " bytes exceeds the delivery queue capacity of "
+            return DeliveryResult.tooLarge("a payload of " + bytes + " bytes exceeds the delivery queue capacity of "
                     + policy.capacityBytes() + " bytes");
         }
         var partition = partitionOf(context.metadata());

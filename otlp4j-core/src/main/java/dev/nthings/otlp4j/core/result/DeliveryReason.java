@@ -6,6 +6,10 @@ public enum DeliveryReason {
     /// The producing component failed or had no room for the payload.
     LOCAL_FAILURE,
 
+    /// The payload is larger than the producing component takes at once, whatever room it has. Parts of the payload may
+    /// pass, and nothing has accepted any of it.
+    TOO_LARGE,
+
     /// The destination rejected the payload or could not be reached.
     DOWNSTREAM,
 

@@ -280,6 +280,31 @@ class TailSamplerTest {
     }
 
     @Test
+    void tracesThatAreTooLargeTogetherLeaveInSmallerBatches() throws InterruptedException {
+        start(KEEP_ALL);
+        var accepted = new ArrayList<String>();
+        destination = () -> {
+            var data = delivered.getLast().data();
+            if (data.spanCount() > 2) {
+                return DeliveryResult.tooLarge("at most 2 spans");
+            }
+            accepted.addAll(names(data));
+            return DeliveryResult.accepted();
+        };
+        submit(service("cart"), root(1, "a"));
+        submit(service("cart"), root(2, "b"), child(2, "c"), child(2, "d"));
+        submit(service("cart"), root(3, "e"), child(3, "f"));
+        submit(service("cart"), root(4, "g"));
+
+        var report = gateway.flush(Duration.ofSeconds(10));
+
+        // Only the trace that is too large on its own is lost.
+        assertThat(accepted).containsExactly("a", "e", "f", "g");
+        assertThat(report.rejectedItems()).isEqualTo(3);
+        assertThat(metrics.gaugeValue("otlp4j.sampler.held.bytes")).isZero();
+    }
+
+    @Test
     void aShutdownFailsWhenKeptTracesCannotBeDelivered() throws InterruptedException {
         start(KEEP_ALL);
         destination = () -> DeliveryResult.retryable("down");

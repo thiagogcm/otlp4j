@@ -8,6 +8,8 @@ import dev.nthings.otlp4j.components.sampling.ProbabilitySampler;
 import dev.nthings.otlp4j.components.sampling.TailSampler;
 import dev.nthings.otlp4j.components.sampling.TraceMatch;
 import dev.nthings.otlp4j.components.sampling.TraceRule;
+import dev.nthings.otlp4j.core.policy.BatchPolicy;
+import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
@@ -23,6 +25,7 @@ import java.util.Random;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -98,6 +101,36 @@ class TraceSamplingTest {
                 .containsExactlyInAnyOrder("POST /cart", "charge card", "write audit log");
         assertThat(spans).extracting(Span::traceId).containsOnly(traceId(1));
         assertThat(spans).extracting(Span::status).contains(Span.Status.error("card declined"));
+    }
+
+    @DisplayName("kept traces that together exceed the queue of the exporter all arrive")
+    @Test
+    void keptTracesPassAQueueThatIsSmallerThanAllOfThem() throws InterruptedException {
+        var stored = new CopyOnWriteArrayList<TracesData>();
+        var backend = Gateway.builder();
+        var fromSampler = backend.receiver(OtlpReceiver.grpc().withAnyPort());
+        backend.traces().from(fromSampler).to("store", stored::add);
+
+        try (var store = backend.start()) {
+            var queue = QueuePolicy.defaults()
+                    .withBatch(BatchPolicy.defaults().withBytes(16 * 1024, 32 * 1024))
+                    .withCapacityBytes(64 * 1024);
+            var builder = Gateway.builder();
+            var fromApplications = builder.receiver(OtlpReceiver.grpc().withAnyPort());
+            var toStore = builder.exporter(toward(OtlpProtocol.GRPC, store.port(fromSampler)).withQueue(queue));
+            builder.traces().from(fromApplications)
+                    .via(TailSampler.of(TraceRule.keep("all", _ -> true)))
+                    .to(toStore);
+
+            try (var sampler = builder.start();
+                    var application = toward(OtlpProtocol.GRPC, sampler.port(fromApplications)).open()) {
+                assertAccepted(application.export(tracesOfOneSpan(2_000)));
+                assertThat(sampler.flush(Duration.ofSeconds(30)).isSuccess()).isTrue();
+            }
+        }
+
+        assertThat(stored.stream().flatMap(data -> data.spans().stream()).map(Span::traceId))
+                .hasSize(2_000).doesNotHaveDuplicates();
     }
 
     private static void assertAccepted(DeliveryResult result) {

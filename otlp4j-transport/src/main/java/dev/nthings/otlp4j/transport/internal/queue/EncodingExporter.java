@@ -53,7 +53,7 @@ final class EncodingExporter<T extends SignalData> implements Exporter<T> {
         }
         var bytes = ExportRequests.size(encoded);
         if (bytes > maxRequestBytes && (!batches || encoded.itemCount() <= 1)) {
-            return queue.refuse(data, DeliveryResult.permanent(
+            return queue.refuse(data, DeliveryResult.tooLarge(
                     "OTLP request of " + bytes + " bytes exceeds maxRequestBytes=" + maxRequestBytes));
         }
         return queue.consume(queued, encoded);

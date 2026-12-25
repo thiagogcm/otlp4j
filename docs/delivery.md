@@ -26,7 +26,7 @@ switch (pipeline.submit(batch)) {
 | `Rejected` with `RETRYABLE` | The whole payload was refused, and sending it again may succeed             | Send it again, after the wait that the result asks for |
 | `Rejected` with `PERMANENT` | The whole payload was refused, and sending it again cannot help             | Report or discard it                                   |
 
-`Rejected` also carries a reason, a message, an optional cause, and an optional wait before the next try. The reason `DOWNSTREAM` means that the destination rejected the payload or could not be reached. Telemetry that a filter drops on purpose is `Accepted`.
+`Rejected` also carries a reason, a message, an optional cause, and an optional wait before the next try. The reason `DOWNSTREAM` means that the destination rejected the payload or could not be reached. `TOO_LARGE` means that a component never takes that much at once, so smaller parts of the payload may pass. Telemetry that a filter drops on purpose is `Accepted`.
 
 `submit` returns as soon as every branch of the path has an answer:
 
@@ -99,6 +99,8 @@ A payload that goes to several components is handed to each of them, and the res
 | Some `Partial`, none `Rejected`          | `Partial`, with the highest number of rejected items of any branch    |
 | Some retryable rejection, none permanent | Retryable `Rejected`, with the longest wait that any branch asked for |
 | Some permanent rejection                 | Permanent `Rejected`                                                  |
+
+The combined result has the reason `TOO_LARGE` only when no branch accepted the payload, so that parts of it which are sent again do not arrive twice.
 
 **Duplicates.** When one branch accepts a payload and another refuses it, the combined result is a rejection. A sender that then sends the payload again delivers it twice to the branch that had accepted it, and the [span metrics connector](components.md#what-the-numbers-cover) counts it twice.
 

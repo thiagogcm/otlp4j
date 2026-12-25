@@ -116,6 +116,7 @@ The sampler acknowledges spans once it holds them, so a failure to deliver them 
 | --- | --- |
 | The next component refuses kept spans retryably | They stay in memory and are tried again |
 | It keeps refusing until the memory is full | The sampler refuses new requests retryably |
+| Its queue is smaller than the kept spans that leave together | They leave in smaller batches. A trace whose spans are too large on their own is lost |
 | It rejects them permanently | They are lost. The next [flush report](delivery.md#flush-reports) or the shutdown reports it |
 | The shutdown runs out of time | The kept spans that are left are lost, and the shutdown fails |
 | The process crashes | The spans in memory are lost |

@@ -5,6 +5,7 @@ import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.Downstream;
+import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.LossLedger;
 import dev.nthings.otlp4j.core.signal.Payload;
@@ -23,7 +24,8 @@ import org.slf4j.LoggerFactory;
 /// The spans of kept traces on their way to the next component.
 ///
 /// Spans leave together only when their clients sent the same headers, so that a component further on can still tell the
-/// clients apart. When the next component refuses spans for now, those of the same client wait and are tried again.
+/// clients apart. When the next component refuses spans for now, those of the same client wait and are tried again. When
+/// it takes less at once, they leave in smaller batches.
 ///
 /// Several threads may add spans while one delivers.
 final class Outbox {
@@ -36,6 +38,16 @@ final class Outbox {
     /// The wait after a refusal that names none.
     private static final Duration RETRY_WAIT = Duration.ofSeconds(1);
 
+    /// What became of a batch.
+    private enum Outcome {
+        /// Delivered or lost.
+        DONE,
+        /// It waits for another attempt.
+        REFUSED,
+        /// It waits to leave in smaller batches.
+        DIVIDED
+    }
+
     private record Kept(Arrival.Fragment fragment, Threshold threshold) {}
 
     private static final class Lane {
@@ -43,6 +55,9 @@ final class Outbox {
         final ClientMetadata client;
         final Deque<Kept> waiting = new ArrayDeque<>();
         long nextAttempt = System.nanoTime();
+
+        /// Lower than the most a batch may hold once the next component found one too large, until the lane is empty.
+        int maxSpans = MAX_BATCH_SPANS;
 
         Lane(ClientMetadata client) {
             this.client = client;
@@ -98,10 +113,11 @@ final class Outbox {
         var left = false;
         for (var lane : ready()) {
             for (var batch = take(lane); !batch.isEmpty(); batch = take(lane)) {
-                if (!deliver(lane, batch, deadline)) {
+                var outcome = deliver(lane, batch, deadline);
+                if (outcome == Outcome.REFUSED) {
                     break;
                 }
-                left = true;
+                left |= outcome == Outcome.DONE;
             }
         }
         return left;
@@ -117,7 +133,7 @@ final class Outbox {
         var spans = 0;
         while (!lane.waiting.isEmpty()) {
             var count = lane.waiting.element().fragment().spanCount();
-            if (!batch.isEmpty() && spans + count > MAX_BATCH_SPANS) {
+            if (!batch.isEmpty() && spans + count > lane.maxSpans) {
                 break;
             }
             batch.add(lane.waiting.remove());
@@ -133,8 +149,7 @@ final class Outbox {
         batch.reversed().forEach(lane.waiting::addFirst);
     }
 
-    /// @return whether the batch is done with, delivered or lost
-    private boolean deliver(Lane lane, List<Kept> batch, Deadline deadline) throws InterruptedException {
+    private Outcome deliver(Lane lane, List<Kept> batch, Deadline deadline) throws InterruptedException {
         long spans = batch.stream().mapToInt(kept -> kept.fragment().spanCount()).sum();
         DeliveryResult result;
         try {
@@ -154,14 +169,24 @@ final class Outbox {
             }
             refusals.warn(log).log("Tail sampler {} keeps {} spans for another attempt in {}, because of the result {}",
                     sampler, spans, wait, result);
-            return false;
+            return Outcome.REFUSED;
+        }
+        if (result instanceof DeliveryResult.Rejected rejected
+                && rejected.reason() == DeliveryReason.TOO_LARGE
+                && batch.size() > 1) {
+            // The sampler merged the traces, so their size together must not cost those that pass on their own.
+            putBack(lane, batch);
+            synchronized (this) {
+                lane.maxSpans = Math.toIntExact(spans / 2);
+            }
+            return Outcome.DIVIDED;
         }
         if (!(result instanceof DeliveryResult.Accepted)) {
             log.warn("Tail sampler {} delivered {} spans, with the result {}", sampler, spans, result);
             losses.record(spans, result);
         }
         batch.forEach(kept -> memory.release(kept.fragment()));
-        return true;
+        return Outcome.DONE;
     }
 
     private static TracesData merge(List<Kept> batch) {

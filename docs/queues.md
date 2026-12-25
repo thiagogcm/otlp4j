@@ -44,7 +44,7 @@ With `withoutQueue()` on the exporter, the sender waits for the export and [sees
 
 The capacity is in bytes of encoded OTLP requests. The OTLP exporter encodes each payload before it enters the queue and keeps only those bytes, so the capacity is close to the memory the queue holds, or to the disk space of a [persistent queue](#persistence). It covers a payload from its acknowledgement until its delivery is settled, which includes requests being exported and requests waiting for redelivery.
 
-Size it for the outage it must absorb: the encoded bytes per second you export, multiplied by the seconds to cover. A payload larger than the whole capacity is refused permanently.
+Size it for the outage it must absorb: the encoded bytes per second you export, multiplied by the seconds to cover. A payload larger than the whole capacity is refused permanently, with the reason `TOO_LARGE`.
 
 Each queue has its own capacity, so an exporter that carries four signals can hold four times the configured value. An encoded payload that several exporters queue is stored once, but counts toward each of their capacities.
 
