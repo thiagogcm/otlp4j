@@ -9,8 +9,6 @@ import java.util.Objects;
 /// Two are equal when their bytes are.
 public final class WireBytes {
 
-    static final WireBytes EMPTY = new WireBytes(new byte[0], 0, 0);
-
     private final byte[] array;
     private final int offset;
     private final int size;
@@ -34,6 +32,12 @@ public final class WireBytes {
     static WireBytes of(byte[] array, int offset, int size) {
         Objects.checkFromIndexSize(offset, size, array.length);
         return new WireBytes(array, offset, size);
+    }
+
+    /// A part of `array`, which the caller hands over. It is copied when the array has much to spare, which is not worth
+    /// keeping for as long as the message.
+    static WireBytes trimmed(byte[] array, int offset, int size) {
+        return array.length - size <= size / 8 ? of(array, offset, size) : copyOf(array, offset, offset + size);
     }
 
     /// A copy of `array` from the index `from` up to `to`.

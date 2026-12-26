@@ -21,11 +21,12 @@ record Envelope<R, S, I>(Group<Resource, S, R> resources, Group<InstrumentationS
 
     static final int RESOURCE_GROUPS = 1 << 3 | LENGTH_DELIMITED;
 
-    private static final int OWNER = 1 << 3 | LENGTH_DELIMITED;
-    private static final int CHILDREN = 2 << 3 | LENGTH_DELIMITED;
+    /// What the children of a group have in common: its resource or its scope.
+    static final int OWNER = 1 << 3 | LENGTH_DELIMITED;
+    static final int CHILDREN = 2 << 3 | LENGTH_DELIMITED;
     private static final int SCHEMA_URL = 3 << 3 | LENGTH_DELIMITED;
 
-    private static final int RESOURCE_ATTRIBUTES = 1 << 3 | LENGTH_DELIMITED;
+    static final int RESOURCE_ATTRIBUTES = 1 << 3 | LENGTH_DELIMITED;
     private static final int RESOURCE_DROPPED_ATTRIBUTES_COUNT = 2 << 3 | VARINT;
 
     private static final int SCOPE_NAME = 1 << 3 | LENGTH_DELIMITED;

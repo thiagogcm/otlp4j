@@ -326,9 +326,9 @@ final class WireReader {
         }
     }
 
-    /// Enters the message or the packed numbers that a tag was read for. The fields that are read next are its own.
+    /// Enters the message that a tag was read for. The fields that are read next are its own.
     ///
-    /// @return what to pass to [#leave] once [#tag] has returned 0 or [#hasMore] false
+    /// @return what to pass to [#leave] at the end of the message
     int enter() {
         if (++depth > MAX_DEPTH) {
             throw tooDeep();

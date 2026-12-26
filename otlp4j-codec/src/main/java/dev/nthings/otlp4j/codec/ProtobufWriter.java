@@ -113,10 +113,7 @@ final class ProtobufWriter {
 
     /// What has been written. The writer cannot be used any more.
     WireBytes toWireBytes() {
-        // An array with much to spare is not worth keeping for as long as the message.
-        return bytes.length - count <= count / 8
-                ? WireBytes.of(bytes, count)
-                : WireBytes.of(Arrays.copyOf(bytes, count));
+        return WireBytes.trimmed(bytes, 0, count);
     }
 
     private void reserve(int length) {

@@ -49,7 +49,7 @@ public record RpcStatus(int code, String message, @Nullable Duration retryDelay)
         }
         out.string(MESSAGE, message);
         out.varint(CODE, code);
-        return out.toWireBytes().toByteArray();
+        return out.take(0);
     }
 
     /// Encodes the message. JSON leaves out the wait, for which OTLP/HTTP has a header.

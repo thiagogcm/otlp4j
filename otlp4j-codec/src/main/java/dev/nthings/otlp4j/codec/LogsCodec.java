@@ -53,11 +53,9 @@ final class LogsCodec implements RequestCodec<LogsData> {
 
     @Override
     public WireBytes encode(LogsData batch) {
-        var items = batch.itemCount();
-        var out = new WireWriter(estimate.of(items));
-        ENVELOPE.write(out, batch.resourceLogs(), StringIndex.NONE, LogsCodec::write);
-        estimate.learn(items, out.size());
-        return out.toWireBytes();
+        return estimate.encode(
+                batch.itemCount(),
+                out -> ENVELOPE.write(out, batch.resourceLogs(), StringIndex.NONE, LogsCodec::write));
     }
 
     private static LogRecord read(WireReader in) {

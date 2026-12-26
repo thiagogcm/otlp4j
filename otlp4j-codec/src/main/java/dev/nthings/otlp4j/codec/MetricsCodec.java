@@ -60,11 +60,37 @@ final class MetricsCodec implements RequestCodec<MetricsData> {
 
     @Override
     public WireBytes encode(MetricsData batch) {
-        var items = batch.itemCount();
-        var out = new WireWriter(estimate.of(items));
-        ENVELOPE.write(out, batch.resourceMetrics(), StringIndex.NONE, MetricsCodec::write);
-        estimate.learn(items, out.size());
-        return out.toWireBytes();
+        return estimate.encode(
+                batch.itemCount(),
+                out -> ENVELOPE.write(out, batch.resourceMetrics(), StringIndex.NONE, MetricsCodec::write));
+    }
+
+    /// The number of data points.
+    @Override
+    public long itemCount(WireBytes request) {
+        return RequestScanner.itemCount(request, MetricsCodec::dataPoints);
+    }
+
+    private static long dataPoints(WireReader in) {
+        var count = 0L;
+        var outer = in.enter();
+        for (var tag = in.tag(); tag != 0; tag = in.tag()) {
+            switch (tag) {
+                // A metric has data of one kind. When it was sent more, the last one counts.
+                case GAUGE, SUM, HISTOGRAM, EXPONENTIAL_HISTOGRAM, SUMMARY -> {
+                    count = 0;
+                    var metric = in.enter();
+                    while (in.find(DATA_POINTS)) {
+                        in.skip(DATA_POINTS);
+                        count++;
+                    }
+                    in.leave(metric);
+                }
+                default -> in.skip(tag);
+            }
+        }
+        in.leave(outer);
+        return count;
     }
 
     private static Metric read(WireReader in) {

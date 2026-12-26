@@ -24,12 +24,12 @@ interface RequestCodec<T extends SignalData> {
 
     /// The number of items, counted without decoding them.
     default long itemCount(WireBytes request) {
-        return RequestScanner.itemCount(request, signal());
+        return RequestScanner.itemCount(request);
     }
 
     /// The attributes of the resource of each resource group, without decoding the telemetry below it.
     default List<Attributes> resourceAttributes(WireBytes request) {
-        return RequestScanner.resourceAttributes(request, signal());
+        return RequestScanner.resourceAttributes(request, StringTable.NONE);
     }
 
     /// Whether one encoded request after another is the request with the resource groups of both. Protobuf

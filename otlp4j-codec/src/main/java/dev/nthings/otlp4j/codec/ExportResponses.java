@@ -53,7 +53,7 @@ public final class ExportResponses {
         out.string(ERROR_MESSAGE, message);
         out.varint(REJECTED, rejected);
         out.message(PARTIAL_SUCCESS, before);
-        return out.toWireBytes().toByteArray();
+        return out.take(0);
     }
 
     /// Reads a response in binary protobuf. A partial success that names no rejected items and says nothing

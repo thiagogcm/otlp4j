@@ -32,10 +32,8 @@ final class TracesCodec implements RequestCodec<TracesData> {
 
     @Override
     public WireBytes encode(TracesData batch) {
-        var items = batch.itemCount();
-        var out = new WireWriter(estimate.of(items));
-        ENVELOPE.write(out, batch.resourceSpans(), StringIndex.NONE, SpanCodec::write);
-        estimate.learn(items, out.size());
-        return out.toWireBytes();
+        return estimate.encode(
+                batch.itemCount(),
+                out -> ENVELOPE.write(out, batch.resourceSpans(), StringIndex.NONE, SpanCodec::write));
     }
 }

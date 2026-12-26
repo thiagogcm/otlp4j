@@ -320,10 +320,7 @@ final class WireWriter {
 
     /// What has been written. The writer cannot be used any more.
     WireBytes toWireBytes() {
-        // An array with much to spare is not worth keeping for as long as the message.
-        return start <= size() / 8
-                ? WireBytes.of(bytes, start, size())
-                : WireBytes.of(Arrays.copyOfRange(bytes, start, bytes.length));
+        return WireBytes.trimmed(bytes, start, size());
     }
 
     /// As [#toWireBytes()], but with what has been written since the [#size()] was `before` behind the rest instead of

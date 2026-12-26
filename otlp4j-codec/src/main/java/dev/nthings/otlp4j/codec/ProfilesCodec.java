@@ -5,6 +5,7 @@ import static dev.nthings.otlp4j.codec.WireType.LENGTH_DELIMITED;
 import static dev.nthings.otlp4j.codec.WireType.VARINT;
 
 import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.LongValues;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfileId;
@@ -12,6 +13,8 @@ import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.ProfilesData.ResourceProfiles;
 import dev.nthings.otlp4j.model.ProfilesData.ScopeProfiles;
 import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// Decoding resolves every reference into the dictionary of the request, and encoding builds a new dictionary with
 /// only what the batch refers to. So a batch keeps its meaning but not its indices.
@@ -91,6 +94,49 @@ final class ProfilesCodec implements RequestCodec<ProfilesData> {
         }
         estimate.learn(items, out.size());
         return out.toWireBytesWithLastPartBehind(before);
+    }
+
+    @Override
+    public List<Attributes> resourceAttributes(WireBytes request) {
+        return RequestScanner.resourceAttributes(request, new DictionaryStrings(request));
+    }
+
+    /// The string table in the dictionary of a profiles request, which is not looked for until something refers to it.
+    /// A reference outside it reads as absent, because a request that is only passed on must not fail for one.
+    private static final class DictionaryStrings implements StringTable {
+
+        private final WireBytes request;
+        private @Nullable WireTable strings;
+
+        DictionaryStrings(WireBytes request) {
+            this.request = request;
+        }
+
+        @Override
+        public @Nullable String get(int index) {
+            var table = strings;
+            if (table == null) {
+                table = find(request);
+                strings = table;
+            }
+            if (index == 0 && table.size() == 0) {
+                return "";
+            }
+            return index >= 0 && index < table.size() ? table.at(index).string() : null;
+        }
+
+        private static WireTable find(WireBytes request) {
+            var table = new WireTable(request);
+            var in = new WireReader(request);
+            while (in.find(DictionaryTags.DICTIONARY)) {
+                var end = in.enter();
+                while (in.find(DictionaryTags.STRINGS)) {
+                    table.add(in, DictionaryTags.STRINGS);
+                }
+                in.leave(end);
+            }
+            return table;
+        }
     }
 
     private static Profile read(WireReader in, ProfilesDictionaryReader dictionary) {
