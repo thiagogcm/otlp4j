@@ -59,7 +59,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalDouble;
 import java.util.function.Function;
 import java.util.random.RandomGenerator;
 import java.util.random.RandomGeneratorFactory;
@@ -390,17 +389,19 @@ final class ModelGen {
         return request.build();
     }
 
-    private static NumberPoint.Value numberValue(RandomGenerator rng) {
-        return rng.nextBoolean() ? NumberPoint.longValue(rng.nextLong()) : NumberPoint.doubleValue(boundedDouble(rng));
-    }
-
     private static Exemplar exemplar(RandomGenerator rng, long timestamp) {
-        return new Exemplar(
-                attributes(rng),
-                timestamp,
-                numberValue(rng),
-                SpanId.of(hexId(rng, SPAN_ID_HEX_LEN)),
-                TraceId.of(hexId(rng, TRACE_ID_HEX_LEN)));
+        var builder = Exemplar.builder()
+                .filteredAttributes(attributes(rng))
+                .epochNanos(timestamp);
+        if (rng.nextBoolean()) {
+            builder.longValue(rng.nextLong());
+        } else {
+            builder.doubleValue(boundedDouble(rng));
+        }
+        return builder
+                .spanId(hexId(rng, SPAN_ID_HEX_LEN))
+                .traceId(hexId(rng, TRACE_ID_HEX_LEN))
+                .build();
     }
 
     private static List<Exemplar> exemplars(RandomGenerator rng, long timestamp) {
@@ -415,9 +416,16 @@ final class ModelGen {
     private static NumberPoint numberPoint(RandomGenerator rng) {
         var start = positiveLong(rng);
         var end = start + rng.nextLong(1, 1_000_000);
-        return new NumberPoint(
-                attributes(rng), start, end, numberValue(rng), (int) uint32(rng),
-                exemplars(rng, end));
+        var builder = NumberPoint.builder()
+                .attributes(attributes(rng))
+                .startEpochNanos(start)
+                .epochNanos(end);
+        if (rng.nextBoolean()) {
+            builder.longValue(rng.nextLong());
+        } else {
+            builder.doubleValue(boundedDouble(rng));
+        }
+        return builder.flags((int) uint32(rng)).exemplars(exemplars(rng, end)).build();
     }
 
     private static HistogramPoint histogramPoint(RandomGenerator rng) {
@@ -442,18 +450,18 @@ final class ModelGen {
             bucketCounts = counts;
             explicitBounds = bounds;
         }
-        return new HistogramPoint(
-                attributes(rng),
-                start,
-                end,
-                bucketCounts.isEmpty() ? rng.nextLong(1, 10_000) : bucketCounts.stream().mapToLong(Long::longValue).sum(),
-                OptionalDouble.empty(),
-                bucketCounts,
-                explicitBounds,
-                OptionalDouble.empty(),
-                OptionalDouble.empty(),
-                (int) uint32(rng),
-                exemplars(rng, end));
+        return HistogramPoint.builder()
+                .attributes(attributes(rng))
+                .startEpochNanos(start)
+                .epochNanos(end)
+                .count(bucketCounts.isEmpty()
+                        ? rng.nextLong(1, 10_000)
+                        : bucketCounts.stream().mapToLong(Long::longValue).sum())
+                .bucketCounts(bucketCounts)
+                .explicitBounds(explicitBounds)
+                .flags((int) uint32(rng))
+                .exemplars(exemplars(rng, end))
+                .build();
     }
 
     private static ExponentialHistogramPoint.Buckets buckets(RandomGenerator rng) {
@@ -474,23 +482,21 @@ final class ModelGen {
         var positive = buckets(rng);
         var negative = buckets(rng);
         var zeroCount = rng.nextLong(0, 1_000);
-        var count = zeroCount + positive.bucketCounts().stream().mapToLong(Long::longValue).sum()
-                + negative.bucketCounts().stream().mapToLong(Long::longValue).sum();
-        return new ExponentialHistogramPoint(
-                attributes(rng),
-                start,
-                end,
-                count,
-                OptionalDouble.empty(),
-                rng.nextInt(-20, 20),
-                zeroCount,
-                positive,
-                negative,
-                OptionalDouble.empty(),
-                OptionalDouble.empty(),
-                0.0,
-                (int) uint32(rng),
-                exemplars(rng, end));
+        var count = zeroCount
+                + positive.bucketCounts().streamLongs().sum()
+                + negative.bucketCounts().streamLongs().sum();
+        return ExponentialHistogramPoint.builder()
+                .attributes(attributes(rng))
+                .startEpochNanos(start)
+                .epochNanos(end)
+                .count(count)
+                .scale(rng.nextInt(-20, 20))
+                .zeroCount(zeroCount)
+                .positive(positive)
+                .negative(negative)
+                .flags((int) uint32(rng))
+                .exemplars(exemplars(rng, end))
+                .build();
     }
 
     private static SummaryPoint summaryPoint(RandomGenerator rng) {

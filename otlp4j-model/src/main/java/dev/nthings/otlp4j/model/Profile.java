@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.model;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -166,15 +165,15 @@ public record Profile(
             Attributes attributes,
             Map<String, String> attributeUnits,
             Link link,
-            List<Long> values,
-            List<Long> timestamps) {
+            LongValues values,
+            LongValues timestamps) {
 
         public Sample {
             Objects.requireNonNull(stack, "stack");
             attributeUnits = units(attributes, attributeUnits);
             Objects.requireNonNull(link, "link");
-            values = List.copyOf(values);
-            timestamps = List.copyOf(timestamps);
+            Objects.requireNonNull(values, "values");
+            Objects.requireNonNull(timestamps, "timestamps");
         }
 
         public static Builder builder() {
@@ -198,8 +197,8 @@ public record Profile(
             private Attributes attributes = Attributes.empty();
             private Map<String, String> attributeUnits = Map.of();
             private Link link = Link.NONE;
-            private final List<Long> values = new ArrayList<>();
-            private final List<Long> timestamps = new ArrayList<>();
+            private List<Long> values = LongValues.of();
+            private List<Long> timestamps = LongValues.of();
 
             private Builder(boolean enforceShape) {
                 this.enforceShape = enforceShape;
@@ -226,26 +225,22 @@ public record Profile(
             }
 
             public Builder values(List<Long> values) {
-                Objects.requireNonNull(values, "values");
-                this.values.clear();
-                this.values.addAll(values);
+                this.values = LongValues.copyOf(values);
                 return this;
             }
 
             public Builder addValue(long value) {
-                this.values.add(value);
+                values = Lists.append(values, value);
                 return this;
             }
 
             public Builder timestamps(List<Long> timestamps) {
-                Objects.requireNonNull(timestamps, "timestamps");
-                this.timestamps.clear();
-                this.timestamps.addAll(timestamps);
+                this.timestamps = LongValues.copyOf(timestamps);
                 return this;
             }
 
             public Builder addTimestamp(long epochNanos) {
-                this.timestamps.add(epochNanos);
+                timestamps = Lists.append(timestamps, epochNanos);
                 return this;
             }
 
@@ -258,7 +253,13 @@ public record Profile(
                             "values.size() (" + values.size() + ") must equal timestamps.size() ("
                                     + timestamps.size() + ") when both are populated");
                 }
-                return new Sample(stack, attributes, attributeUnits, link, values, timestamps);
+                return new Sample(
+                        stack,
+                        attributes,
+                        attributeUnits,
+                        link,
+                        LongValues.copyOf(values),
+                        LongValues.copyOf(timestamps));
             }
         }
     }
@@ -306,7 +307,7 @@ public record Profile(
 
             private Mapping mapping = Mapping.EMPTY;
             private long address;
-            private final List<Line> lines = new ArrayList<>();
+            private List<Line> lines = List.of();
             private Attributes attributes = Attributes.empty();
             private Map<String, String> attributeUnits = Map.of();
 
@@ -323,14 +324,12 @@ public record Profile(
             }
 
             public Builder lines(List<Line> lines) {
-                Objects.requireNonNull(lines, "lines");
-                this.lines.clear();
-                this.lines.addAll(lines);
+                this.lines = List.copyOf(lines);
                 return this;
             }
 
             public Builder addLine(Line line) {
-                this.lines.add(line);
+                lines = Lists.append(lines, line);
                 return this;
             }
 
@@ -466,7 +465,7 @@ public record Profile(
         private ValueType sampleType = ValueType.EMPTY;
         private ValueType periodType = ValueType.EMPTY;
         private long period;
-        private final List<Sample> samples = new ArrayList<>();
+        private List<Sample> samples = List.of();
         private Attributes attributes = Attributes.empty();
         private Map<String, String> attributeUnits = Map.of();
         private int droppedAttributesCount;
@@ -510,14 +509,12 @@ public record Profile(
         }
 
         public Builder samples(List<Sample> samples) {
-            Objects.requireNonNull(samples, "samples");
-            this.samples.clear();
-            this.samples.addAll(samples);
+            this.samples = List.copyOf(samples);
             return this;
         }
 
         public Builder addSample(Sample sample) {
-            this.samples.add(sample);
+            samples = Lists.append(samples, sample);
             return this;
         }
 

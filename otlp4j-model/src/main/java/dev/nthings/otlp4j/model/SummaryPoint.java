@@ -1,8 +1,6 @@
 package dev.nthings.otlp4j.model;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 public record SummaryPoint(
         Attributes attributes,
@@ -49,7 +47,7 @@ public record SummaryPoint(
         private long epochNanos;
         private long count;
         private double sum;
-        private final List<Quantile> quantileValues = new ArrayList<>();
+        private List<Quantile> quantileValues = List.of();
         private int flags;
 
         private Builder() {}
@@ -80,14 +78,12 @@ public record SummaryPoint(
         }
 
         public Builder quantileValues(List<Quantile> quantileValues) {
-            Objects.requireNonNull(quantileValues, "quantileValues");
-            this.quantileValues.clear();
-            this.quantileValues.addAll(quantileValues);
+            this.quantileValues = List.copyOf(quantileValues);
             return this;
         }
 
         public Builder addQuantileValue(Quantile quantileValue) {
-            this.quantileValues.add(quantileValue);
+            quantileValues = Lists.append(quantileValues, quantileValue);
             return this;
         }
 

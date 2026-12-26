@@ -5,6 +5,7 @@ import static dev.nthings.otlp4j.opentelemetry.SdkValues.nullToEmpty;
 
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.LongValues;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfileId;
 import dev.nthings.otlp4j.model.ProfilesData;
@@ -78,8 +79,8 @@ final class SdkProfilesMapper {
                 attributes.attributes(),
                 attributes.units(),
                 link(sample.getLinkIndex()),
-                sample.getValues(),
-                sample.getTimestamps());
+                LongValues.copyOf(sample.getValues()),
+                LongValues.copyOf(sample.getTimestamps()));
     }
 
     private Profile.ValueType valueType(ValueTypeData valueType) {

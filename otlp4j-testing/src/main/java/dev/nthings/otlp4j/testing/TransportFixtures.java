@@ -1,11 +1,13 @@
 package dev.nthings.otlp4j.testing;
 
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.DoubleValues;
 import dev.nthings.otlp4j.model.ExponentialHistogramPoint;
 import dev.nthings.otlp4j.model.HistogramPoint;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.LogRecord;
 import dev.nthings.otlp4j.model.LogsData;
+import dev.nthings.otlp4j.model.LongValues;
 import dev.nthings.otlp4j.model.Metric;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.NumberPoint;
@@ -19,7 +21,6 @@ import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalDouble;
 
 /// A batch of each signal with every field set.
 public final class TransportFixtures {
@@ -78,26 +79,15 @@ public final class TransportFixtures {
                 .name("process.cpu.utilization")
                 .description("CPU usage")
                 .unit("1")
-                .data(new Metric.Gauge(List.of(new NumberPoint(
-                        Attributes.builder().put("core", 0L).build(),
-                        1_000L,
-                        2_000L,
-                        NumberPoint.doubleValue(0.73),
-                        0,
-                        List.of()))))
+                .data(Metric.gauge(NumberPoint.of(
+                        Attributes.builder().put("core", 0L).build(), 1_000L, 2_000L, 0.73)))
                 .build();
         var sum = Metric.builder()
                 .name("http.server.requests")
                 .description("Request count")
                 .unit("{request}")
                 .data(new Metric.Sum(
-                        List.of(new NumberPoint(
-                                Attributes.empty(),
-                                1_000L,
-                                2_000L,
-                                NumberPoint.longValue(125L),
-                                0,
-                                List.of())),
+                        List.of(NumberPoint.of(Attributes.empty(), 1_000L, 2_000L, 125L)),
                         Metric.AggregationTemporality.CUMULATIVE,
                         true))
                 .metadata(Attributes.builder().put("meta", "x").build())
@@ -106,38 +96,31 @@ public final class TransportFixtures {
                 .name("http.request.duration")
                 .unit("ms")
                 .data(new Metric.Histogram(
-                        List.of(new HistogramPoint(
-                                Attributes.builder().put("route", "/cart").build(),
-                                1_000L,
-                                2_000L,
-                                10L,
-                                OptionalDouble.of(123.4),
-                                List.of(2L, 3L, 5L),
-                                List.of(1.0, 10.0),
-                                OptionalDouble.of(0.5),
-                                OptionalDouble.of(99.9),
-                                0,
-                                List.of())),
+                        List.of(HistogramPoint.builder()
+                                .attributes(Attributes.builder().put("route", "/cart").build())
+                                .startEpochNanos(1_000L)
+                                .epochNanos(2_000L)
+                                .count(10L)
+                                .sum(123.4)
+                                .bucketCounts(LongValues.of(2, 3, 5))
+                                .explicitBounds(DoubleValues.of(1, 10))
+                                .min(0.5)
+                                .max(99.9)
+                                .build()),
                         Metric.AggregationTemporality.CUMULATIVE))
                 .build();
         var exponential = Metric.builder()
                 .name("db.query.duration")
                 .data(new Metric.ExponentialHistogram(
-                        List.of(new ExponentialHistogramPoint(
-                                Attributes.empty(),
-                                1_000L,
-                                2_000L,
-                                7L,
-                                OptionalDouble.of(50.0),
-                                2,
-                                1L,
-                                new ExponentialHistogramPoint.Buckets(0, List.of(1L, 2L, 1L)),
-                                ExponentialHistogramPoint.Buckets.EMPTY,
-                                OptionalDouble.empty(),
-                                OptionalDouble.empty(),
-                                0.0,
-                                0,
-                                List.of())),
+                        List.of(ExponentialHistogramPoint.builder()
+                                .startEpochNanos(1_000L)
+                                .epochNanos(2_000L)
+                                .count(7L)
+                                .sum(50)
+                                .scale(2)
+                                .zeroCount(1L)
+                                .positive(new ExponentialHistogramPoint.Buckets(0, LongValues.of(1, 2, 1)))
+                                .build()),
                         Metric.AggregationTemporality.DELTA))
                 .build();
         var summary = Metric.builder()

@@ -53,13 +53,7 @@ public final class BenchmarkPayloads {
     public static MetricsData metrics(int metricCount) {
         var metrics = new ArrayList<Metric>(metricCount);
         for (int i = 0; i < metricCount; i++) {
-            var point = new NumberPoint(
-                    Attributes.builder().put("shard", (long) i).build(),
-                    0L,
-                    2_000L + i,
-                    NumberPoint.longValue(i),
-                    0,
-                    List.of());
+            var point = NumberPoint.of(Attributes.builder().put("shard", (long) i).build(), 2_000L + i, (long) i);
             metrics.add(Metric.builder()
                     .name("otlp4j.bench.metric." + i)
                     .unit("1")

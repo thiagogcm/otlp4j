@@ -1,6 +1,7 @@
 package dev.nthings.otlp4j.components.connector;
 
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.DoubleValues;
 import dev.nthings.otlp4j.model.HistogramPoint;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Metric;
@@ -9,12 +10,10 @@ import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.NumberPoint;
 import dev.nthings.otlp4j.model.Resource;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalDouble;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -30,7 +29,7 @@ final class SeriesTable {
     private final AggregationTemporality temporality;
     private final int maxSeries;
     private final long expirationNanos;
-    private final List<Double> boundsSeconds;
+    private final DoubleValues boundsSeconds;
     private final String instanceId;
 
     private Map<SeriesKey, Series> series = new HashMap<>();
@@ -42,7 +41,8 @@ final class SeriesTable {
         this.temporality = settings.temporality();
         this.maxSeries = settings.maxSeries();
         this.expirationNanos = TimeUnit.NANOSECONDS.convert(settings.seriesExpiration());
-        this.boundsSeconds = settings.durationBounds().stream().map(bound -> bound.toNanos() / 1e9).toList();
+        this.boundsSeconds = DoubleValues.of(
+                settings.durationBounds().stream().mapToDouble(bound -> bound.toNanos() / 1e9).toArray());
         this.instanceId = instanceId;
         this.windowStart = now;
     }
@@ -147,13 +147,18 @@ final class SeriesTable {
     /// The points of one service, one of each kind per series.
     private record Points(List<NumberPoint> calls, List<HistogramPoint> durations) {
 
-        void add(Series series, Attributes attributes, List<Double> bounds, long end) {
-            var buckets = Arrays.stream(series.durations.bucketCounts()).boxed().toList();
+        void add(Series series, Attributes attributes, DoubleValues bounds, long end) {
             var count = series.durations.count();
-            calls.add(NumberPoint.of(attributes, series.start, end, NumberPoint.longValue(count)));
-            durations.add(new HistogramPoint(
-                    attributes, series.start, end, count, OptionalDouble.of(series.durations.sumSeconds()),
-                    buckets, bounds, OptionalDouble.empty(), OptionalDouble.empty(), 0, List.of()));
+            calls.add(NumberPoint.of(attributes, series.start, end, count));
+            durations.add(HistogramPoint.builder()
+                    .attributes(attributes)
+                    .startEpochNanos(series.start)
+                    .epochNanos(end)
+                    .count(count)
+                    .sum(series.durations.sumSeconds())
+                    .bucketCounts(series.durations.bucketCounts())
+                    .explicitBounds(bounds)
+                    .build());
         }
 
         List<Metric> metrics(AggregationTemporality temporality) {

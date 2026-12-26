@@ -11,6 +11,7 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Metric;
+import dev.nthings.otlp4j.model.NumberType;
 import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
@@ -205,7 +206,8 @@ final class SdkExportersTest {
         assertThat(mapped.name()).isEqualTo("requests");
         assertThat(mappedSum.temporality()).isEqualTo(Metric.AggregationTemporality.CUMULATIVE);
         assertThat(mappedSum.monotonic()).isTrue();
-        assertThat(mappedPoint.value()).isEqualTo(new dev.nthings.otlp4j.model.NumberPoint.LongValue(42L));
+        assertThat(mappedPoint.type()).isEqualTo(NumberType.LONG);
+        assertThat(mappedPoint.longValue()).isEqualTo(42L);
         assertThat(mappedPoint.attributes().getString("point.key")).isEqualTo("point.value");
         assertThat(mappedPoint.startEpochNanos()).isEqualTo(10L);
         assertThat(mappedPoint.epochNanos()).isEqualTo(20L);

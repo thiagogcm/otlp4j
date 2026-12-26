@@ -104,12 +104,7 @@ public record LogRecord(
 
         /// Resolves a severity from its protocol number, or [#UNSPECIFIED] for an unknown one.
         public static Severity fromNumber(int number) {
-            for (var value : VALUES) {
-                if (value.number == number) {
-                    return value;
-                }
-            }
-            return UNSPECIFIED;
+            return number >= 0 && number < VALUES.length ? VALUES[number] : UNSPECIFIED;
         }
     }
 

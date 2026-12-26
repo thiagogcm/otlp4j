@@ -1,5 +1,7 @@
 package dev.nthings.otlp4j.components.connector;
 
+import dev.nthings.otlp4j.model.LongValues;
+
 /// A histogram of span durations. Not thread-safe.
 final class Durations {
 
@@ -28,8 +30,8 @@ final class Durations {
         sumSeconds += other.sumSeconds;
     }
 
-    long[] bucketCounts() {
-        return bucketCounts;
+    LongValues bucketCounts() {
+        return LongValues.of(bucketCounts);
     }
 
     long count() {

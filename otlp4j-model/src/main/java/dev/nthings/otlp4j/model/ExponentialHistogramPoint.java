@@ -1,29 +1,163 @@
 package dev.nthings.otlp4j.model;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.OptionalDouble;
 
 /// A data point of a [Metric.ExponentialHistogram], whose bucket bounds follow from `scale`.
-public record ExponentialHistogramPoint(
-        Attributes attributes,
-        long startEpochNanos,
-        long epochNanos,
-        long count,
-        OptionalDouble sum,
-        int scale,
-        long zeroCount,
-        Buckets positive,
-        Buckets negative,
-        OptionalDouble min,
-        OptionalDouble max,
-        double zeroThreshold,
-        int flags,
-        List<Exemplar> exemplars) {
+public final class ExponentialHistogramPoint {
 
-    public ExponentialHistogramPoint {
-        exemplars = List.copyOf(exemplars);
+    private final Attributes attributes;
+    private final long startEpochNanos;
+    private final long epochNanos;
+    private final long count;
+    private final boolean hasSum;
+    private final double sum;
+    private final int scale;
+    private final long zeroCount;
+    private final Buckets positive;
+    private final Buckets negative;
+    private final boolean hasMin;
+    private final double min;
+    private final boolean hasMax;
+    private final double max;
+    private final double zeroThreshold;
+    private final int flags;
+    private final List<Exemplar> exemplars;
+
+    private ExponentialHistogramPoint(Builder builder) {
+        attributes = Objects.requireNonNull(builder.attributes, "attributes");
+        startEpochNanos = builder.startEpochNanos;
+        epochNanos = builder.epochNanos;
+        count = builder.count;
+        hasSum = builder.hasSum;
+        sum = builder.sum;
+        scale = builder.scale;
+        zeroCount = builder.zeroCount;
+        positive = builder.positive;
+        negative = builder.negative;
+        hasMin = builder.hasMin;
+        min = builder.min;
+        hasMax = builder.hasMax;
+        max = builder.max;
+        zeroThreshold = builder.zeroThreshold;
+        flags = builder.flags;
+        exemplars = List.copyOf(builder.exemplars);
+    }
+
+    public Attributes attributes() {
+        return attributes;
+    }
+
+    public long startEpochNanos() {
+        return startEpochNanos;
+    }
+
+    public long epochNanos() {
+        return epochNanos;
+    }
+
+    public long count() {
+        return count;
+    }
+
+    public OptionalDouble sum() {
+        return hasSum ? OptionalDouble.of(sum) : OptionalDouble.empty();
+    }
+
+    public int scale() {
+        return scale;
+    }
+
+    public long zeroCount() {
+        return zeroCount;
+    }
+
+    public Buckets positive() {
+        return positive;
+    }
+
+    public Buckets negative() {
+        return negative;
+    }
+
+    public OptionalDouble min() {
+        return hasMin ? OptionalDouble.of(min) : OptionalDouble.empty();
+    }
+
+    public OptionalDouble max() {
+        return hasMax ? OptionalDouble.of(max) : OptionalDouble.empty();
+    }
+
+    public double zeroThreshold() {
+        return zeroThreshold;
+    }
+
+    public int flags() {
+        return flags;
+    }
+
+    public List<Exemplar> exemplars() {
+        return exemplars;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof ExponentialHistogramPoint other
+                && attributes.equals(other.attributes)
+                && startEpochNanos == other.startEpochNanos
+                && epochNanos == other.epochNanos
+                && count == other.count
+                && hasSum == other.hasSum
+                && Double.compare(sum, other.sum) == 0
+                && scale == other.scale
+                && zeroCount == other.zeroCount
+                && positive.equals(other.positive)
+                && negative.equals(other.negative)
+                && hasMin == other.hasMin
+                && Double.compare(min, other.min) == 0
+                && hasMax == other.hasMax
+                && Double.compare(max, other.max) == 0
+                && Double.compare(zeroThreshold, other.zeroThreshold) == 0
+                && flags == other.flags
+                && exemplars.equals(other.exemplars);
+    }
+
+    @Override
+    public int hashCode() {
+        var result = attributes.hashCode();
+        result = 31 * result + Long.hashCode(startEpochNanos);
+        result = 31 * result + Long.hashCode(epochNanos);
+        result = 31 * result + Long.hashCode(count);
+        result = 31 * result + sum().hashCode();
+        result = 31 * result + scale;
+        result = 31 * result + Long.hashCode(zeroCount);
+        result = 31 * result + positive.hashCode();
+        result = 31 * result + negative.hashCode();
+        result = 31 * result + min().hashCode();
+        result = 31 * result + max().hashCode();
+        result = 31 * result + Double.hashCode(zeroThreshold);
+        result = 31 * result + flags;
+        result = 31 * result + exemplars.hashCode();
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return "ExponentialHistogramPoint[attributes=" + attributes
+                + ", startEpochNanos=" + startEpochNanos
+                + ", epochNanos=" + epochNanos
+                + ", count=" + count
+                + ", sum=" + sum()
+                + ", scale=" + scale
+                + ", zeroCount=" + zeroCount
+                + ", positive=" + positive
+                + ", negative=" + negative
+                + ", min=" + min()
+                + ", max=" + max()
+                + ", zeroThreshold=" + zeroThreshold
+                + ", flags=" + flags
+                + ", exemplars=" + exemplars + "]";
     }
 
     public static Builder builder() {
@@ -31,7 +165,7 @@ public record ExponentialHistogramPoint(
     }
 
     public Builder toBuilder() {
-        Builder builder = new Builder()
+        var builder = new Builder()
                 .attributes(attributes)
                 .startEpochNanos(startEpochNanos)
                 .epochNanos(epochNanos)
@@ -43,19 +177,26 @@ public record ExponentialHistogramPoint(
                 .zeroThreshold(zeroThreshold)
                 .flags(flags)
                 .exemplars(exemplars);
-        sum.ifPresent(builder::sum);
-        min.ifPresent(builder::min);
-        max.ifPresent(builder::max);
+        builder.hasSum = hasSum;
+        builder.sum = sum;
+        builder.hasMin = hasMin;
+        builder.min = min;
+        builder.hasMax = hasMax;
+        builder.max = max;
         return builder;
     }
 
     /// The counts of consecutive buckets, the first of which has the index `offset`.
-    public record Buckets(int offset, List<Long> bucketCounts) {
+    public record Buckets(int offset, LongValues bucketCounts) {
 
-        public static final Buckets EMPTY = new Buckets(0, List.of());
+        public static final Buckets EMPTY = new Buckets(0, LongValues.of());
 
         public Buckets {
-            bucketCounts = List.copyOf(bucketCounts);
+            Objects.requireNonNull(bucketCounts, "bucketCounts");
+        }
+
+        public Buckets(int offset, List<Long> bucketCounts) {
+            this(offset, LongValues.copyOf(bucketCounts));
         }
     }
 
@@ -65,16 +206,19 @@ public record ExponentialHistogramPoint(
         private long startEpochNanos;
         private long epochNanos;
         private long count;
-        private OptionalDouble sum = OptionalDouble.empty();
+        private boolean hasSum;
+        private double sum;
         private int scale;
         private long zeroCount;
         private Buckets positive = Buckets.EMPTY;
         private Buckets negative = Buckets.EMPTY;
-        private OptionalDouble min = OptionalDouble.empty();
-        private OptionalDouble max = OptionalDouble.empty();
+        private boolean hasMin;
+        private double min;
+        private boolean hasMax;
+        private double max;
         private double zeroThreshold;
         private int flags;
-        private final List<Exemplar> exemplars = new ArrayList<>();
+        private List<Exemplar> exemplars = List.of();
 
         private Builder() {}
 
@@ -99,7 +243,8 @@ public record ExponentialHistogramPoint(
         }
 
         public Builder sum(double sum) {
-            this.sum = OptionalDouble.of(sum);
+            this.sum = sum;
+            hasSum = true;
             return this;
         }
 
@@ -124,12 +269,14 @@ public record ExponentialHistogramPoint(
         }
 
         public Builder min(double min) {
-            this.min = OptionalDouble.of(min);
+            this.min = min;
+            hasMin = true;
             return this;
         }
 
         public Builder max(double max) {
-            this.max = OptionalDouble.of(max);
+            this.max = max;
+            hasMax = true;
             return this;
         }
 
@@ -144,33 +291,17 @@ public record ExponentialHistogramPoint(
         }
 
         public Builder exemplars(List<Exemplar> exemplars) {
-            Objects.requireNonNull(exemplars, "exemplars");
-            this.exemplars.clear();
-            this.exemplars.addAll(exemplars);
+            this.exemplars = List.copyOf(exemplars);
             return this;
         }
 
         public Builder addExemplar(Exemplar exemplar) {
-            this.exemplars.add(exemplar);
+            exemplars = Lists.append(exemplars, exemplar);
             return this;
         }
 
         public ExponentialHistogramPoint build() {
-            return new ExponentialHistogramPoint(
-                    attributes,
-                    startEpochNanos,
-                    epochNanos,
-                    count,
-                    sum,
-                    scale,
-                    zeroCount,
-                    positive,
-                    negative,
-                    min,
-                    max,
-                    zeroThreshold,
-                    flags,
-                    exemplars);
+            return new ExponentialHistogramPoint(this);
         }
     }
 }

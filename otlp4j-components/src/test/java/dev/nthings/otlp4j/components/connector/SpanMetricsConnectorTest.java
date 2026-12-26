@@ -418,7 +418,7 @@ class SpanMetricsConnectorTest {
     }
 
     private static long value(NumberPoint point) {
-        return ((NumberPoint.LongValue) point.value()).value();
+        return point.longValue();
     }
 
     private static String text(Attributes attributes, String key) {

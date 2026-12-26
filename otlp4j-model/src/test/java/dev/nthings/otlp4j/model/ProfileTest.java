@@ -45,7 +45,8 @@ class ProfileTest {
     @Test
     void theRecordKeepsWhatASenderWrote() {
         var sample = new Profile.Sample(
-                Profile.Stack.EMPTY, Attributes.empty(), Map.of(), Profile.Link.NONE, List.of(1L), List.of(10L, 20L));
+                Profile.Stack.EMPTY, Attributes.empty(), Map.of(), Profile.Link.NONE,
+                LongValues.of(1), LongValues.of(10, 20));
 
         assertThat(sample.timestamps()).containsExactly(10L, 20L);
     }
@@ -54,7 +55,8 @@ class ProfileTest {
     @Test
     void aReceivedSampleSurvivesACopyingTransform() {
         var received = new Profile.Sample(
-                Profile.Stack.EMPTY, Attributes.empty(), Map.of(), Profile.Link.NONE, List.of(), List.of());
+                Profile.Stack.EMPTY, Attributes.empty(), Map.of(), Profile.Link.NONE,
+                LongValues.of(), LongValues.of());
 
         var redacted = received.toBuilder().attributes(Attributes.builder().put("env", "prod").build()).build();
 

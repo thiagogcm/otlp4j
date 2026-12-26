@@ -116,7 +116,7 @@ public final class OtlpE2eDemo {
         return metrics.stream()
                 .filter(metric -> metric.name().equals("traces.span.metrics.calls"))
                 .flatMap(metric -> ((Metric.Sum) metric.data()).points().stream())
-                .mapToLong(point -> ((NumberPoint.LongValue) point.value()).value())
+                .mapToLong(NumberPoint::longValue)
                 .sum();
     }
 

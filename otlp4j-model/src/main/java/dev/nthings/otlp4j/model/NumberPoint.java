@@ -1,46 +1,58 @@
 package dev.nthings.otlp4j.model;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import org.jspecify.annotations.Nullable;
 
-/// A data point of a [Metric.Gauge] or [Metric.Sum]. `value` is null when the sender set neither an integer nor a
-/// double.
+/// A data point of a [Metric.Gauge] or [Metric.Sum].
+///
+/// Its value is an integer or a double. [#longValue()] and [#doubleValue()] read either.
+///
+/// @param type what the value is
+/// @param bits the integer, the double as [Double#doubleToRawLongBits], or 0 when there is no value
 public record NumberPoint(
         Attributes attributes,
         long startEpochNanos,
         long epochNanos,
-        @Nullable Value value,
+        NumberType type,
+        long bits,
         int flags,
         List<Exemplar> exemplars) {
 
     public NumberPoint {
+        Objects.requireNonNull(attributes, "attributes");
+        Objects.requireNonNull(type, "type");
+        NumberType.check(type, bits);
         exemplars = List.copyOf(exemplars);
     }
 
-    public sealed interface Value permits LongValue, DoubleValue {}
-
-    public record LongValue(long value) implements Value {}
-
-    public record DoubleValue(double value) implements Value {}
-
-    public static Value longValue(long value) {
-        return new LongValue(value);
-    }
-
-    public static Value doubleValue(double value) {
-        return new DoubleValue(value);
-    }
-
     /// A point without a start time.
-    public static NumberPoint of(Attributes attributes, long epochNanos, Value value) {
+    public static NumberPoint of(Attributes attributes, long epochNanos, long value) {
         return of(attributes, 0L, epochNanos, value);
     }
 
-    public static NumberPoint of(Attributes attributes, long startEpochNanos, long epochNanos, Value value) {
-        return new NumberPoint(attributes, startEpochNanos, epochNanos, value, 0, List.of());
+    /// A point without a start time.
+    public static NumberPoint of(Attributes attributes, long epochNanos, double value) {
+        return of(attributes, 0L, epochNanos, value);
+    }
+
+    public static NumberPoint of(Attributes attributes, long startEpochNanos, long epochNanos, long value) {
+        return new NumberPoint(attributes, startEpochNanos, epochNanos, NumberType.LONG, value, 0, List.of());
+    }
+
+    public static NumberPoint of(Attributes attributes, long startEpochNanos, long epochNanos, double value) {
+        return new NumberPoint(attributes, startEpochNanos, epochNanos, NumberType.DOUBLE,
+                Double.doubleToRawLongBits(value), 0, List.of());
+    }
+
+    /// The value as an integer. A double is cast to one, and a missing value is 0.
+    public long longValue() {
+        return type.longValue(bits);
+    }
+
+    /// The value as a double. An integer is cast to one, and a missing value is 0.
+    public double doubleValue() {
+        return type.doubleValue(bits);
     }
 
     public Instant startTime() {
@@ -51,31 +63,38 @@ public record NumberPoint(
         return EpochNanos.toInstant(epochNanos);
     }
 
+    @Override
+    public String toString() {
+        return "NumberPoint[attributes=" + attributes + ", startEpochNanos=" + startEpochNanos + ", epochNanos="
+                + epochNanos + ", value=" + type.text(bits) + ", flags=" + flags + ", exemplars=" + exemplars + "]";
+    }
+
     public static Builder builder() {
         return new Builder();
     }
 
     public Builder toBuilder() {
-        Builder builder = new Builder()
+        var builder = new Builder()
                 .attributes(attributes)
                 .startEpochNanos(startEpochNanos)
                 .epochNanos(epochNanos)
                 .flags(flags)
                 .exemplars(exemplars);
-        if (value != null) {
-            builder.value(value);
-        }
+        builder.type = type;
+        builder.bits = bits;
         return builder;
     }
 
+    /// Builds a point, which has no value unless one is set.
     public static final class Builder {
 
         private Attributes attributes = Attributes.empty();
         private long startEpochNanos;
         private long epochNanos;
-        private @Nullable Value value;
+        private NumberType type = NumberType.NONE;
+        private long bits;
         private int flags;
-        private final List<Exemplar> exemplars = new ArrayList<>();
+        private List<Exemplar> exemplars = List.of();
 
         private Builder() {}
 
@@ -102,18 +121,15 @@ public record NumberPoint(
             return this;
         }
 
-        public Builder value(Value value) {
-            this.value = value;
-            return this;
-        }
-
         public Builder longValue(long value) {
-            this.value = NumberPoint.longValue(value);
+            type = NumberType.LONG;
+            bits = value;
             return this;
         }
 
         public Builder doubleValue(double value) {
-            this.value = NumberPoint.doubleValue(value);
+            type = NumberType.DOUBLE;
+            bits = Double.doubleToRawLongBits(value);
             return this;
         }
 
@@ -123,19 +139,17 @@ public record NumberPoint(
         }
 
         public Builder exemplars(List<Exemplar> exemplars) {
-            Objects.requireNonNull(exemplars, "exemplars");
-            this.exemplars.clear();
-            this.exemplars.addAll(exemplars);
+            this.exemplars = List.copyOf(exemplars);
             return this;
         }
 
         public Builder addExemplar(Exemplar exemplar) {
-            this.exemplars.add(exemplar);
+            exemplars = Lists.append(exemplars, exemplar);
             return this;
         }
 
         public NumberPoint build() {
-            return new NumberPoint(attributes, startEpochNanos, epochNanos, value, flags, exemplars);
+            return new NumberPoint(attributes, startEpochNanos, epochNanos, type, bits, flags, exemplars);
         }
     }
 }

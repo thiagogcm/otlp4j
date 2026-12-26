@@ -1,28 +1,44 @@
 package dev.nthings.otlp4j.model;
 
 import java.util.Objects;
-import org.jspecify.annotations.Nullable;
 
 /// A single measurement behind a metric data point, with the span in which it was recorded.
 ///
-/// `filteredAttributes` holds the attributes that the aggregation dropped from the series. The ids are empty when the
-/// measurement was not made in a sampled trace. `value` is null when the sender set neither an integer nor a double.
+/// `filteredAttributes` holds the attributes that the aggregation dropped from the series. The ids are missing when the
+/// measurement was not made in a sampled trace. [#longValue()] and [#doubleValue()] read the value of either type.
+///
+/// @param type what the value is
+/// @param bits the integer, the double as [Double#doubleToRawLongBits], or 0 when there is no value
 public record Exemplar(
         Attributes filteredAttributes,
         long epochNanos,
-        NumberPoint.@Nullable Value value,
+        NumberType type,
+        long bits,
         SpanId spanId,
         TraceId traceId) {
 
     public Exemplar {
         Objects.requireNonNull(filteredAttributes, "filteredAttributes");
+        Objects.requireNonNull(type, "type");
+        NumberType.check(type, bits);
         Objects.requireNonNull(spanId, "spanId");
         Objects.requireNonNull(traceId, "traceId");
     }
 
-    /// An exemplar without a span.
-    public static Exemplar of(Attributes filteredAttributes, long epochNanos, NumberPoint.@Nullable Value value) {
-        return new Exemplar(filteredAttributes, epochNanos, value, SpanId.NONE, TraceId.NONE);
+    /// The value as an integer. A double is cast to one, and a missing value is 0.
+    public long longValue() {
+        return type.longValue(bits);
+    }
+
+    /// The value as a double. An integer is cast to one, and a missing value is 0.
+    public double doubleValue() {
+        return type.doubleValue(bits);
+    }
+
+    @Override
+    public String toString() {
+        return "Exemplar[filteredAttributes=" + filteredAttributes + ", epochNanos=" + epochNanos + ", value="
+                + type.text(bits) + ", spanId=" + spanId + ", traceId=" + traceId + "]";
     }
 
     public static Builder builder() {
@@ -30,19 +46,23 @@ public record Exemplar(
     }
 
     public Builder toBuilder() {
-        return new Builder()
+        var builder = new Builder()
                 .filteredAttributes(filteredAttributes)
                 .epochNanos(epochNanos)
-                .value(value)
                 .spanId(spanId)
                 .traceId(traceId);
+        builder.type = type;
+        builder.bits = bits;
+        return builder;
     }
 
+    /// Builds an exemplar, which has no value unless one is set.
     public static final class Builder {
 
         private Attributes filteredAttributes = Attributes.empty();
         private long epochNanos;
-        private NumberPoint.@Nullable Value value;
+        private NumberType type = NumberType.NONE;
+        private long bits;
         private SpanId spanId = SpanId.NONE;
         private TraceId traceId = TraceId.NONE;
 
@@ -58,18 +78,15 @@ public record Exemplar(
             return this;
         }
 
-        public Builder value(NumberPoint.@Nullable Value value) {
-            this.value = value;
-            return this;
-        }
-
         public Builder longValue(long value) {
-            this.value = NumberPoint.longValue(value);
+            type = NumberType.LONG;
+            bits = value;
             return this;
         }
 
         public Builder doubleValue(double value) {
-            this.value = NumberPoint.doubleValue(value);
+            type = NumberType.DOUBLE;
+            bits = Double.doubleToRawLongBits(value);
             return this;
         }
 
@@ -92,7 +109,7 @@ public record Exemplar(
         }
 
         public Exemplar build() {
-            return new Exemplar(filteredAttributes, epochNanos, value, spanId, traceId);
+            return new Exemplar(filteredAttributes, epochNanos, type, bits, spanId, traceId);
         }
     }
 }

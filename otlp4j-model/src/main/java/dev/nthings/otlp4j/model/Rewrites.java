@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.model;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -36,7 +36,8 @@ final class Rewrites {
 
     /// Replaces each element with the result of `step`, or removes it when that is null.
     private static <E> List<E> rewrite(List<E> source, Function<? super E, @Nullable E> step) {
-        List<E> changed = null;
+        E[] changed = null;
+        var size = 0;
         for (var i = 0; i < source.size(); i++) {
             var element = source.get(i);
             var replacement = step.apply(element);
@@ -44,13 +45,18 @@ final class Rewrites {
                 if (replacement == element) {
                     continue;
                 }
-                changed = new ArrayList<>(source.size());
-                changed.addAll(source.subList(0, i));
+                @SuppressWarnings("unchecked") // Only elements go in, and the array does not leave this method.
+                var copy = (E[]) source.toArray();
+                changed = copy;
+                size = i;
             }
             if (replacement != null) {
-                changed.add(replacement);
+                changed[size++] = replacement;
             }
         }
-        return changed == null ? source : changed;
+        if (changed == null) {
+            return source;
+        }
+        return List.of(size == changed.length ? changed : Arrays.copyOf(changed, size));
     }
 }

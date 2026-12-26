@@ -11,7 +11,6 @@ import dev.nthings.otlp4j.model.NumberPoint;
 import dev.nthings.otlp4j.model.SummaryPoint;
 import dev.nthings.otlp4j.testing.Fixtures;
 import java.util.List;
-import java.util.OptionalDouble;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,51 +21,41 @@ import org.junit.jupiter.params.provider.MethodSource;
 class MetricsMapperRoundTripTest {
 
     private static NumberPoint longPoint() {
-        return new NumberPoint(
-                Attributes.builder().put("k", 1L).build(),
-                1_000L,
-                2_000L,
-                NumberPoint.longValue(125L),
-                0,
-                List.of());
+        return NumberPoint.builder()
+                .attributes(Attributes.builder().put("k", 1L).build())
+                .startEpochNanos(1_000L)
+                .epochNanos(2_000L)
+                .longValue(125L)
+                .build();
     }
 
     private static NumberPoint doublePoint() {
-        return new NumberPoint(
-                Attributes.empty(), 1_000L, 2_000L, NumberPoint.doubleValue(0.73), 0, List.of());
+        return NumberPoint.builder()
+                .startEpochNanos(1_000L)
+                .epochNanos(2_000L)
+                .doubleValue(0.73)
+                .build();
     }
 
     private static HistogramPoint histogramPoint(boolean optionalsPresent) {
-        return new HistogramPoint(
-                Attributes.empty(),
-                1_000L,
-                2_000L,
-                10L,
-                optionalsPresent ? OptionalDouble.of(123.4) : OptionalDouble.empty(),
-                List.of(2L, 3L, 5L),
-                List.of(1.0, 10.0),
-                optionalsPresent ? OptionalDouble.of(0.5) : OptionalDouble.empty(),
-                optionalsPresent ? OptionalDouble.of(99.9) : OptionalDouble.empty(),
-                0,
-                List.of());
+        var builder = HistogramPoint.builder()
+                .startEpochNanos(1_000L)
+                .epochNanos(2_000L)
+                .count(10L)
+                .bucketCounts(List.of(2L, 3L, 5L))
+                .explicitBounds(List.of(1.0, 10.0));
+        return optionalsPresent ? builder.sum(123.4).min(0.5).max(99.9).build() : builder.build();
     }
 
     private static ExponentialHistogramPoint exponentialPoint(boolean optionalsPresent) {
-        return new ExponentialHistogramPoint(
-                Attributes.empty(),
-                1_000L,
-                2_000L,
-                5L,
-                optionalsPresent ? OptionalDouble.of(5.5) : OptionalDouble.empty(),
-                2,
-                1L,
-                new ExponentialHistogramPoint.Buckets(0, List.of(1L, 2L, 1L)),
-                ExponentialHistogramPoint.Buckets.EMPTY,
-                optionalsPresent ? OptionalDouble.of(0.0) : OptionalDouble.empty(),
-                optionalsPresent ? OptionalDouble.of(1.5) : OptionalDouble.empty(),
-                0.0,
-                0,
-                List.of());
+        var builder = ExponentialHistogramPoint.builder()
+                .startEpochNanos(1_000L)
+                .epochNanos(2_000L)
+                .count(5L)
+                .scale(2)
+                .zeroCount(1L)
+                .positive(new ExponentialHistogramPoint.Buckets(0, List.of(1L, 2L, 1L)));
+        return optionalsPresent ? builder.sum(5.5).min(0.0).max(1.5).build() : builder.build();
     }
 
     static Stream<Metric> everyMetricDataKind() {
@@ -135,10 +124,13 @@ class MetricsMapperRoundTripTest {
                 .isEqualTo(sent);
     }
 
-    @DisplayName("NumberPoint with unset value oneof round-trips as null")
+    @DisplayName("NumberPoint with unset value oneof round-trips without one")
     @Test
     void roundTripsANumberPointWithNoValue() {
-        var point = new NumberPoint(Attributes.empty(), 1_000L, 2_000L, null, 0, List.of());
+        var point = NumberPoint.builder()
+                .startEpochNanos(1_000L)
+                .epochNanos(2_000L)
+                .build();
         var sent = Fixtures.metricsData(Metric.builder()
                 .name("gauge.no-value")
                 .data(new Metric.Gauge(List.of(point)))
@@ -147,7 +139,7 @@ class MetricsMapperRoundTripTest {
         var roundTripped = METRICS.toDomain(METRICS.toProto(sent));
 
         assertThat(roundTripped)
-                .as("a NumberPoint with an unset value oneof must round-trip with a null value")
+                .as("a NumberPoint with an unset value oneof must round-trip without one")
                 .isEqualTo(sent);
     }
 }

@@ -87,7 +87,7 @@ class SignalTraversalTest {
         @DisplayName("dataPointCount walks every Metric.Data kind")
         @Test
         void dataPointCountWalksEveryDataKind() {
-            var point = new NumberPoint(Attributes.empty(), 0L, 1L, NumberPoint.longValue(1L), 0, List.of());
+            var point = NumberPoint.of(Attributes.empty(), 1L, 1L);
             var histogram = HistogramPoint.builder().epochNanos(1).count(1).build();
             var exponential = ExponentialHistogramPoint.builder().epochNanos(1).count(1).zeroCount(1).build();
             var summary = SummaryPoint.builder().epochNanos(1).count(1).sum(1).build();

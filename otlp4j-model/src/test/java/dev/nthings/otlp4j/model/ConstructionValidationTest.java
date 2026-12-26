@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.OptionalDouble;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -67,18 +66,10 @@ class ConstructionValidationTest {
                 .hasMessageContaining("2")
                 .hasMessageContaining("1");
 
-        assertThatThrownBy(() -> new HistogramPoint(
-                        Attributes.empty(),
-                        0L,
-                        0L,
-                        0L,
-                        OptionalDouble.empty(),
-                        List.of(1L, 2L),
-                        List.of(0.5, 5.0),
-                        OptionalDouble.empty(),
-                        OptionalDouble.empty(),
-                        0,
-                        List.of()))
+        assertThatThrownBy(() -> HistogramPoint.builder()
+                .bucketCounts(List.of(1L, 2L))
+                .explicitBounds(List.of(0.5, 5.0))
+                .build())
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

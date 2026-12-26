@@ -105,7 +105,7 @@ class GatewayMetricsTest {
     private static Map<Attributes, Long> counted(MetricsData metrics, String name) {
         var sum = (Metric.Sum) metric(metrics, name).data();
         return sum.points().stream().collect(Collectors.toMap(
-                NumberPoint::attributes, point -> ((NumberPoint.LongValue) point.value()).value()));
+                NumberPoint::attributes, NumberPoint::longValue));
     }
 
     /// The number of durations in each series of a histogram.

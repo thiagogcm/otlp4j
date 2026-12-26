@@ -4,7 +4,6 @@ import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.ExponentialHistogramPoint;
 import dev.nthings.otlp4j.model.Metric;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -14,7 +13,6 @@ import io.opentelemetry.proto.metrics.v1.HistogramDataPoint;
 import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
 import io.opentelemetry.proto.metrics.v1.ScopeMetrics;
 import java.util.List;
-import java.util.OptionalDouble;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -24,21 +22,10 @@ class MapperEdgeCaseTest {
     @DisplayName("ExponentialHistogram bucket offset survives round-trip with empty counts")
     @Test
     void exponentialHistogramBucketOffsetSurvivesRoundTripWhenCountsAreEmpty() {
-        var point = new ExponentialHistogramPoint(
-                Attributes.empty(),
-                0L,
-                0L,
-                0L,
-                OptionalDouble.empty(),
-                0,
-                0L,
-                new ExponentialHistogramPoint.Buckets(7, List.of()),
-                new ExponentialHistogramPoint.Buckets(-3, List.of()),
-                OptionalDouble.empty(),
-                OptionalDouble.empty(),
-                0.0,
-                0,
-                List.of());
+        var point = ExponentialHistogramPoint.builder()
+                .positive(new ExponentialHistogramPoint.Buckets(7, List.of()))
+                .negative(new ExponentialHistogramPoint.Buckets(-3, List.of()))
+                .build();
         var sent = Fixtures.metricsData(Metric.builder()
                 .name("exp.histogram")
                 .data(new Metric.ExponentialHistogram(

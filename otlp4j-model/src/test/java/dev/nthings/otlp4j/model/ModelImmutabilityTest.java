@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.nthings.otlp4j.model.TracesData.ResourceSpans;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.OptionalDouble;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -51,7 +50,7 @@ class ModelImmutabilityTest {
         var numberPoints = new ArrayList<NumberPoint>();
         var gauge = new Metric.Gauge(numberPoints);
         var sum = new Metric.Sum(numberPoints, Metric.AggregationTemporality.DELTA, true);
-        numberPoints.add(new NumberPoint(Attributes.empty(), 0, 0, NumberPoint.longValue(1), 0, List.of()));
+        numberPoints.add(NumberPoint.of(Attributes.empty(), 0, 1L));
 
         assertThat(gauge.points()).isEmpty();
         assertThat(sum.points()).isEmpty();
@@ -80,9 +79,11 @@ class ModelImmutabilityTest {
     void histogramPointDefensivelyCopiesItsBucketAndBoundLists() {
         var bucketCounts = new ArrayList<Long>(List.of(1L, 2L));
         var explicitBounds = new ArrayList<Double>(List.of(0.5));
-        var point = new HistogramPoint(
-                Attributes.empty(), 0, 0, 3, OptionalDouble.empty(),
-                bucketCounts, explicitBounds, OptionalDouble.empty(), OptionalDouble.empty(), 0, List.of());
+        var point = HistogramPoint.builder()
+                .count(3)
+                .bucketCounts(bucketCounts)
+                .explicitBounds(explicitBounds)
+                .build();
 
         bucketCounts.add(99L);
         explicitBounds.add(99.0);
@@ -121,15 +122,12 @@ class ModelImmutabilityTest {
     }
 
     private static HistogramPoint histogramPoint() {
-        return new HistogramPoint(
-                Attributes.empty(), 0, 0, 0, OptionalDouble.empty(),
-                List.of(), List.of(), OptionalDouble.empty(), OptionalDouble.empty(), 0, List.of());
+        return HistogramPoint.builder()
+                .build();
     }
 
     private static ExponentialHistogramPoint exponentialHistogramPoint() {
-        return new ExponentialHistogramPoint(
-                Attributes.empty(), 0, 0, 0, OptionalDouble.empty(), 0, 0,
-                ExponentialHistogramPoint.Buckets.EMPTY, ExponentialHistogramPoint.Buckets.EMPTY,
-                OptionalDouble.empty(), OptionalDouble.empty(), 0.0, 0, List.of());
+        return ExponentialHistogramPoint.builder()
+                .build();
     }
 }

@@ -213,7 +213,7 @@ class BatchTransformTest {
         }
 
         private static Metric metric(String name, int points) {
-            var point = new NumberPoint(Attributes.empty(), 0L, 1L, NumberPoint.longValue(1L), 0, List.of());
+            var point = NumberPoint.of(Attributes.empty(), 1L, 1L);
             return Metric.builder()
                     .name(name)
                     .data(new Metric.Gauge(Collections.nCopies(points, point)))

@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.codec;
 import com.google.protobuf.Parser;
 import com.google.protobuf.UnsafeByteOperations;
 import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.LongValues;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfilesData;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
@@ -94,8 +95,8 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
                 attributes.attributes(),
                 attributes.units(),
                 dictionary.link(sample.getLinkIndex()),
-                sample.getValuesList(),
-                sample.getTimestampsUnixNanoList());
+                LongValues.copyOf(sample.getValuesList()),
+                LongValues.copyOf(sample.getTimestampsUnixNanoList()));
     }
 
     @Override

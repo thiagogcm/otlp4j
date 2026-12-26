@@ -100,19 +100,17 @@ class SignalSplitTest {
         var parts = Signal.METRICS.split(batch, 3);
         assertThat(parts.stream().mapToLong(SignalData::itemCount).sum()).isEqualTo(8);
         assertThat(parts).allSatisfy(p -> assertThat(p.itemCount()).isLessThanOrEqualTo(3));
-        var values = new ArrayList<NumberPoint.Value>();
+        var values = new ArrayList<Long>();
         parts.forEach(part -> part.forEachMetric(metric -> {
             var points = switch (metric.data()) {
                 case Metric.Gauge data -> data.points();
                 case Metric.Sum data -> data.points();
                 default -> throw new AssertionError("unexpected metric data");
             };
-            points.forEach(point -> values.add(point.value()));
+            points.forEach(point -> values.add(point.longValue()));
             assertThat(metric.name()).isEqualTo(metric.data() instanceof Metric.Gauge ? "g" : "s");
         }));
-        assertThat(values).containsExactly(
-                NumberPoint.longValue(0), NumberPoint.longValue(1), NumberPoint.longValue(2), NumberPoint.longValue(3),
-                NumberPoint.longValue(4), NumberPoint.longValue(5), NumberPoint.longValue(6), NumberPoint.longValue(7));
+        assertThat(values).containsExactly(0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L);
     }
 
     @Test
@@ -194,7 +192,7 @@ class SignalSplitTest {
     private static List<NumberPoint> points(int from, int to) {
         var points = new ArrayList<NumberPoint>();
         for (var i = from; i < to; i++) {
-            points.add(NumberPoint.of(Attributes.empty(), i, NumberPoint.longValue(i)));
+            points.add(NumberPoint.of(Attributes.empty(), i, (long) i));
         }
         return points;
     }

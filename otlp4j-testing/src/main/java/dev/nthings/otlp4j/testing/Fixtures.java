@@ -40,8 +40,7 @@ public final class Fixtures {
     }
 
     public static Metric metric(String name) {
-        var point = new NumberPoint(
-                Attributes.empty(), 0L, 2_000L, NumberPoint.longValue(1L), 0, List.of());
+        var point = NumberPoint.of(Attributes.empty(), 2_000L, 1L);
         return Metric.builder()
                 .name(name)
                 .data(new Metric.Gauge(List.of(point)))

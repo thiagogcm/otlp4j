@@ -124,7 +124,7 @@ final class ShopTraffic {
                 .description("Carts that are open")
                 .unit("{cart}")
                 .data(Metric.gauge(NumberPoint.of(
-                        Attributes.empty(), now, NumberPoint.longValue(random.nextInt(20, 80)))))
+                        Attributes.empty(), now, random.nextInt(20, 80))))
                 .build();
         return MetricsData.of(Resource.ofService(CHECKOUT), SCOPE, orders, carts);
     }
@@ -148,7 +148,7 @@ final class ShopTraffic {
 
     private NumberPoint orders(long now, String outcome, long count) {
         return NumberPoint.of(Attributes.of("shop.order.outcome", outcome),
-                startNanos, now, NumberPoint.longValue(count));
+                startNanos, now, count);
     }
 
     private Profile.Sample sample(Profile.Location... leafFirst) {

@@ -53,7 +53,7 @@ class ToBuilderRoundTripTest {
                 .name("m")
                 .description("d")
                 .unit("ms")
-                .data(Metric.gauge(NumberPoint.of(ATTRS, 1L, NumberPoint.longValue(5L))))
+                .data(Metric.gauge(NumberPoint.of(ATTRS, 1L, 5L)))
                 .metadata(ATTRS)
                 .build();
         assertThat(gauge.toBuilder().build()).isEqualTo(gauge);
@@ -83,7 +83,7 @@ class ToBuilderRoundTripTest {
         assertThat(log.toBuilder().build()).isEqualTo(log);
     }
 
-    @DisplayName("NumberPoint.toBuilder() round-trips with a value and with a null value")
+    @DisplayName("NumberPoint.toBuilder() round-trips with and without a value")
     @Test
     void numberPointRoundTrips() {
         var withValue = NumberPoint.builder()
@@ -96,10 +96,9 @@ class ToBuilderRoundTripTest {
                 .build();
         assertThat(withValue.toBuilder().build()).isEqualTo(withValue);
 
-        // value oneof unset → builder must not call its non-null value(...) setter.
-        var nullValue = NumberPoint.builder().attributes(ATTRS).epochNanos(2L).build();
-        assertThat(nullValue.value()).isNull();
-        assertThat(nullValue.toBuilder().build()).isEqualTo(nullValue);
+        var withoutValue = NumberPoint.builder().attributes(ATTRS).epochNanos(2L).build();
+        assertThat(withoutValue.type()).isEqualTo(NumberType.NONE);
+        assertThat(withoutValue.toBuilder().build()).isEqualTo(withoutValue);
     }
 
     @DisplayName("HistogramPoint.toBuilder() round-trips with present and empty optionals")
@@ -169,13 +168,13 @@ class ToBuilderRoundTripTest {
         assertThat(bare.toBuilder().build()).isEqualTo(bare);
     }
 
-    @DisplayName("Exemplar.toBuilder() round-trips with a value and with a null value")
+    @DisplayName("Exemplar.toBuilder() round-trips with and without a value")
     @Test
     void exemplarRoundTrips() {
         assertThat(EXEMPLAR.toBuilder().build()).isEqualTo(EXEMPLAR);
 
-        var nullValue = Exemplar.of(ATTRS, 5L, null);
-        assertThat(nullValue.value()).isNull();
-        assertThat(nullValue.toBuilder().build()).isEqualTo(nullValue);
+        var withoutValue = Exemplar.builder().filteredAttributes(ATTRS).epochNanos(5L).build();
+        assertThat(withoutValue.type()).isEqualTo(NumberType.NONE);
+        assertThat(withoutValue.toBuilder().build()).isEqualTo(withoutValue);
     }
 }

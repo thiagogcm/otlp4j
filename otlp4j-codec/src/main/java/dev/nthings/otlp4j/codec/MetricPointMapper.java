@@ -10,7 +10,6 @@ import io.opentelemetry.proto.metrics.v1.HistogramDataPoint;
 import io.opentelemetry.proto.metrics.v1.NumberDataPoint;
 import io.opentelemetry.proto.metrics.v1.SummaryDataPoint;
 import java.util.List;
-import java.util.OptionalDouble;
 
 /// Maps the data points of metrics, with their exemplars.
 final class MetricPointMapper {
@@ -18,50 +17,65 @@ final class MetricPointMapper {
     private MetricPointMapper() {}
 
     static NumberPoint toDomain(NumberDataPoint point) {
-        return new NumberPoint(
-                CommonMapper.attributes(point.getAttributesList()),
-                point.getStartTimeUnixNano(),
-                point.getTimeUnixNano(),
-                switch (point.getValueCase()) {
-                    case AS_INT -> NumberPoint.longValue(point.getAsInt());
-                    case AS_DOUBLE -> NumberPoint.doubleValue(point.getAsDouble());
-                    case VALUE_NOT_SET -> null;
-                },
-                point.getFlags(),
-                exemplarsToDomain(point.getExemplarsList()));
+        var builder = NumberPoint.builder()
+                .attributes(CommonMapper.attributes(point.getAttributesList()))
+                .startEpochNanos(point.getStartTimeUnixNano())
+                .epochNanos(point.getTimeUnixNano())
+                .flags(point.getFlags())
+                .exemplars(exemplarsToDomain(point.getExemplarsList()));
+        switch (point.getValueCase()) {
+            case AS_INT -> builder.longValue(point.getAsInt());
+            case AS_DOUBLE -> builder.doubleValue(point.getAsDouble());
+            case VALUE_NOT_SET -> {}
+        }
+        return builder.build();
     }
 
     static HistogramPoint toDomain(HistogramDataPoint point) {
-        return new HistogramPoint(
-                CommonMapper.attributes(point.getAttributesList()),
-                point.getStartTimeUnixNano(),
-                point.getTimeUnixNano(),
-                point.getCount(),
-                optional(point.hasSum(), point.getSum()),
-                point.getBucketCountsList(),
-                point.getExplicitBoundsList(),
-                optional(point.hasMin(), point.getMin()),
-                optional(point.hasMax(), point.getMax()),
-                point.getFlags(),
-                exemplarsToDomain(point.getExemplarsList()));
+        var builder = HistogramPoint.builder()
+                .attributes(CommonMapper.attributes(point.getAttributesList()))
+                .startEpochNanos(point.getStartTimeUnixNano())
+                .epochNanos(point.getTimeUnixNano())
+                .count(point.getCount())
+                .bucketCounts(point.getBucketCountsList())
+                .explicitBounds(point.getExplicitBoundsList())
+                .flags(point.getFlags())
+                .exemplars(exemplarsToDomain(point.getExemplarsList()));
+        if (point.hasSum()) {
+            builder.sum(point.getSum());
+        }
+        if (point.hasMin()) {
+            builder.min(point.getMin());
+        }
+        if (point.hasMax()) {
+            builder.max(point.getMax());
+        }
+        return builder.build();
     }
 
     static ExponentialHistogramPoint toDomain(ExponentialHistogramDataPoint point) {
-        return new ExponentialHistogramPoint(
-                CommonMapper.attributes(point.getAttributesList()),
-                point.getStartTimeUnixNano(),
-                point.getTimeUnixNano(),
-                point.getCount(),
-                optional(point.hasSum(), point.getSum()),
-                point.getScale(),
-                point.getZeroCount(),
-                toDomain(point.getPositive()),
-                toDomain(point.getNegative()),
-                optional(point.hasMin(), point.getMin()),
-                optional(point.hasMax(), point.getMax()),
-                point.getZeroThreshold(),
-                point.getFlags(),
-                exemplarsToDomain(point.getExemplarsList()));
+        var builder = ExponentialHistogramPoint.builder()
+                .attributes(CommonMapper.attributes(point.getAttributesList()))
+                .startEpochNanos(point.getStartTimeUnixNano())
+                .epochNanos(point.getTimeUnixNano())
+                .count(point.getCount())
+                .scale(point.getScale())
+                .zeroCount(point.getZeroCount())
+                .positive(toDomain(point.getPositive()))
+                .negative(toDomain(point.getNegative()))
+                .zeroThreshold(point.getZeroThreshold())
+                .flags(point.getFlags())
+                .exemplars(exemplarsToDomain(point.getExemplarsList()));
+        if (point.hasSum()) {
+            builder.sum(point.getSum());
+        }
+        if (point.hasMin()) {
+            builder.min(point.getMin());
+        }
+        if (point.hasMax()) {
+            builder.max(point.getMax());
+        }
+        return builder.build();
     }
 
     private static ExponentialHistogramPoint.Buckets toDomain(ExponentialHistogramDataPoint.Buckets buckets) {
@@ -86,20 +100,17 @@ final class MetricPointMapper {
     }
 
     private static Exemplar toDomain(io.opentelemetry.proto.metrics.v1.Exemplar exemplar) {
-        return new Exemplar(
-                CommonMapper.attributes(exemplar.getFilteredAttributesList()),
-                exemplar.getTimeUnixNano(),
-                switch (exemplar.getValueCase()) {
-                    case AS_INT -> NumberPoint.longValue(exemplar.getAsInt());
-                    case AS_DOUBLE -> NumberPoint.doubleValue(exemplar.getAsDouble());
-                    case VALUE_NOT_SET -> null;
-                },
-                CommonMapper.spanId(exemplar.getSpanId()),
-                CommonMapper.traceId(exemplar.getTraceId()));
-    }
-
-    private static OptionalDouble optional(boolean present, double value) {
-        return present ? OptionalDouble.of(value) : OptionalDouble.empty();
+        var builder = Exemplar.builder()
+                .filteredAttributes(CommonMapper.attributes(exemplar.getFilteredAttributesList()))
+                .epochNanos(exemplar.getTimeUnixNano())
+                .spanId(CommonMapper.spanId(exemplar.getSpanId()))
+                .traceId(CommonMapper.traceId(exemplar.getTraceId()));
+        switch (exemplar.getValueCase()) {
+            case AS_INT -> builder.longValue(exemplar.getAsInt());
+            case AS_DOUBLE -> builder.doubleValue(exemplar.getAsDouble());
+            case VALUE_NOT_SET -> {}
+        }
+        return builder.build();
     }
 
     static NumberDataPoint toProto(NumberPoint point) {
@@ -109,10 +120,10 @@ final class MetricPointMapper {
                 .setTimeUnixNano(point.epochNanos())
                 .setFlags(point.flags())
                 .addAllExemplars(exemplarsToProto(point.exemplars()));
-        switch (point.value()) {
-            case NumberPoint.LongValue(var value) -> builder.setAsInt(value);
-            case NumberPoint.DoubleValue(var value) -> builder.setAsDouble(value);
-            case null -> {}
+        switch (point.type()) {
+            case LONG -> builder.setAsInt(point.longValue());
+            case DOUBLE -> builder.setAsDouble(point.doubleValue());
+            case NONE -> {}
         }
         return builder.build();
     }
@@ -185,10 +196,10 @@ final class MetricPointMapper {
                 .setTimeUnixNano(exemplar.epochNanos())
                 .setSpanId(CommonMapper.bytes(exemplar.spanId()))
                 .setTraceId(CommonMapper.bytes(exemplar.traceId()));
-        switch (exemplar.value()) {
-            case NumberPoint.LongValue(var value) -> builder.setAsInt(value);
-            case NumberPoint.DoubleValue(var value) -> builder.setAsDouble(value);
-            case null -> {}
+        switch (exemplar.type()) {
+            case LONG -> builder.setAsInt(exemplar.longValue());
+            case DOUBLE -> builder.setAsDouble(exemplar.doubleValue());
+            case NONE -> {}
         }
         return builder.build();
     }

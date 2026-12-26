@@ -127,12 +127,7 @@ public record Metric(String name, String description, String unit, Data data, At
 
         /// Resolves a temporality from its protocol number, or [#UNSPECIFIED] for an unknown one.
         public static AggregationTemporality fromNumber(int number) {
-            for (var value : VALUES) {
-                if (value.number == number) {
-                    return value;
-                }
-            }
-            return UNSPECIFIED;
+            return number >= 0 && number < VALUES.length ? VALUES[number] : UNSPECIFIED;
         }
     }
 

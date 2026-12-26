@@ -32,8 +32,8 @@ class SignalTest {
         var scope = InstrumentationScope.of("library");
         var firstTraces = TracesData.of(checkout, scope, List.of(span("pay", "0102030405060708")));
         var secondTraces = TracesData.of(payments, scope, List.of(span("refund", "0807060504030201")));
-        var firstMetrics = MetricsData.of(checkout, scope, List.of(Metric.builder().name("requests").data(Metric.gauge(NumberPoint.of(Attributes.empty(), 10, NumberPoint.longValue(4)))).build()));
-        var secondMetrics = MetricsData.of(payments, scope, List.of(Metric.builder().name("refunds").data(Metric.gauge(NumberPoint.of(Attributes.empty(), 10, NumberPoint.longValue(2)))).build()));
+        var firstMetrics = MetricsData.of(checkout, scope, List.of(Metric.builder().name("requests").data(Metric.gauge(NumberPoint.of(Attributes.empty(), 10, 4L))).build()));
+        var secondMetrics = MetricsData.of(payments, scope, List.of(Metric.builder().name("refunds").data(Metric.gauge(NumberPoint.of(Attributes.empty(), 10, 2L))).build()));
         var firstLogs = LogsData.of(checkout, scope, List.of(LogRecord.builder().epochNanos(10).severity(LogRecord.Severity.INFO).body(AttributeValue.of("paid")).build()));
         var secondLogs = LogsData.of(payments, scope, List.of(LogRecord.builder().epochNanos(10).severity(LogRecord.Severity.WARN).body(AttributeValue.of("refunded")).build()));
         var firstProfiles = ProfilesData.of(checkout, scope, List.of(Profile.builder().profileId("01020304050607080102030405060708").epochNanos(10).build()));

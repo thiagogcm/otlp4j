@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.model;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
@@ -120,12 +119,7 @@ public record Span(
 
         /// Resolves a kind from its protocol number, or [#UNSPECIFIED] for an unknown one.
         public static Kind fromNumber(int number) {
-            for (var value : VALUES) {
-                if (value.number == number) {
-                    return value;
-                }
-            }
-            return UNSPECIFIED;
+            return number >= 0 && number < VALUES.length ? VALUES[number] : UNSPECIFIED;
         }
     }
 
@@ -175,12 +169,7 @@ public record Span(
 
             /// Resolves a status code from its protocol number, or [#UNSET] for an unknown one.
             public static Code fromNumber(int number) {
-                for (var value : VALUES) {
-                    if (value.number == number) {
-                        return value;
-                    }
-                }
-                return UNSET;
+                return number >= 0 && number < VALUES.length ? VALUES[number] : UNSET;
             }
         }
     }
@@ -199,9 +188,9 @@ public record Span(
         private long endEpochNanos;
         private Attributes attributes = Attributes.empty();
         private int droppedAttributesCount;
-        private final List<Event> events = new ArrayList<>();
+        private List<Event> events = List.of();
         private int droppedEventsCount;
-        private final List<Link> links = new ArrayList<>();
+        private List<Link> links = List.of();
         private int droppedLinksCount;
         private Status status = Status.UNSET;
 
@@ -288,14 +277,12 @@ public record Span(
         }
 
         public Builder events(List<Event> events) {
-            Objects.requireNonNull(events, "events");
-            this.events.clear();
-            this.events.addAll(events);
+            this.events = List.copyOf(events);
             return this;
         }
 
         public Builder addEvent(Event event) {
-            this.events.add(event);
+            events = Lists.append(events, event);
             return this;
         }
 
@@ -305,14 +292,12 @@ public record Span(
         }
 
         public Builder links(List<Link> links) {
-            Objects.requireNonNull(links, "links");
-            this.links.clear();
-            this.links.addAll(links);
+            this.links = List.copyOf(links);
             return this;
         }
 
         public Builder addLink(Link link) {
-            this.links.add(link);
+            links = Lists.append(links, link);
             return this;
         }
 

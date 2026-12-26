@@ -28,14 +28,9 @@ import io.opentelemetry.sdk.metrics.data.PointData;
 import io.opentelemetry.sdk.metrics.data.SummaryPointData;
 import java.util.Collection;
 import java.util.List;
-import java.util.OptionalDouble;
 import java.util.function.Function;
 
 final class SdkMetricsMapper {
-
-    // OTLP fields that the SDK does not expose.
-    private static final int NO_FLAGS = 0;
-    private static final double NO_ZERO_THRESHOLD = 0;
 
     private SdkMetricsMapper() {}
 
@@ -89,54 +84,59 @@ final class SdkMetricsMapper {
     }
 
     private static NumberPoint number(LongPointData point) {
-        return number(point, NumberPoint.longValue(point.getValue()));
+        return number((PointData) point).longValue(point.getValue()).build();
     }
 
     private static NumberPoint number(DoublePointData point) {
-        return number(point, NumberPoint.doubleValue(point.getValue()));
+        return number((PointData) point).doubleValue(point.getValue()).build();
     }
 
-    private static NumberPoint number(PointData point, NumberPoint.Value value) {
-        return new NumberPoint(
-                attributesOf(point.getAttributes()),
-                point.getStartEpochNanos(),
-                point.getEpochNanos(),
-                value,
-                NO_FLAGS,
-                exemplars(point));
+    private static NumberPoint.Builder number(PointData point) {
+        return NumberPoint.builder()
+                .attributes(attributesOf(point.getAttributes()))
+                .startEpochNanos(point.getStartEpochNanos())
+                .epochNanos(point.getEpochNanos())
+                .exemplars(exemplars(point));
     }
 
     private static HistogramPoint histogram(HistogramPointData point) {
-        return new HistogramPoint(
-                attributesOf(point.getAttributes()),
-                point.getStartEpochNanos(),
-                point.getEpochNanos(),
-                point.getCount(),
-                OptionalDouble.of(point.getSum()),
-                point.getCounts(),
-                point.getBoundaries(),
-                optional(point.hasMin(), point.getMin()),
-                optional(point.hasMax(), point.getMax()),
-                NO_FLAGS,
-                exemplars(point));
+        var builder = HistogramPoint.builder()
+                .attributes(attributesOf(point.getAttributes()))
+                .startEpochNanos(point.getStartEpochNanos())
+                .epochNanos(point.getEpochNanos())
+                .count(point.getCount())
+                .sum(point.getSum())
+                .bucketCounts(point.getCounts())
+                .explicitBounds(point.getBoundaries())
+                .exemplars(exemplars(point));
+        if (point.hasMin()) {
+            builder.min(point.getMin());
+        }
+        if (point.hasMax()) {
+            builder.max(point.getMax());
+        }
+        return builder.build();
     }
 
     private static ExponentialHistogramPoint exponentialHistogram(ExponentialHistogramPointData point) {
-        return new ExponentialHistogramPoint(
-                attributesOf(point.getAttributes()),
-                point.getStartEpochNanos(),
-                point.getEpochNanos(),
-                point.getCount(),
-                OptionalDouble.of(point.getSum()),
-                point.getScale(),
-                point.getZeroCount(),
-                buckets(point.getPositiveBuckets()),
-                buckets(point.getNegativeBuckets()),
-                optional(point.hasMin(), point.getMin()),
-                optional(point.hasMax(), point.getMax()),
-                NO_ZERO_THRESHOLD,
-                NO_FLAGS,
-                exemplars(point));
+        var builder = ExponentialHistogramPoint.builder()
+                .attributes(attributesOf(point.getAttributes()))
+                .startEpochNanos(point.getStartEpochNanos())
+                .epochNanos(point.getEpochNanos())
+                .count(point.getCount())
+                .sum(point.getSum())
+                .scale(point.getScale())
+                .zeroCount(point.getZeroCount())
+                .positive(buckets(point.getPositiveBuckets()))
+                .negative(buckets(point.getNegativeBuckets()))
+                .exemplars(exemplars(point));
+        if (point.hasMin()) {
+            builder.min(point.getMin());
+        }
+        if (point.hasMax()) {
+            builder.max(point.getMax());
+        }
+        return builder.build();
     }
 
     private static ExponentialHistogramPoint.Buckets buckets(ExponentialHistogramBuckets buckets) {
@@ -144,7 +144,7 @@ final class SdkMetricsMapper {
     }
 
     private static SummaryPoint summary(SummaryPointData point) {
-        return new SummaryPoint(
+        return SummaryPoint.of(
                 attributesOf(point.getAttributes()),
                 point.getStartEpochNanos(),
                 point.getEpochNanos(),
@@ -152,8 +152,7 @@ final class SdkMetricsMapper {
                 point.getSum(),
                 point.getValues().stream()
                         .map(value -> new SummaryPoint.Quantile(value.getQuantile(), value.getValue()))
-                        .toList(),
-                NO_FLAGS);
+                        .toList());
     }
 
     private static List<Exemplar> exemplars(PointData point) {
@@ -161,23 +160,18 @@ final class SdkMetricsMapper {
     }
 
     private static Exemplar exemplar(ExemplarData exemplar) {
-        var value = switch (exemplar) {
-            case LongExemplarData number -> NumberPoint.longValue(number.getValue());
-            case DoubleExemplarData number -> NumberPoint.doubleValue(number.getValue());
+        var context = exemplar.getSpanContext();
+        var builder = Exemplar.builder()
+                .filteredAttributes(attributesOf(exemplar.getFilteredAttributes()))
+                .epochNanos(exemplar.getEpochNanos())
+                .spanId(spanId(context))
+                .traceId(traceId(context));
+        return switch (exemplar) {
+            case LongExemplarData number -> builder.longValue(number.getValue()).build();
+            case DoubleExemplarData number -> builder.doubleValue(number.getValue()).build();
             default -> throw new IllegalArgumentException(
                     "Unsupported OpenTelemetry exemplar type: " + exemplar.getClass().getName());
         };
-        var context = exemplar.getSpanContext();
-        return new Exemplar(
-                attributesOf(exemplar.getFilteredAttributes()),
-                exemplar.getEpochNanos(),
-                value,
-                spanId(context),
-                traceId(context));
-    }
-
-    private static OptionalDouble optional(boolean present, double value) {
-        return present ? OptionalDouble.of(value) : OptionalDouble.empty();
     }
 
     private static Metric.AggregationTemporality temporality(AggregationTemporality temporality) {
