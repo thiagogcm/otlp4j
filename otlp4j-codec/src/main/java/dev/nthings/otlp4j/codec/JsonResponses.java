@@ -7,7 +7,7 @@ import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.json.JsonFactory;
 
 /// Builds the messages that answer an OTLP/JSON request.
-public final class JsonResponses {
+final class JsonResponses {
 
     private static final JsonFactory JSON = new JsonFactory();
 
@@ -32,7 +32,7 @@ public final class JsonResponses {
     /// Builds the `google.rpc.Status` message of an error.
     ///
     /// @param code the gRPC status code
-    public static byte[] status(int code, String message) {
+    static byte[] status(int code, String message) {
         return object(status -> status
                 .writeNumberProperty("code", code)
                 .writeStringProperty("message", message));

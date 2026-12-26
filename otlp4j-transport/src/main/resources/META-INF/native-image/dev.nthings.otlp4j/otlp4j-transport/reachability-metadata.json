@@ -1,9 +1,6 @@
 {
   "reflection": [
-    { "type": "com.google.protobuf.Duration", "allPublicMethods": true },
-    { "type": "com.google.protobuf.Duration$Builder", "allPublicMethods": true },
     { "type": "java.util.concurrent.atomic.LongAdder", "methods": [{ "name": "<init>", "parameterTypes": [] }, { "name": "add", "parameterTypes": ["long"] }] },
-    { "type": "com.google.protobuf.ExtensionRegistry", "methods": [{ "name": "getEmptyRegistry", "parameterTypes": [] }] },
     { "type": "io.grpc.internal.JndiResourceResolverFactory", "methods": [{ "name": "<init>", "parameterTypes": [] }] },
     { "type": "java.nio.channels.spi.SelectorProvider" },
     { "type": "io.netty.util.ReferenceCountUtil" },

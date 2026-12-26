@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
 /// the OTLP specification. The same decision classifies the failure for the caller once no attempt is left.
 final class RetryRules {
 
-    /// `RESOURCE_EXHAUSTED` also needs a [com.google.rpc.RetryInfo]: without one, the client cannot
+    /// `RESOURCE_EXHAUSTED` also needs a `google.rpc.RetryInfo`: without one, the client cannot
     /// tell an overloaded server from a request that is too large.
     private static final Set<Status.Code> RETRYABLE_GRPC = Set.of(
             Status.Code.CANCELLED, Status.Code.DEADLINE_EXCEEDED, Status.Code.RESOURCE_EXHAUSTED,

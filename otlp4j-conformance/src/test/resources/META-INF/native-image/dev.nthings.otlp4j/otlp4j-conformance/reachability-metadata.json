@@ -1,0 +1,7 @@
+{
+  "reflection": [
+    { "type": "com.google.protobuf.Duration", "allPublicMethods": true },
+    { "type": "com.google.protobuf.Duration$Builder", "allPublicMethods": true },
+    { "type": "com.google.protobuf.ExtensionRegistry", "methods": [{ "name": "getEmptyRegistry", "parameterTypes": [] }] }
+  ]
+}

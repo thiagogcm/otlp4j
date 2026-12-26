@@ -20,8 +20,7 @@
         <maven.javadoc.skip>true</maven.javadoc.skip>
     </properties>
 
-    <!-- No module-info.java: the benchmarks read the generated OTLP classes, which otlp4j-proto exports only to
-         the codec and the transport. -->
+    <!-- No module-info.java: the benchmarks call the codec, which is exported only to the transport. -->
     <dependencies>
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
@@ -30,10 +29,6 @@
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-codec</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>dev.nthings.otlp4j</groupId>
-            <artifactId>otlp4j-proto</artifactId>
         </dependency>
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
@@ -50,10 +45,6 @@
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-testing</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.google.protobuf</groupId>
-            <artifactId>protobuf-java</artifactId>
         </dependency>
         <dependency>
             <groupId>io.grpc</groupId>

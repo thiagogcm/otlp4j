@@ -8,7 +8,7 @@ import java.util.Arrays;
 
 /// Writes protobuf's wire format into an array that grows as needed.
 ///
-/// Unlike [com.google.protobuf.CodedOutputStream], it takes text as characters, straight from the buffer
+/// Unlike the `CodedOutputStream` of the protobuf library, it takes text as characters, straight from the buffer
 /// of a parser, and a message whose length is not known before it is written. The length goes in front of the
 /// message, so room is left for it, and the message is moved when it turns out to take more or less. That is rare,
 /// because messages of one kind are mostly about as long as each other.

@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
-import com.google.rpc.Status;
-import dev.nthings.otlp4j.codec.JsonResponses;
+import dev.nthings.otlp4j.codec.RpcStatus;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.transport.internal.protocol.OtlpHttpPaths;
 import dev.nthings.otlp4j.transport.internal.server.ExportEndpoint.Reply;
@@ -22,7 +21,7 @@ import org.slf4j.LoggerFactory;
 
 /// What to answer an OTLP/HTTP request.
 ///
-/// @param body       encodes the OTLP response, or the [Status] message of an error
+/// @param body       encodes the OTLP response, or the [RpcStatus] of an error
 /// @param retryAfter the wait to ask of the client, or null for none
 record HttpAnswer(HttpResponseStatus status, Function<WireEncoding, byte[]> body, @Nullable Duration retryAfter) {
 
@@ -64,10 +63,7 @@ record HttpAnswer(HttpResponseStatus status, Function<WireEncoding, byte[]> body
             case 503 -> Code.UNAVAILABLE;
             default -> Code.UNKNOWN;
         };
-        return new HttpAnswer(status, encoding -> switch (encoding) {
-            case PROTOBUF -> Status.newBuilder().setCode(code.value()).setMessage(message).build().toByteArray();
-            case JSON -> JsonResponses.status(code.value(), message);
-        }, retryAfter);
+        return new HttpAnswer(status, new RpcStatus(code.value(), message)::encode, retryAfter);
     }
 
     FullHttpResponse response(WireEncoding encoding, boolean keepAlive) {

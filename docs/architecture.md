@@ -14,8 +14,8 @@ Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where th
 | `otlp4j-transport`     | OTLP receivers and exporters                                                                      | Exchange telemetry over gRPC or HTTP                                          |
 | `otlp4j-components`    | Built-in processors and the span metrics connector                                                | Add configured processing stages                                              |
 | `otlp4j-opentelemetry` | Adapters for the official Java SDK's exporters, and for the metrics and spans of a gateway        | Feed local inputs from instrumentation; [observe a gateway](observability.md) |
-| `otlp4j-codec`         | Domain/protobuf conversion, OTLP/JSON decoding, and wire-payload reuse                            | Internal implementation dependency                                            |
-| `otlp4j-proto`         | Generated protobuf messages and gRPC services                                                     | Internal implementation dependency                                            |
+| `otlp4j-codec`         | Conversion between the model and OTLP in protobuf or JSON, and wire-payload reuse                 | Internal implementation dependency                                            |
+| `otlp4j-proto`         | Generated protobuf messages and gRPC services                                                     | Reference in the tests of the other modules                                   |
 | `otlp4j-samples`       | Runnable examples and their tests                                                                 | Learn and exercise complete flows                                             |
 | `otlp4j-testing`       | Telemetry fixtures, TLS certificates, and recording metrics                                       | Repository test support                                                       |
 | `otlp4j-conformance`   | Tests of whole gateways and exporters against other OTLP clients and servers                      | Verify wire behavior, on the JVM and as a native image                        |
@@ -36,16 +36,14 @@ flowchart TD
     Components --> Core
     Transport --> Core
     Transport --> Codec[codec]
-    Transport --> Proto[proto]
     Bridge --> Core
     Bridge --> SDK[OpenTelemetry Java SDK]
     Codec --> Core
-    Codec --> Proto
     Core --> Model[model]
     Codec --> Model
 ```
 
-The model and core have no protobuf, network, service, or official SDK dependency. The service depends only on core. Every module that runs components logs through SLF4J, the one third-party library that core and service need at run time.
+The model and core have no network, service, or official SDK dependency. The service depends only on core. The codec reads and writes the wire format of protobuf itself, so no module needs the protobuf library at run time. The tests compare the codec with that library and with the classes it generates from the OTLP schema, which `otlp4j-proto` holds. Every module that runs components logs through SLF4J, the one third-party library that core and service need at run time.
 
 ## Composition and execution
 
@@ -122,7 +120,7 @@ Profiles follow the same rules outside the queue, with one more step in each con
 
 ## JPMS encapsulation
 
-The codec is exported only to the transport. The generated messages are exported only to the codec, and the generated services to both. Applications cannot use any of them.
+The codec is exported only to the transport. Applications cannot use it.
 
 The optional SDK bridge exports the official SDK interfaces that appear in its public adapter signatures. Applications that do not use the bridge do not need those SDK dependencies.
 

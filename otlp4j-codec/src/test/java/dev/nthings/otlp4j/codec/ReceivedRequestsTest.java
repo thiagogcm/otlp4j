@@ -127,7 +127,7 @@ class ReceivedRequestsTest {
             assertThat(ExportRequests.decode(Signal.TRACES, bytes, WireEncoding.PROTOBUF).itemCount()).isZero();
         } else {
             assertThatThrownBy(() -> ExportRequests.decode(Signal.TRACES, bytes, WireEncoding.PROTOBUF))
-                    .isInstanceOf(InvalidRequestException.class)
+                    .isInstanceOf(InvalidMessageException.class)
                     .hasMessage(problem);
         }
     }
@@ -197,7 +197,7 @@ class ReceivedRequestsTest {
         } catch (InvalidProtocolBufferException e) {
             assertThatThrownBy(() -> ExportRequests.decode(signal, bytes, WireEncoding.PROTOBUF))
                     .as("%s, which protobuf refuses with: %s", HexFormat.of().formatHex(bytes), e.getMessage())
-                    .isInstanceOf(InvalidRequestException.class);
+                    .isInstanceOf(InvalidMessageException.class);
             return;
         }
         var payload = ExportRequests.decode(signal, bytes, WireEncoding.PROTOBUF);

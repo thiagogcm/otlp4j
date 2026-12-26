@@ -1,7 +1,7 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
-import com.google.protobuf.InvalidProtocolBufferException;
 import dev.nthings.otlp4j.codec.ExportResponses;
+import dev.nthings.otlp4j.codec.InvalidMessageException;
 import dev.nthings.otlp4j.codec.WireBytes;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.signal.Signal;
@@ -179,7 +179,7 @@ final class GrpcWire implements Wire {
     private static Outcome settled(Request request, byte[] response) {
         try {
             return new Outcome.Settled(ExportResponses.decode(response));
-        } catch (InvalidProtocolBufferException e) {
+        } catch (InvalidMessageException e) {
             // The endpoint has the data, so another attempt would only duplicate it.
             return new Outcome.Failed(RetryRules.Decision.PERMANENT,
                     "OTLP/gRPC export returned an unreadable response: " + e.getMessage(), e);

@@ -15,8 +15,7 @@
     <description>Tests of whole gateways and exporters over real connections, against OTLP clients and
         servers that share no code with otlp4j. They also run as a GraalVM native image.</description>
 
-    <!-- No module-info.java: the tests read the generated OTLP classes, which otlp4j-proto exports only to
-         the codec and the transport. -->
+    <!-- No module-info.java: the tests read the generated OTLP classes, which are in no module. -->
     <dependencies>
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>

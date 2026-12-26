@@ -1,8 +1,8 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
-import com.google.protobuf.InvalidProtocolBufferException;
-import com.google.rpc.Status;
 import dev.nthings.otlp4j.codec.ExportResponses;
+import dev.nthings.otlp4j.codec.InvalidMessageException;
+import dev.nthings.otlp4j.codec.RpcStatus;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.transport.internal.client.Wire.Outcome;
@@ -42,7 +42,7 @@ record HttpExchange(Wire.Request request, FullHttpRequest message, boolean respe
         }
         try {
             return new Outcome.Settled(ExportResponses.decode(body));
-        } catch (InvalidProtocolBufferException e) {
+        } catch (InvalidMessageException e) {
             // The endpoint has the data, so another attempt would only duplicate it.
             return new Outcome.Failed(RetryRules.Decision.PERMANENT,
                     "OTLP/HTTP export returned HTTP " + code + " with an unreadable response: " + e.getMessage(), e);
@@ -58,14 +58,14 @@ record HttpExchange(Wire.Request request, FullHttpRequest message, boolean respe
                         "OTLP/HTTP export failed in transit: " + failure, failure));
     }
 
-    /// The explanation in an error response, which is a [Status] message from an OTLP endpoint and may be
+    /// The explanation in an error response, which is an [RpcStatus] from an OTLP endpoint and may be
     /// plain text from anything in front of it.
     private static String reason(byte[] body) {
         var reason = new String(body, StandardCharsets.UTF_8).strip();
         try {
-            var message = Status.parseFrom(body).getMessage();
+            var message = RpcStatus.decode(body).message();
             reason = message.isBlank() ? reason : message;
-        } catch (InvalidProtocolBufferException e) {
+        } catch (InvalidMessageException e) {
             // Plain text.
         }
         return reason.isEmpty() ? "" : " - " + reason;

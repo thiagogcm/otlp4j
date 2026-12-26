@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
-import com.google.rpc.Status;
+import dev.nthings.otlp4j.codec.RpcStatus;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
 import dev.nthings.otlp4j.transport.internal.server.ExportEndpoint.Reply;
 import io.netty.bootstrap.ServerBootstrap;
@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 /// | None within the time limit | `503` |
 ///
 /// Requests this receiver does not serve get `404`, `405` or `415`, and an oversized one `413`. Every
-/// error carries a [Status] message, as OTLP/HTTP requires. Requests run on virtual threads, so neither a
+/// error carries an [RpcStatus], as OTLP/HTTP requires. Requests run on virtual threads, so neither a
 /// blocking consumer nor a large parse holds up a connection's event loop.
 final class HttpServer implements WireServer {
 

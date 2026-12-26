@@ -14,9 +14,9 @@ public final class ExportRequests {
     /// Checks a received request. Its payload is sent on as the bytes that arrived, unless a component changes its
     /// data. It keeps `request`, which the caller hands over.
     ///
-    /// @throws InvalidRequestException when `request` is not an export request of `signal` in `encoding`
+    /// @throws InvalidMessageException when `request` is not an export request of `signal` in `encoding`
     public static <T extends SignalData> Payload<T> decode(Signal<T> signal, byte[] request, WireEncoding encoding)
-            throws InvalidRequestException {
+            throws InvalidMessageException {
         var codec = RequestCodecs.of(signal);
         var protobuf = switch (encoding) {
             case PROTOBUF -> WireBytes.of(request);
@@ -25,7 +25,7 @@ public final class ExportRequests {
         try {
             return new ReceivedRequestPayload<>(codec, WireValidator.check(protobuf, codec.type()));
         } catch (MalformedMessageException e) {
-            throw new InvalidRequestException(e.getMessage(), e);
+            throw new InvalidMessageException(e.getMessage(), e);
         }
     }
 

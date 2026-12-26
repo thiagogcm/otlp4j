@@ -12,8 +12,8 @@
 
     <artifactId>otlp4j-proto</artifactId>
     <name>otlp4j-proto</name>
-    <description>The OTLP messages and gRPC services, generated from opentelemetry-proto. Internal to otlp4j: only
-        its codec and transport can read the packages.</description>
+    <description>The OTLP messages and gRPC services, generated from opentelemetry-proto. Only tests use them, to
+        check otlp4j against the protobuf library.</description>
 
     <properties>
         <maven.javadoc.skip>true</maven.javadoc.skip>

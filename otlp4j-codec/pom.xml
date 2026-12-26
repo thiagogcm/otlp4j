@@ -12,8 +12,8 @@
 
     <artifactId>otlp4j-codec</artifactId>
     <name>otlp4j-codec</name>
-    <description>Conversion between the otlp4j domain model and the generated OTLP protobuf messages. Internal to
-        otlp4j: only its own modules can read the package.</description>
+    <description>Conversion between the otlp4j domain model and the messages of OTLP, in binary protobuf and in JSON.
+        Internal to otlp4j: only its own modules can read the package.</description>
 
     <properties>
         <!-- No package that applications can read, so no Javadoc. -->
@@ -27,10 +27,6 @@
         </dependency>
         <dependency>
             <groupId>dev.nthings.otlp4j</groupId>
-            <artifactId>otlp4j-proto</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>dev.nthings.otlp4j</groupId>
             <artifactId>otlp4j-core</artifactId>
         </dependency>
         <dependency>
@@ -38,7 +34,18 @@
             <artifactId>jackson-core</artifactId>
         </dependency>
 
-        <!-- Writes the JSON that the OTLP/JSON tests read. -->
+        <!-- The protobuf library, with which the tests compare the codec. It also writes the JSON that the OTLP/JSON
+             tests read. -->
+        <dependency>
+            <groupId>dev.nthings.otlp4j</groupId>
+            <artifactId>otlp4j-proto</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.google.api.grpc</groupId>
+            <artifactId>proto-google-common-protos</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java-util</artifactId>

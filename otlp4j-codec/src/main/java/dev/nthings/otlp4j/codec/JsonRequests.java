@@ -58,8 +58,8 @@ final class JsonRequests {
     /// @param json the message as UTF-8 JSON
     /// @param type the type of the message
     /// @return the message in binary protobuf
-    /// @throws InvalidRequestException when `json` is not such a message
-    static WireBytes toProtobuf(byte[] json, MessageType type) throws InvalidRequestException {
+    /// @throws InvalidMessageException when `json` is not such a message
+    static WireBytes toProtobuf(byte[] json, MessageType type) throws InvalidMessageException {
         // Protobuf takes about half as many bytes as the same message in JSON.
         var out = new ProtobufWriter(json.length / 2);
         try (var in = JSON.createParser(ObjectReadContext.empty(), json)) {
@@ -71,12 +71,12 @@ final class JsonRequests {
                 }
             } catch (JacksonException e) {
                 var location = in.currentLocation();
-                throw new InvalidRequestException("invalid JSON at line %d, column %d"
+                throw new InvalidMessageException("invalid JSON at line %d, column %d"
                         .formatted(location.getLineNr(), location.getColumnNr()), e);
             } catch (IllegalArgumentException e) {
                 // The path is a JSON Pointer (RFC 6901), which is empty for the document itself.
                 var path = in.streamReadContext().pathAsPointer().toString();
-                throw new InvalidRequestException(
+                throw new InvalidMessageException(
                         path.isEmpty() ? e.getMessage() : e.getMessage() + " at " + path, e);
             }
         }

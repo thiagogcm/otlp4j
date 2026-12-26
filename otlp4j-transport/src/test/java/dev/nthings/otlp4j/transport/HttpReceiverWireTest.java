@@ -7,8 +7,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import com.google.rpc.Status;
 import dev.nthings.otlp4j.codec.ExportRequests;
+import dev.nthings.otlp4j.codec.RpcStatus;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -142,7 +142,7 @@ class HttpReceiverWireTest {
 
             var refused = client.receive();
             assertThat(refused.status()).isEqualTo(413);
-            assertThat(Status.parseFrom(refused.body()).getMessage()).contains("1000 bytes");
+            assertThat(RpcStatus.decode(refused.body()).message()).contains("1000 bytes");
             assertThat(client.receive().status()).isEqualTo(200);
         }
     }
@@ -248,7 +248,7 @@ class HttpReceiverWireTest {
 
             var refused = client.receive();
             assertThat(refused.status()).isEqualTo(400);
-            assertThat(Status.parseFrom(refused.body()).getMessage()).contains("otlp-profiles-development-version");
+            assertThat(RpcStatus.decode(refused.body()).message()).contains("otlp-profiles-development-version");
         }
     }
 
