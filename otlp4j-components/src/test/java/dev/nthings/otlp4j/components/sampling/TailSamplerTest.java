@@ -212,11 +212,12 @@ class TailSamplerTest {
             }
         });
         delivering.await();
+        // Before the sender gives up, because the sampler may deliver on its own from then on.
+        delivered.clear();
+        destination = DeliveryResult::accepted;
         sender.interrupt();
         sender.join();
 
-        delivered.clear();
-        destination = DeliveryResult::accepted;
         gateway.close();
         assertThat(accepted).isNotEmpty();
         assertThat(deliveredNames()).containsExactlyInAnyOrderElementsOf(accepted);
