@@ -5,7 +5,6 @@ import dev.nthings.otlp4j.model.Attributes;
 import io.opentelemetry.api.common.KeyValue;
 import io.opentelemetry.api.common.Value;
 import java.nio.ByteBuffer;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -19,9 +18,9 @@ final class SdkValues {
         if (sdkAttributes.isEmpty()) {
             return Attributes.empty();
         }
-        var values = LinkedHashMap.<String, AttributeValue>newLinkedHashMap(sdkAttributes.size());
+        var values = Attributes.builder();
         sdkAttributes.forEach((key, value) -> values.put(key.getKey(), attributeValueOf(value)));
-        return Attributes.of(values);
+        return values.build();
     }
 
     private static AttributeValue attributeValueOf(Object value) {
@@ -47,11 +46,11 @@ final class SdkValues {
             case ARRAY -> AttributeValue.of(
                     ((List<Value<?>>) value.getValue()).stream().map(SdkValues::valueOf).toList());
             case KEY_VALUE_LIST -> {
-                var values = new LinkedHashMap<String, AttributeValue>();
+                var values = Attributes.builder();
                 for (var entry : (List<KeyValue>) value.getValue()) {
                     values.put(entry.getKey(), valueOf(entry.getValue()));
                 }
-                yield AttributeValue.of(values);
+                yield AttributeValue.of(values.build());
             }
             case EMPTY -> AttributeValue.empty();
         };

@@ -18,7 +18,6 @@ import io.opentelemetry.sdk.profiles.data.ValueTypeData;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
@@ -163,7 +162,7 @@ final class SdkProfilesMapper {
     }
 
     private AttributeSet readAttributes(List<Integer> indices) {
-        var values = new LinkedHashMap<String, AttributeValue>(indices.size());
+        var values = Attributes.builder();
         var units = new HashMap<String, String>();
         for (int index : indices) {
             if (index != 0) {
@@ -174,7 +173,7 @@ final class SdkProfilesMapper {
             }
         }
         units.values().removeIf(String::isEmpty);
-        return new AttributeSet(Attributes.of(values), Profile.immutableUnits(units));
+        return new AttributeSet(values.build(), Profile.immutableUnits(units));
     }
 
     private static <V> V resolve(Map<Integer, V> resolved, int index, V zero, IntFunction<V> read) {

@@ -12,8 +12,8 @@ import java.util.Map;
 
 /// Makes equal strings of one request one object, and estimates the heap that each of its traces takes.
 ///
-/// Decoding gives every span its own copy of every attribute key and value, which are most of the heap that a span
-/// takes. The estimate assumes a 64-bit JVM with compressed pointers and strings in Latin-1.
+/// Decoding gives every span its own copy of every attribute value, and shares keys and names only as far as a small
+/// cache reaches. These strings are most of the heap that a span takes. The estimate assumes a 64-bit JVM with compressed pointers and strings in Latin-1.
 final class SpanCompactor {
 
     /// The heap that something takes.
