@@ -50,6 +50,11 @@ final class ReceivedRequestPayload<T extends SignalData> implements Payload<T> {
         return data.isComputed() && replacement == data.get() ? this : new DomainRequestPayload<>(mapper, replacement);
     }
 
+    @Override
+    public List<Payload<T>> splitEncoded(long maxBytes) {
+        return encoded.splitEncoded(maxBytes);
+    }
+
     /// The request alone, without what has been decoded of it.
     EncodedRequestPayload<T> encoded() {
         return encoded;

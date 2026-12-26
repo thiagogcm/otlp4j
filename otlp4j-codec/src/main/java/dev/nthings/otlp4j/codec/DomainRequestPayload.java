@@ -45,6 +45,11 @@ final class DomainRequestPayload<T extends SignalData> implements Payload<T> {
         return replacement == data ? this : new DomainRequestPayload<>(mapper, replacement);
     }
 
+    @Override
+    public List<Payload<T>> splitEncoded(long maxBytes) {
+        return encoded().splitEncoded(maxBytes);
+    }
+
     EncodedRequestPayload<T> encoded() {
         return encoded.get();
     }

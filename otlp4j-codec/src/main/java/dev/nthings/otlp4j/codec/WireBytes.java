@@ -36,6 +36,11 @@ public final class WireBytes {
         return new WireBytes(array, offset, size);
     }
 
+    /// A copy of `array` from the index `from` up to `to`.
+    static WireBytes copyOf(byte[] array, int from, int to) {
+        return of(Arrays.copyOfRange(array, from, to));
+    }
+
     /// The remaining bytes of `buffer`, which the caller hands over. They are copied only from a buffer that does not
     /// give access to its array.
     static WireBytes of(ByteBuffer buffer) {

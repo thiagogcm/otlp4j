@@ -83,6 +83,21 @@ final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
         return new EncodedRequestPayload<>(mapper, WireBytes.of(joined), items);
     }
 
+    @Override
+    public List<Payload<T>> splitEncoded(long maxBytes) {
+        if (!mapper.concatenates() || bytes.size() <= maxBytes) {
+            return List.of(this);
+        }
+        var parts = new ArrayList<Payload<T>>();
+        for (var part : RequestScanner.split(bytes, maxBytes)) {
+            var items = mapper.itemCount(part);
+            if (items > 0) {
+                parts.add(new EncodedRequestPayload<>(mapper, part, items));
+            }
+        }
+        return parts;
+    }
+
     private <V> V read(Function<WireBytes, V> reader) {
         try {
             return reader.apply(bytes);

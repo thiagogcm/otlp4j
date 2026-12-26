@@ -14,6 +14,7 @@ import dev.nthings.otlp4j.model.LogRecord;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
@@ -22,12 +23,14 @@ import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
 import io.opentelemetry.proto.profiles.v1development.Sample;
 import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
 import java.util.List;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("Encoded payload")
 class EncodedRequestPayloadTest {
@@ -77,6 +80,38 @@ class EncodedRequestPayloadTest {
 
         assertThat(ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(merged).toByteArray()).getResourceSpansList())
                 .containsExactly(request.getResourceSpans(0), extended.getResourceSpans(0));
+    }
+
+    @ParameterizedTest(name = "at most {0} bytes")
+    @ValueSource(longs = {1, 400, 1_000, 5_000, 1_000_000})
+    @DisplayName("splitting cuts between the resource groups and keeps every byte")
+    void splitsBetweenResources(long maxBytes) {
+        var whole = ExportRequests.encoded(Payload.of(new TracesData(IntStream.range(0, 20)
+                .mapToObj(i -> Fixtures.traceData(Fixtures.span("span-" + i, Span.Kind.SERVER)))
+                .flatMap(traces -> traces.resourceSpans().stream()).toList())));
+
+        var parts = whole.splitEncoded(maxBytes);
+
+        assertThat(parts).allSatisfy(part -> assertThat(part.data().resourceSpans().size() == 1
+                || ExportRequests.size(part) <= maxBytes).isTrue());
+        assertThat(parts).hasSizeLessThanOrEqualTo(Math.toIntExact(1 + 2 * ExportRequests.size(whole) / maxBytes));
+        assertThat(parts.stream().mapToLong(Payload::itemCount).sum()).isEqualTo(20);
+        assertThat(ExportRequests.bytes(parts.getFirst().mergedWith(parts.subList(1, parts.size()))))
+                .isEqualTo(ExportRequests.bytes(whole));
+    }
+
+    @Test
+    @DisplayName("splitting leaves out resource groups without telemetry, and profiles as they share a dictionary")
+    void whatSplittingLeaves() {
+        var spans = Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER)).resourceSpans().getFirst();
+        var empty = new TracesData.ResourceSpans(spans.resource(), "", List.of());
+        var traces = ExportRequests.encoded(Payload.of(new TracesData(List.of(spans, empty, spans))));
+        assertThat(traces.splitEncoded(1)).extracting(Payload::itemCount).containsExactly(1L, 1L);
+
+        var profile = Fixtures.profilesData(Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock"));
+        var profiles = ExportRequests.encoded(
+                Payload.of(Signal.PROFILES.merge(List.of(profile, profile))));
+        assertThat(profiles.splitEncoded(1)).containsExactly(profiles);
     }
 
     @Test

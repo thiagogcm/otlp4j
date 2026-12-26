@@ -102,6 +102,23 @@ final class RequestScanner {
         return List.copyOf(result);
     }
 
+    /// Cuts a request between its resource groups into requests of at most `maxBytes`, or of a single group. Each is a
+    /// copy, so that one that is kept for long does not hold on to all of them.
+    static List<WireBytes> split(WireBytes request, long maxBytes) {
+        var parts = new ArrayList<WireBytes>();
+        var in = new WireReader(request);
+        var start = in.position();
+        for (var from = start; in.hasMore(); from = in.position()) {
+            in.skip(in.tag());
+            if (in.position() - start > maxBytes && from > start) {
+                parts.add(WireBytes.copyOf(request.array(), start, from));
+                start = from;
+            }
+        }
+        parts.add(WireBytes.copyOf(request.array(), start, in.position()));
+        return parts;
+    }
+
     /// The string table in the dictionary of a profiles request, which is not looked for until something refers to it.
     /// A reference outside it reads as absent, because a request that is only passed on must not fail for one.
     private static final class DictionaryStrings implements StringTable {

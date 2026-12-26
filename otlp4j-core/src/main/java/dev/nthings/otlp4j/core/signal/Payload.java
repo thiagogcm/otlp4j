@@ -43,4 +43,12 @@ public interface Payload<T extends SignalData> {
         }
         return withData(signal().merge(batches));
     }
+
+    /// Divides the resource groups among payloads that take at most `maxBytes` each when encoded, as long as that takes
+    /// no decoding. A part with a single resource group may take more.
+    ///
+    /// @return the parts in order, without groups that have no items, or this payload alone
+    default List<Payload<T>> splitEncoded(long maxBytes) {
+        return List.of(this);
+    }
 }

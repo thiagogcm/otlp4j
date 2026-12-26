@@ -8,7 +8,10 @@ import java.util.List;
 
 /// Splits a payload into parts that weigh at most `maxBytes` each.
 ///
-/// The signal's own lossless splitter cuts by item count, so a part's weight is only known once it is
+/// An encoded payload is first cut between its resource groups, which takes no decoding. Only what is still too
+/// heavy is cut within a group.
+///
+/// The signal's own lossless splitter does that by item count, so a part's weight is only known once it is
 /// weighed, which can mean encoding it. A cut therefore aims at the item count the payload's weight
 /// suggests would fit, which saves the encodes that repeated halving would spend on the same items, and
 /// recurses into any part that is still too heavy. It never aims above half, because a part can weigh
@@ -31,14 +34,26 @@ record PayloadSplitter<T extends SignalData>(long maxBytes, PayloadSizer<T> size
         if (whole.bytes() <= maxBytes || whole.items() <= 1) {
             return List.of(whole);
         }
+        var groups = whole.payload().splitEncoded(maxBytes);
+        if (groups.size() <= 1) {
+            return splitItems(whole);
+        }
+        var parts = new ArrayList<WeighedPayload<T>>();
+        for (var group : groups) {
+            parts.addAll(splitItems(sizer.weigh(group)));
+        }
+        return List.copyOf(parts);
+    }
+
+    private List<WeighedPayload<T>> splitItems(WeighedPayload<T> whole) {
         var parts = new ArrayList<WeighedPayload<T>>();
         var budget = whole.bytes() > Long.MAX_VALUE / MAX_SPLIT_COST ? Long.MAX_VALUE : whole.bytes() * MAX_SPLIT_COST;
-        return split(whole, budget, parts) < 0 ? List.of(whole) : List.copyOf(parts);
+        return splitItems(whole, budget, parts) < 0 ? List.of(whole) : List.copyOf(parts);
     }
 
     /// Adds the parts of `candidate` to `parts` and returns the weight left to spend, negative once the
     /// split has cost too much.
-    private long split(WeighedPayload<T> candidate, long budget, List<WeighedPayload<T>> parts) {
+    private long splitItems(WeighedPayload<T> candidate, long budget, List<WeighedPayload<T>> parts) {
         var items = candidate.items();
         if (candidate.bytes() <= maxBytes || items <= 1) {
             parts.add(candidate);
@@ -49,7 +64,7 @@ record PayloadSplitter<T extends SignalData>(long maxBytes, PayloadSizer<T> size
         var remaining = budget;
         for (var data : payload.signal().split(payload.data(), Math.clamp(fitting, 1, items / 2))) {
             var part = sizer.weigh(payload.withData(data));
-            remaining = remaining < part.bytes() ? -1 : split(part, remaining - part.bytes(), parts);
+            remaining = remaining < part.bytes() ? -1 : splitItems(part, remaining - part.bytes(), parts);
             if (remaining < 0) {
                 return remaining;
             }
