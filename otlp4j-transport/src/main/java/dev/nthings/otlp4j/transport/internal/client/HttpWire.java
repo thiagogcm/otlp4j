@@ -117,13 +117,14 @@ final class HttpWire implements Wire {
 
     private FullHttpRequest message(Request request) {
         var message = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.POST,
-                basePath + OtlpHttpPaths.of(request.signal()), Unpooled.wrappedBuffer(request.body()));
+                basePath + OtlpHttpPaths.of(request.signal()), 
+                Unpooled.wrappedBuffer(request.body().array(), request.body().offset(), request.body().size()));
         message.headers().set(HttpHeaderNames.USER_AGENT, USER_AGENT);
         request.headers().forEach(message.headers()::set);
         message.headers()
                 .set(HttpHeaderNames.HOST, authority)
                 .set(HttpHeaderNames.CONTENT_TYPE, OtlpHttpPaths.contentType(WireEncoding.PROTOBUF))
-                .setInt(HttpHeaderNames.CONTENT_LENGTH, request.body().length);
+                .setInt(HttpHeaderNames.CONTENT_LENGTH, request.body().size());
         if (gzip) {
             message.headers().set(HttpHeaderNames.CONTENT_ENCODING, HttpHeaderValues.GZIP);
         }

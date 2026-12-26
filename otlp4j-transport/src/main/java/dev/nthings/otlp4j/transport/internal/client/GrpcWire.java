@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.transport.internal.client;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import dev.nthings.otlp4j.codec.ExportResponses;
+import dev.nthings.otlp4j.codec.WireBytes;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.transport.Compression;
@@ -11,6 +12,9 @@ import io.grpc.CallOptions;
 import io.grpc.ClientCall;
 import io.grpc.Compressor;
 import io.grpc.CompressorRegistry;
+import io.grpc.ConnectivityState;
+import io.grpc.Drainable;
+import io.grpc.KnownLength;
 import io.grpc.ManagedChannel;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
@@ -33,10 +37,22 @@ import java.util.concurrent.TimeUnit;
 /// OTLP/gRPC on a grpc-java channel, whose one connection carries every request.
 final class GrpcWire implements Wire {
 
-    private static final MethodDescriptor.Marshaller<byte[]> BYTES = new MethodDescriptor.Marshaller<>() {
+    private static final MethodDescriptor.Marshaller<WireBytes> REQUEST = new MethodDescriptor.Marshaller<>() {
+        @Override
+        public InputStream stream(WireBytes encoded) {
+            return new Message(encoded);
+        }
+
+        @Override
+        public WireBytes parse(InputStream stream) {
+            throw new UnsupportedOperationException("a client does not receive requests");
+        }
+    };
+
+    private static final MethodDescriptor.Marshaller<byte[]> RESPONSE = new MethodDescriptor.Marshaller<>() {
         @Override
         public InputStream stream(byte[] encoded) {
-            return new ByteArrayInputStream(encoded);
+            throw new UnsupportedOperationException("a client does not send responses");
         }
 
         @Override
@@ -48,6 +64,22 @@ final class GrpcWire implements Wire {
             }
         }
     };
+
+    /// A message that grpc-java writes to the connection in one piece, and not through a small buffer.
+    private static final class Message extends ByteArrayInputStream implements Drainable, KnownLength {
+
+        Message(WireBytes encoded) {
+            super(encoded.array(), encoded.offset(), encoded.size());
+        }
+
+        @Override
+        public int drainTo(OutputStream target) throws IOException {
+            var length = available();
+            target.write(buf, pos, length);
+            pos = count;
+            return length;
+        }
+    }
 
     /// Announces gzip and passes the bytes through, because [RequestEncoder] has compressed them.
     private static final Compressor GZIP_ENCODED = new Compressor() {
@@ -64,7 +96,7 @@ final class GrpcWire implements Wire {
 
     private final ManagedChannel channel;
     private final ConnectionWatch watch;
-    private final Map<Signal<?>, MethodDescriptor<byte[], byte[]>> methods = new HashMap<>();
+    private final Map<Signal<?>, MethodDescriptor<WireBytes, byte[]>> methods = new HashMap<>();
     private final CallOptions options;
     private final boolean respectHints;
 
@@ -90,7 +122,7 @@ final class GrpcWire implements Wire {
                 ? CallOptions.DEFAULT.withCompression(GZIP_ENCODED.getMessageEncoding())
                 : CallOptions.DEFAULT;
         respectHints = settings.retry().respectServerRetryAfter();
-        Signal.values().forEach(signal -> methods.put(signal, GrpcMethods.export(signal, BYTES, BYTES)));
+        Signal.values().forEach(signal -> methods.put(signal, GrpcMethods.export(signal, REQUEST, RESPONSE)));
     }
 
     @Override
@@ -100,7 +132,9 @@ final class GrpcWire implements Wire {
         // After a failed connection the channel waits up to two minutes before it tries another, and
         // fails every call meanwhile. The exporter paces its attempts already, so each of them starts
         // a connection for the next one to use.
-        channel.resetConnectBackoff();
+        if (channel.getState(false) == ConnectivityState.TRANSIENT_FAILURE) {
+            channel.resetConnectBackoff();
+        }
         var attempt = watch.attempt();
         var call = channel.newCall(methods.get(request.signal()),
                 attempt.traced(options.withDeadlineAfter(timeout.toNanos(), TimeUnit.NANOSECONDS)));

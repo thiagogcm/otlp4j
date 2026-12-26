@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
-import com.google.protobuf.ByteString;
+import dev.nthings.otlp4j.codec.WireBytes;
 import dev.nthings.otlp4j.transport.Compression;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -23,19 +23,19 @@ final class RequestEncoder {
     }
 
     /// @throws IllegalArgumentException if the request exceeds the cap before or after compression
-    byte[] encode(ByteString request) {
+    WireBytes encode(WireBytes request) {
         requireWithinCap(request.size());
         if (!gzip) {
-            return request.toByteArray();
+            return request;
         }
         var out = new ByteArrayOutputStream(GZIP_BUFFER_BYTES);
         try (var compressed = new GZIPOutputStream(out, GZIP_BUFFER_BYTES)) {
-            request.writeTo(compressed);
+            compressed.write(request.array(), request.offset(), request.size());
         } catch (IOException e) {
             throw new UncheckedIOException("failed to compress the OTLP request", e);
         }
         requireWithinCap(out.size());
-        return out.toByteArray();
+        return WireBytes.of(out.toByteArray());
     }
 
     private void requireWithinCap(int size) {

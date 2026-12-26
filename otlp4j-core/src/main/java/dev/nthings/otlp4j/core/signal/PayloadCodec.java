@@ -16,7 +16,8 @@ public interface PayloadCodec<T extends SignalData> {
 
     /// Encodes a payload. A payload that cannot be encoded throws, and the component refuses it.
     ///
-    /// @return a buffer whose remaining bytes are the encoding
+    /// @return a buffer whose remaining bytes are the encoding. They may be those of the payload itself, so the caller
+    ///         must not change them
     ByteBuffer encode(Payload<T> payload);
 
     /// Restores an encoded payload.

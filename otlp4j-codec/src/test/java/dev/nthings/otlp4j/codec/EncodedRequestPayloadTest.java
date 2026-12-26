@@ -75,7 +75,7 @@ class EncodedRequestPayloadTest {
 
         var merged = ExportRequests.encoded(Payload.of(span)).mergedWith(List.of(received));
 
-        assertThat(ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(merged)).getResourceSpansList())
+        assertThat(ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(merged).toByteArray()).getResourceSpansList())
                 .containsExactly(request.getResourceSpans(0), extended.getResourceSpans(0));
     }
 
@@ -91,7 +91,7 @@ class EncodedRequestPayloadTest {
         var valid = ExportRequests.encoded(Payload.of(Fixtures.profilesData(
                 Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock"))));
 
-        assertThat(ExportRequests.bytes(invalid)).isEqualTo(request.toByteString());
+        assertThat(ExportRequests.bytes(invalid)).isEqualTo(WireBytes.of(request.toByteArray()));
         assertThatThrownBy(() -> valid.mergedWith(List.of(invalid)))
                 .isInstanceOf(UndecodablePayloadException.class);
     }

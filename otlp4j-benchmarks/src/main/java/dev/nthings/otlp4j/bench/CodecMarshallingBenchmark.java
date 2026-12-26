@@ -1,8 +1,8 @@
 package dev.nthings.otlp4j.bench;
 
-import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import dev.nthings.otlp4j.codec.ExportRequests;
+import dev.nthings.otlp4j.codec.WireBytes;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.Signal;
@@ -55,18 +55,18 @@ public class CodecMarshallingBenchmark {
 
     /// A gateway whose component changed the batch: the request is mapped to it and back.
     @Benchmark
-    public ByteString parseDecodeEncodeSerialize() throws InvalidProtocolBufferException {
+    public WireBytes parseDecodeEncodeSerialize() throws InvalidProtocolBufferException {
         return roundTrip(descriptor);
     }
 
-    private <T extends SignalData> ByteString roundTrip(Signal<T> signal) throws InvalidProtocolBufferException {
+    private <T extends SignalData> WireBytes roundTrip(Signal<T> signal) throws InvalidProtocolBufferException {
         var received = ExportRequests.decode(signal, request, WireEncoding.PROTOBUF);
         return ExportRequests.bytes(Payload.of(received.data()));
     }
 
     /// A gateway that forwards what it received.
     @Benchmark
-    public ByteString parseSerialize() throws InvalidProtocolBufferException {
+    public WireBytes parseSerialize() throws InvalidProtocolBufferException {
         return ExportRequests.bytes(ExportRequests.decode(descriptor, request, WireEncoding.PROTOBUF));
     }
 }

@@ -43,7 +43,7 @@ class DomainRequestPayloadTest {
         var request = TRACES.toProto(batch);
 
         assertThat(ExportRequests.size(payload)).isEqualTo(request.getSerializedSize());
-        assertThat(ExportRequests.bytes(payload)).isEqualTo(request.toByteString());
+        assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
     }
 
     @Test
@@ -58,7 +58,7 @@ class DomainRequestPayloadTest {
     }
 
     private static String sentSpanName(Payload<TracesData> payload) throws InvalidProtocolBufferException {
-        return ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(payload))
+        return ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(payload).toByteArray())
                 .getResourceSpans(0).getScopeSpans(0).getSpans(0).getName();
     }
 }

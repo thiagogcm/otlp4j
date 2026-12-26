@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.codec;
 
-import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
@@ -17,25 +16,27 @@ import java.util.Objects;
 final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
 
     private final RequestMapper<T, ?> mapper;
-    private final ByteString bytes;
+    private final WireBytes bytes;
     private final long itemCount;
 
-    EncodedRequestPayload(RequestMapper<T, ?> mapper, ByteString bytes, long itemCount) {
+    EncodedRequestPayload(RequestMapper<T, ?> mapper, WireBytes bytes, long itemCount) {
         this.mapper = mapper;
         this.bytes = bytes;
         this.itemCount = itemCount;
     }
 
-    static <T extends SignalData, REQ extends MessageLite> EncodedRequestPayload<T> of(RequestMapper<T, REQ> mapper, REQ request) {
-        return new EncodedRequestPayload<>(mapper, request.toByteString(), mapper.itemCount(request));
+    static <T extends SignalData, REQ extends MessageLite> EncodedRequestPayload<T> of(
+            RequestMapper<T, REQ> mapper, REQ request) {
+        return new EncodedRequestPayload<>(
+                mapper, WireBytes.of(request.toByteArray()), mapper.itemCount(request));
     }
 
     static <T extends SignalData> EncodedRequestPayload<T> encode(RequestMapper<T, ?> mapper, T data) {
         return new EncodedRequestPayload<>(
-                mapper, mapper.toProto(data).toByteString(), data.itemCount());
+                mapper, WireBytes.of(mapper.toProto(data).toByteArray()), data.itemCount());
     }
 
-    ByteString bytes() {
+    WireBytes bytes() {
         return bytes;
     }
 
@@ -71,19 +72,28 @@ final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
         if (!mapper.concatenates()) {
             return Payload.super.mergedWith(others);
         }
-        var requests = new ArrayList<ByteString>(others.size() + 1);
+        var requests = new ArrayList<WireBytes>(others.size() + 1);
         requests.add(bytes);
         var items = itemCount;
+        var size = bytes.size();
         for (var other : others) {
-            requests.add(ExportRequests.bytes(other));
+            var request = ExportRequests.bytes(other);
+            requests.add(request);
+            size = Math.addExact(size, request.size());
             items += other.itemCount();
         }
-        return new EncodedRequestPayload<>(mapper, ByteString.copyFrom(requests), items);
+        var joined = new byte[size];
+        var end = 0;
+        for (var request : requests) {
+            System.arraycopy(request.array(), request.offset(), joined, end, request.size());
+            end += request.size();
+        }
+        return new EncodedRequestPayload<>(mapper, WireBytes.of(joined), items);
     }
 
     private <REQ extends MessageLite> ProtoRequestPayload<T, REQ> parsed(RequestMapper<T, REQ> mapper) {
         try {
-            return new ProtoRequestPayload<>(mapper, mapper.parser().parseFrom(bytes));
+            return new ProtoRequestPayload<>(mapper, mapper.parser().parseFrom(bytes.array(), bytes.offset(), bytes.size()));
         } catch (InvalidProtocolBufferException failure) {
             throw new UndecodablePayloadException(
                     "invalid " + signal() + " request: " + failure.getMessage(), failure);

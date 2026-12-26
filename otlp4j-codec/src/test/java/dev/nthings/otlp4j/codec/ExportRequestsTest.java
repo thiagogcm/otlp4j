@@ -22,7 +22,7 @@ class ExportRequestsTest {
         var request = requestWithUnknownField();
         Payload<TracesData> payload = new ProtoRequestPayload<>(TRACES, request);
 
-        assertThat(ExportRequests.bytes(payload)).isEqualTo(request.toByteString());
+        assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
         assertThat(ExportRequests.size(payload)).isEqualTo(request.getSerializedSize());
     }
 
@@ -41,10 +41,10 @@ class ExportRequestsTest {
         Payload<TracesData> payload = new ProtoRequestPayload<>(TRACES, request);
 
         var untouched = payload.withData(payload.data().mapSpans(span -> rename(span, "absent", "renamed")));
-        assertThat(ExportRequests.bytes(untouched)).isEqualTo(request.toByteString());
+        assertThat(ExportRequests.bytes(untouched)).isEqualTo(WireBytes.of(request.toByteArray()));
 
         var renamed = payload.withData(payload.data().mapSpans(span -> rename(span, "checkout", "renamed")));
-        var encoded = ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(renamed));
+        var encoded = ExportTraceServiceRequest.parseFrom(ExportRequests.bytes(renamed).toByteArray());
         assertThat(encoded.getResourceSpans(0).getScopeSpans(0).getSpans(0).getName()).isEqualTo("renamed");
         assertThat(encoded.getUnknownFields().asMap()).isEmpty();
     }

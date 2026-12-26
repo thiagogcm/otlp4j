@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
+import dev.nthings.otlp4j.codec.WireBytes;
 import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Signal;
@@ -22,7 +23,7 @@ interface Wire {
     ///
     /// @param body    the encoded, and when configured compressed, message
     /// @param headers the request headers by lower-case name
-    record Request(byte[] body, Map<String, List<String>> headers, Signal<?> signal) {}
+    record Request(WireBytes body, Map<String, List<String>> headers, Signal<?> signal) {}
 
     /// How one attempt ended.
     sealed interface Outcome {

@@ -1,9 +1,7 @@
 package dev.nthings.otlp4j.codec;
 
-import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.MessageLite;
-import com.google.protobuf.UnsafeByteOperations;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadCodec;
 import dev.nthings.otlp4j.core.signal.Signal;
@@ -39,7 +37,7 @@ public final class ExportRequests {
     }
 
     /// The encoded request.
-    public static ByteString bytes(Payload<?> payload) {
+    public static WireBytes bytes(Payload<?> payload) {
         return encode(payload).bytes();
     }
 
@@ -71,13 +69,12 @@ public final class ExportRequests {
 
             @Override
             public ByteBuffer encode(Payload<T> payload) {
-                return bytes(payload).asReadOnlyByteBuffer();
+                return bytes(payload).asByteBuffer();
             }
 
             @Override
             public Payload<T> decode(ByteBuffer bytes, long itemCount) {
-                // Safe because the caller hands the buffer over.
-                return new EncodedRequestPayload<>(mapper, UnsafeByteOperations.unsafeWrap(bytes), itemCount);
+                return new EncodedRequestPayload<>(mapper, WireBytes.of(bytes), itemCount);
             }
         };
     }

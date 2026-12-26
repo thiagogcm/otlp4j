@@ -436,7 +436,7 @@ final class SdkExportersTest {
 
         assertThat(exporter.export(List.of(sdkSpan)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var request = ExportTraceServiceRequest.parseFrom(
-                ExportRequests.bytes(Payload.of(input.onlyBatch())));
+                ExportRequests.bytes(Payload.of(input.onlyBatch())).toByteArray());
         var span = request.getResourceSpans(0).getScopeSpans(0).getSpans(0);
 
         assertThat(HexFormat.of().formatHex(span.getTraceId().toByteArray())).isEqualTo(TRACE_ID);
@@ -465,7 +465,7 @@ final class SdkExportersTest {
 
         assertThat(exporter.export(List.of(metric)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var request = ExportMetricsServiceRequest.parseFrom(
-                ExportRequests.bytes(Payload.of(input.onlyBatch())));
+                ExportRequests.bytes(Payload.of(input.onlyBatch())).toByteArray());
         var wireMetric = request.getResourceMetrics(0).getScopeMetrics(0).getMetrics(0);
         var wireSum = wireMetric.getSum();
         var wirePoint = wireSum.getDataPoints(0);
@@ -494,7 +494,7 @@ final class SdkExportersTest {
 
         assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var request = ExportLogsServiceRequest.parseFrom(
-                ExportRequests.bytes(Payload.of(input.onlyBatch())));
+                ExportRequests.bytes(Payload.of(input.onlyBatch())).toByteArray());
         var record = request.getResourceLogs(0).getScopeLogs(0).getLogRecords(0);
         var bodyValue = record.getBody();
 

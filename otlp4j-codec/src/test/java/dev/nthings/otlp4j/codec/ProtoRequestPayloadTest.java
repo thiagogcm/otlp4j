@@ -46,7 +46,7 @@ class ProtoRequestPayloadTest {
         assertThat(payload.signal()).isEqualTo(Signal.TRACES);
         assertThat(payload.itemCount()).isEqualTo(2L);
         assertThat(ExportRequests.size(payload)).isEqualTo(request.getSerializedSize());
-        assertThat(ExportRequests.bytes(payload)).isEqualTo(request.toByteString());
+        assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
         assertThat(payload.isMapped()).isFalse();
     }
 
@@ -114,7 +114,7 @@ class ProtoRequestPayloadTest {
         var payload = new ProtoRequestPayload<>(PROFILES, request);
 
         assertThat(payload.itemCount()).isEqualTo(1);
-        assertThat(ExportRequests.bytes(payload)).isEqualTo(request.toByteString());
+        assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
         assertThatThrownBy(payload::data)
                 .isInstanceOf(UndecodablePayloadException.class)
                 .hasMessageContaining("profiles")
@@ -123,7 +123,7 @@ class ProtoRequestPayloadTest {
 
     private static <T extends SignalData, REQ extends MessageLite> REQ sent(RequestMapper<T, REQ> mapper, Payload<T> payload)
             throws InvalidProtocolBufferException {
-        return mapper.parser().parseFrom(ExportRequests.bytes(payload));
+        return mapper.parser().parseFrom(ExportRequests.bytes(payload).toByteArray());
     }
 
     private static boolean isBilling(Resource resource) {
