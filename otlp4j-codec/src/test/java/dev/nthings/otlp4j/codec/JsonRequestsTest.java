@@ -9,6 +9,7 @@ import com.google.protobuf.DynamicMessage;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 import com.google.protobuf.util.JsonFormat;
+import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
 import io.opentelemetry.proto.common.v1.AnyValue;
 import io.opentelemetry.proto.logs.v1.LogRecord;
 import io.opentelemetry.proto.metrics.v1.ExponentialHistogramDataPoint;
@@ -17,6 +18,7 @@ import io.opentelemetry.proto.trace.v1.Span;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.function.Function;
 import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
@@ -44,16 +46,31 @@ class JsonRequestsTest {
                         .mapToObj(seed -> new ModelGen.Case<>(seed, generator.apply(ModelGen.seeded(seed)))));
     }
 
-    @DisplayName("a request of any signal keeps every field")
+    @DisplayName("a request of any signal becomes the very bytes that protobuf writes for it")
     @ParameterizedTest
     @MethodSource("requests")
     void everyField(ModelGen.Case<Message> testCase) throws Exception {
         var request = testCase.value();
 
-        // Compared on the wire bytes, as protobuf's reflective toString fails under JPMS.
-        assertThat(translate(json(request), request.getDescriptorForType()).toByteArray())
+        assertThat(protobuf(json(request), request.getDescriptorForType()))
                 .as("seed=%d", testCase.seed())
                 .isEqualTo(request.toByteArray());
+    }
+
+    @DisplayName("the length in front of a message takes no more bytes than it needs")
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 119, 120, 121, 127, 128, 16_000, 16_384, 2_097_152})
+    void lengths(int size) throws Exception {
+        var text = "x".repeat(size);
+        // The second one follows a longer one, and the last one a shorter one.
+        var request = ExportLogsServiceRequest.newBuilder();
+        for (var body : List.of(text + text, text, "", text)) {
+            request.addResourceLogsBuilder().addScopeLogsBuilder().addLogRecordsBuilder()
+                    .setBody(AnyValue.newBuilder().setStringValue(body));
+        }
+
+        assertThat(protobuf(json(request.build()), ExportLogsServiceRequest.getDescriptor()))
+                .isEqualTo(request.build().toByteArray());
     }
 
     @DisplayName("an integer is read from a string, a number, an exponent, or a zero fraction")
@@ -170,7 +187,7 @@ class JsonRequestsTest {
     }
 
     private static byte[] protobuf(String json, Descriptor type) throws InvalidProtocolBufferException {
-        return JsonRequests.toProtobuf(json.getBytes(StandardCharsets.UTF_8), type);
+        return JsonRequests.toProtobuf(json.getBytes(StandardCharsets.UTF_8), type).toByteArray();
     }
 
     private static DynamicMessage translate(String json, Descriptor type) throws InvalidProtocolBufferException {

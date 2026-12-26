@@ -25,10 +25,11 @@ public final class ExportRequests {
     private static <T extends SignalData, REQ extends MessageLite> Payload<T> decode(
             RequestMapper<T, REQ> mapper, byte[] request, WireEncoding encoding) throws InvalidProtocolBufferException {
         var protobuf = switch (encoding) {
-            case PROTOBUF -> request;
+            case PROTOBUF -> WireBytes.of(request);
             case JSON -> JsonRequests.toProtobuf(request, mapper.type());
         };
-        return new ProtoRequestPayload<>(mapper, mapper.parser().parseFrom(protobuf));
+        return new ProtoRequestPayload<>(
+                mapper, mapper.parser().parseFrom(protobuf.array(), protobuf.offset(), protobuf.size()));
     }
 
     /// The payload held as its encoded request alone, so that sending it again costs no encoding.

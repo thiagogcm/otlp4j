@@ -4,8 +4,10 @@ import com.google.protobuf.CodedOutputStream;
 import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.protobuf.WireFormat;
 import java.math.BigDecimal;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +55,8 @@ final class JsonRequests {
 
     private final JsonParser in;
     private final ProtobufWriter out;
+    /// How many bytes the length of the last message in each field took.
+    private final Map<FieldDescriptor, Integer> lengthBytes = new HashMap<>();
 
     private JsonRequests(JsonParser in, ProtobufWriter out) {
         this.in = in;
@@ -65,7 +69,7 @@ final class JsonRequests {
     /// @param type the type of the message
     /// @return the message in binary protobuf
     /// @throws InvalidProtocolBufferException when `json` is not such a message
-    static byte[] toProtobuf(byte[] json, Descriptor type) throws InvalidProtocolBufferException {
+    static WireBytes toProtobuf(byte[] json, Descriptor type) throws InvalidProtocolBufferException {
         // Protobuf takes about half as many bytes as the same message in JSON.
         var out = new ProtobufWriter(json.length / 2);
         try (var in = JSON.createParser(ObjectReadContext.empty(), json)) {
@@ -86,7 +90,7 @@ final class JsonRequests {
                         path.isEmpty() ? e.getMessage() : e.getMessage() + " at " + path, e);
             }
         }
-        return out.toByteArray();
+        return out.toWireBytes();
     }
 
     /// Translates the message that starts at the current token.
@@ -113,26 +117,48 @@ final class JsonRequests {
             // Stands for a field that is not set.
             return;
         }
-        if (field.isRepeated()) {
-            expect(JsonToken.START_ARRAY, "an array");
-            while (in.nextToken() != JsonToken.END_ARRAY) {
-                value(field);
-            }
-        } else {
+        if (!field.isRepeated()) {
+            tag(field, field.getLiteType().getWireType());
             value(field);
+            return;
+        }
+        expect(JsonToken.START_ARRAY, "an array");
+        if (in.nextToken() == JsonToken.END_ARRAY) {
+            return;
+        }
+        if (field.isPacked()) {
+            tag(field, WireFormat.WIRETYPE_LENGTH_DELIMITED);
+            withLength(field, () -> {
+                do {
+                    value(field);
+                } while (in.nextToken() != JsonToken.END_ARRAY);
+            });
+        } else {
+            do {
+                tag(field, field.getLiteType().getWireType());
+                value(field);
+            } while (in.nextToken() != JsonToken.END_ARRAY);
         }
     }
 
-    /// Translates one value. A repeated number is written without packing, which every protobuf parser
-    /// accepts.
+    private void tag(FieldDescriptor field, int wireType) {
+        out.varint((long) field.getNumber() << 3 | wireType);
+    }
+
+    /// Writes what `content` writes, with its length in front.
+    private void withLength(FieldDescriptor field, Runnable content) {
+        var expected = lengthBytes.getOrDefault(field, 1);
+        var start = out.startMessage(expected);
+        content.run();
+        var needed = out.endMessage(start, expected);
+        if (needed != expected) {
+            lengthBytes.put(field, needed);
+        }
+    }
+
     private void value(FieldDescriptor field) {
-        out.varint((long) field.getNumber() << 3 | field.getLiteType().getWireType());
         switch (field.getType()) {
-            case MESSAGE -> {
-                var start = out.startMessage();
-                message(field.getMessageType());
-                out.endMessage(start);
-            }
+            case MESSAGE -> withLength(field, () -> message(field.getMessageType()));
             case STRING -> {
                 expect(JsonToken.VALUE_STRING, "a string");
                 out.string(in.getStringCharacters(), in.getStringOffset(), in.getStringLength());

@@ -9,17 +9,15 @@ import java.util.Arrays;
 /// Writes protobuf's wire format into an array that grows as needed.
 ///
 /// Unlike [com.google.protobuf.CodedOutputStream], it takes text as characters, straight from the buffer
-/// of a parser, and a message whose length is not known before it is written.
+/// of a parser, and a message whose length is not known before it is written. The length goes in front of the
+/// message, so room is left for it, and the message is moved when it turns out to take more or less. That is rare,
+/// because messages of one kind are mostly about as long as each other.
 final class ProtobufWriter {
 
     private static final VarHandle INT = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
     private static final VarHandle LONG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
 
     private static final int MAX_VARINT_BYTES = 10;
-
-    /// The bytes of the longest 32-bit varint. The length of a message always takes that many, as protobuf
-    /// parsers accept a padded one.
-    private static final int LENGTH_BYTES = 5;
 
     private byte[] bytes;
     private int count;
@@ -75,23 +73,43 @@ final class ProtobufWriter {
 
     /// Starts a message that is a field of another one.
     ///
+    /// @param lengthBytes how many bytes its length probably takes
     /// @return the position to pass to [#endMessage]
-    int startMessage() {
-        reserve(LENGTH_BYTES);
-        count += LENGTH_BYTES;
-        return count;
+    int startMessage(int lengthBytes) {
+        reserve(lengthBytes);
+        var start = count;
+        count += lengthBytes;
+        return start;
     }
 
-    void endMessage(int start) {
-        var length = count - start;
-        for (var i = 0; i < LENGTH_BYTES; i++) {
-            var more = i < LENGTH_BYTES - 1 ? 0x80 : 0;
-            bytes[start - LENGTH_BYTES + i] = (byte) (length >>> 7 * i & 0x7f | more);
+    /// Ends the message that `start` was returned for.
+    ///
+    /// @param lengthBytes what was passed to [#startMessage]
+    /// @return how many bytes its length takes
+    int endMessage(int start, int lengthBytes) {
+        var length = count - start - lengthBytes;
+        var needed = varintSize(length);
+        if (needed != lengthBytes) {
+            reserve(Math.max(0, needed - lengthBytes));
+            System.arraycopy(bytes, start + lengthBytes, bytes, start + needed, length);
         }
+        count = start;
+        varint(length);
+        count += length;
+        return needed;
     }
 
-    byte[] toByteArray() {
-        return Arrays.copyOf(bytes, count);
+    /// The bytes of a varint, seven bits each.
+    static int varintSize(int value) {
+        return (Integer.SIZE - Integer.numberOfLeadingZeros(value | 1) + 6) / 7;
+    }
+
+    /// What has been written. The writer cannot be used any more.
+    WireBytes toWireBytes() {
+        // An array with much to spare is not worth keeping for as long as the message.
+        return bytes.length - count <= count / 8
+                ? WireBytes.of(bytes, count)
+                : WireBytes.of(Arrays.copyOf(bytes, count));
     }
 
     private void reserve(int length) {
