@@ -33,6 +33,24 @@ public interface PayloadSizer<T extends SignalData> {
         };
     }
 
+    /// Weighs payloads by encoding them, and has the encoding held in place of the payload, for a storage in memory. The
+    /// objects of a batch take several times what they weigh, which a capacity in encoded bytes would not count.
+    static <T extends SignalData> PayloadSizer<T> replacing(PayloadCodec<T> codec) {
+        return new PayloadSizer<>() {
+            @Override
+            public long sizeOf(Payload<T> payload) {
+                return codec.sizeOf(payload);
+            }
+
+            @Override
+            public WeighedPayload<T> weigh(Payload<T> payload) {
+                var encoded = codec.encode(payload);
+                var bytes = checked(encoded.remaining(), payload);
+                return new WeighedPayload<>(codec.decode(encoded, payload.itemCount()), bytes);
+            }
+        };
+    }
+
     private static long checked(long bytes, Payload<?> payload) {
         if (bytes < 0 || bytes == 0 && payload.itemCount() > 0) {
             throw new IllegalStateException("the payload sizer returned " + bytes + " for a "

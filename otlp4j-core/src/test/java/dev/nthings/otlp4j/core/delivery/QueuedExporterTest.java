@@ -126,6 +126,22 @@ class QueuedExporterTest {
     }
 
     @Test
+    void aQueueInMemoryHoldsWhatTheCodecEncodedInPlaceOfThePayload() throws Exception {
+        var delegate = new Fake();
+        var q = queued(delegate, policy(8, 8, 1), new DeliverySupport.Measured());
+        q.start();
+        var payload = traces(3);
+
+        q.consume(CTX, payload);
+        q.shutdown(TimeBudget.of(FIVE_SECONDS));
+
+        assertThat(delegate.received).singleElement().satisfies(delivered -> {
+            assertThat(delivered).isNotSameAs(payload);
+            assertThat(delivered.data()).isEqualTo(payload.data()).isNotSameAs(payload.data());
+        });
+    }
+
+    @Test
     void startsTheDelegateBeforeTheQueueDeliversAndRegistersItsSize() throws Exception {
         var delegate = new Fake();
         var measured = new DeliverySupport.Measured();

@@ -13,25 +13,15 @@ import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.transport.internal.client.ExportHeaders;
 import dev.nthings.otlp4j.transport.internal.client.ExporterSettings;
 import java.util.Set;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/// The delivery queue of an exporter: it acknowledges a payload once it is queued, merges it with others
+/// The delivery queue of an OTLP exporter: it acknowledges a payload once it is queued, merges it with others
 /// waiting there, and redelivers it under the configured policy until the destination takes it. It holds
 /// each payload as an encoded OTLP request.
 public final class ExporterQueue {
 
     private ExporterQueue() {}
-
-    /// Puts a queue under `policy` in front of an exporter of any kind, which is given the whole context of a payload.
-    ///
-    /// @param ctx the context the exporter was created with
-    public static <T extends SignalData> Exporter<T> inFrontOf(
-            Exporter<T> exporter, ComponentContext ctx, Signal<T> signal, QueuePolicy policy) {
-        var queue = new QueuedExporter<>(exporter, ctx, signal, policy, ExportRequests.codec(signal));
-        return new EncodingExporter<>(queue, UnaryOperator.identity(), Long.MAX_VALUE, policy.batch() != null);
-    }
 
     /// Puts a queue under `policy` in front of an OTLP exporter.
     ///

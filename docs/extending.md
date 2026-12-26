@@ -94,6 +94,8 @@ An exporter that has resources to open and close is a class that implements `Exp
 
 To weigh or store payloads in another format, create a `QueuedExporter` in your factory with a `PayloadCodec` of your own. It needs no transport module. `OtlpPayloadCodec.of(signal)` is the codec that `OtlpQueue` uses.
 
+The queue encodes each payload when it accepts it and holds only the encoding, so your exporter is given what `PayloadCodec.decode` returns. In memory, the queue holds that payload until it is delivered and counts only the encoded bytes. Let the payload keep the bytes and build its batch each time `data()` is called; one that keeps the batch takes several times the capacity you configured.
+
 ## Report to another monitoring system
 
 `GatewayMetrics` and `GatewayTracing` connect the gateway to a monitoring system. The [OpenTelemetry adapters](observability.md#send-metrics-and-spans-to-opentelemetry) implement them, and you can write your own. Install it with `reportMetrics(...)` or `reportSpans(...)` on the builder of a gateway or pipeline.

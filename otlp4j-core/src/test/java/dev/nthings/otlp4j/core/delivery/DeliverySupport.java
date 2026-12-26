@@ -51,21 +51,16 @@ final class DeliverySupport {
     /// Weighs a payload at one byte per span, so a test reads capacities and batch sizes in spans.
     static final PayloadSizer<TracesData> SPANS = Payload::itemCount;
 
-    /// As [#SPANS], for a queue that keeps its payloads in memory and so never encodes one.
+    /// Encodes what [#traces] returns, at the weight that [#SPANS] gives it.
     static final PayloadCodec<TracesData> SPAN_COUNTS = new PayloadCodec<>() {
         @Override
-        public long sizeOf(Payload<TracesData> payload) {
-            return payload.itemCount();
-        }
-
-        @Override
         public ByteBuffer encode(Payload<TracesData> payload) {
-            throw new UnsupportedOperationException();
+            return ByteBuffer.allocate(Math.toIntExact(payload.itemCount()));
         }
 
         @Override
         public Payload<TracesData> decode(ByteBuffer bytes, long itemCount) {
-            throw new UnsupportedOperationException();
+            return traces(bytes.remaining());
         }
     };
 

@@ -11,10 +11,9 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.SignalData;
 import java.util.function.UnaryOperator;
 
-/// Encodes each payload before it enters an exporter's queue, on the thread that submits it. The queue then
-/// holds the encoded request alone, so its byte limit is the memory it retains, merging requests costs no
-/// decoding, and a redelivery sends the same bytes again. A payload that can never be exported is refused
-/// here, while its sender can still be told.
+/// Checks each payload before it enters the queue of an OTLP exporter, on the thread that submits it. One that can never
+/// be exported is refused here, while its sender can still be told. That takes encoding it, and the queue is given the
+/// encoded request, so that it does not encode it again.
 final class EncodingExporter<T extends SignalData> implements Exporter<T> {
 
     private final QueuedExporter<T> queue;

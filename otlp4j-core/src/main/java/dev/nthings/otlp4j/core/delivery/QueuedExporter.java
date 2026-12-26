@@ -27,6 +27,9 @@ import org.jspecify.annotations.Nullable;
 /// destination that is down therefore holds up only its own queue, and no sender repeats a payload that other
 /// destinations already have.
 ///
+/// The queue holds payloads as its [PayloadCodec] encodes them, in memory as on disk, so its capacity is about the
+/// memory or the space they take. The exporter is given what the codec decodes.
+///
 /// A payload the queue refuses is the sender's to repeat. One it loses after the acknowledgement is logged, counted,
 /// and reported by the next flush or the failure [#shutdown] ends with.
 ///
@@ -47,7 +50,7 @@ public final class QueuedExporter<T extends SignalData> implements Exporter<T> {
 
     /// @param delegate delivers the requests the queue makes
     /// @param ctx      the context the exporter is created with
-    /// @param codec    weighs payloads against the limits of `policy`, and encodes them for the disk
+    /// @param codec    encodes payloads, to weigh them against the limits of `policy` and to hold them
     public QueuedExporter(
             Exporter<T> delegate, ComponentContext ctx, Signal<T> signal, QueuePolicy policy, PayloadCodec<T> codec) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
@@ -58,7 +61,7 @@ public final class QueuedExporter<T extends SignalData> implements Exporter<T> {
         this.clock = ctx.clock();
         this.queue = new DeliveryQueue<>(policy,
                 policy.persistence() == null ? EntryLimits.inMemory() : EntryLimits.onDisk(),
-                policy.persistence() == null ? codec::sizeOf : PayloadSizer.encoding(codec),
+                policy.persistence() == null ? PayloadSizer.replacing(codec) : PayloadSizer.encoding(codec),
                 storage(policy, codec, id), delegate, id, metrics);
     }
 

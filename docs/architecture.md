@@ -94,7 +94,7 @@ Each step belongs to one package, which knows nothing of the steps around it but
 | Validate the graph, create its components, and run them | `service`                   | `GraphValidator`, `GraphAssembler`, `Gateway`                       |
 | Queue, batch, and redeliver                             | `core.delivery`             | `DeliveryQueue`, which coordinates the other classes of the package |
 | Keep queued payloads in memory or on disk               | `core.delivery.storage`     | `QueueStorage`                                                      |
-| Encode a payload before it is queued                    | `transport.internal.queue`  | `EncodingExporter`                                                  |
+| Refuse what an OTLP exporter can never send             | `transport.internal.queue`  | `EncodingExporter`                                                  |
 | Send, and retry on the wire                             | `transport.internal.client` | `ExportClient`, over a `Wire` per protocol                          |
 
 Transport uses grpc-java for OTLP/gRPC and Netty for OTLP/HTTP. Neither appears in the public configuration or the consumer contracts. Virtual threads run received requests, lifecycle calls, and delivery workers, so a consumer may block without stalling a connection.
@@ -130,6 +130,6 @@ Some implementation dependencies are automatic modules, including dependencies o
 
 New receiver, processor, exporter, and connector factories implement the core contracts. The gateway builder assembles them without requiring a transport-specific implementation. A factory holds the settings of its components as an immutable value; delivery outcomes use core result types. To write one, see [Extending otlp4j](extending.md).
 
-An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Exporter queues](queues.md). The owner supplies a codec that weighs payloads and encodes them for the disk, which keeps core free of protobuf.
+An exporter factory wraps its exporter in the core `QueuedExporter` for an acknowledge-on-enqueue queue with batching, redelivery, and optional persistence, as the OTLP exporter factory does; see [Exporter queues](queues.md). The owner supplies a codec that encodes payloads, which keeps core free of protobuf. The queue weighs and holds them as that encoding, in memory as on disk.
 
 `GatewayMetrics` and `GatewayTracing` let components report on themselves without choosing a monitoring backend, and do nothing by default. The `otlp4j-opentelemetry` module implements both with the OpenTelemetry API, so core and transport do not depend on it. A `TraceContext` travels in the `ConsumeContext` and through the queue, which is how the span of an export finds the requests it carries.

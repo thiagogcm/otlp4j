@@ -3,10 +3,10 @@ package dev.nthings.otlp4j.transport;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
+import dev.nthings.otlp4j.core.delivery.QueuedExporter;
 import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.SignalData;
-import dev.nthings.otlp4j.transport.internal.queue.ExporterQueue;
 import java.util.Objects;
 
 /// Gives any exporter the queue an [OtlpExporter] has.
@@ -47,7 +47,8 @@ public final class OtlpQueue {
 
         @Override
         public <T extends SignalData> Exporter<T> create(ComponentContext ctx, Signal<T> signal) {
-            return ExporterQueue.inFrontOf(exporter.create(ctx, signal), ctx, signal, policy);
+            return new QueuedExporter<>(
+                    exporter.create(ctx, signal), ctx, signal, policy, OtlpPayloadCodec.of(signal));
         }
     }
 }
