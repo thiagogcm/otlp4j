@@ -4,6 +4,7 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.SignalData;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -25,9 +26,16 @@ public final class Match {
     @FunctionalInterface
     private interface Condition {
 
-        /// The test for the resource groups of `payload`, by their attributes. It is for one thread.
+        /// The test for the resource groups of `payload`, by their attributes. It is for one thread. When the
+        /// attributes do not matter it is [#ALL] or [#NONE].
         Predicate<Attributes> on(ConsumeContext context, Payload<?> payload);
     }
+
+    /// Holds for every resource group.
+    static final Predicate<Attributes> ALL = _ -> true;
+
+    /// Holds for no resource group.
+    static final Predicate<Attributes> NONE = _ -> false;
 
     private final Condition condition;
 
@@ -76,18 +84,35 @@ public final class Match {
     /// Both conditions hold.
     public Match and(Match other) {
         Objects.requireNonNull(other, "other");
-        return new Match((context, payload) -> on(context, payload).and(other.on(context, payload)));
+        return new Match((context, payload) -> {
+            var first = on(context, payload);
+            if (first == NONE) {
+                return NONE;
+            }
+            var second = other.on(context, payload);
+            return first == ALL || second == NONE ? second : second == ALL ? first : first.and(second);
+        });
     }
 
     /// At least one of the conditions holds.
     public Match or(Match other) {
         Objects.requireNonNull(other, "other");
-        return new Match((context, payload) -> on(context, payload).or(other.on(context, payload)));
+        return new Match((context, payload) -> {
+            var first = on(context, payload);
+            if (first == ALL) {
+                return ALL;
+            }
+            var second = other.on(context, payload);
+            return first == NONE || second == ALL ? second : second == NONE ? first : first.or(second);
+        });
     }
 
     /// The condition does not hold.
     public Match negate() {
-        return new Match((context, payload) -> on(context, payload).negate());
+        return new Match((context, payload) -> {
+            var condition = on(context, payload);
+            return condition == ALL ? NONE : condition == NONE ? ALL : condition.negate();
+        });
     }
 
     Predicate<Attributes> on(ConsumeContext context, Payload<?> payload) {
@@ -104,9 +129,14 @@ public final class Match {
 
     private static Match anyHeader(String key, Predicate<String> value) {
         requireKey(key);
+        var name = key.toLowerCase(Locale.ROOT);
         return new Match((context, _) -> {
-            var matches = context.metadata().header(key).stream().anyMatch(value);
-            return _ -> matches;
+            for (var sent : context.metadata().header(name)) {
+                if (value.test(sent)) {
+                    return ALL;
+                }
+            }
+            return NONE;
         });
     }
 

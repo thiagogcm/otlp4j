@@ -46,7 +46,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
     private final ReentrantLock emitting = new ReentrantLock();
     private final LossLedger losses = new LossLedger();
 
-    // The monitor of the series guards both fields.
+    // The monitor of the series guards both fields. Every request takes it, so little is done while it is held.
     private final SeriesTable series;
     private boolean closed;
 
@@ -144,7 +144,7 @@ final class SpanMetricsConnector implements Connector<TracesData> {
         synchronized (series) {
             emission = series.emit(now());
         }
-        var payload = emission.payload();
+        var payload = Payload.of(emission.metrics().get());
         if (payload.itemCount() == 0) {
             return;
         }

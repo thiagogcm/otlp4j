@@ -36,6 +36,10 @@ class SpanSamplingTest {
             "ot=th:8                             | ot=th:c",
             "vendor=x,ot=th:e                    | vendor=x,ot=th:e",
             "ot=th:C                             | ot=th:c",
+            // Only an entry of that name counts, and what is missing between separators is dropped.
+            "robot=th:8,,xot=th:8,               | ot=th:c,robot=th:8,xot=th:8",
+            "ot=;p:8;                            | ot=th:c;p:8",
+            "ot=                                 | ot=th:c",
             // The threshold would have rejected this very span.
             "ot=th:fffffffffffff8                | ot=th:c",
     })

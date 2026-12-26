@@ -18,8 +18,14 @@ class ThresholdTest {
     void keepsOneInSoManyTraces(int one, String digits) {
         var threshold = Threshold.of(1.0 / one);
 
-        assertThat(threshold).hasToString(digits);
-        assertThat(Threshold.parse(digits)).isEqualTo(threshold);
+        assertThat(threshold.traceState()).isEqualTo("ot=th:" + digits);
+        assertThat(Threshold.parse(digits, 0, digits.length())).isEqualTo(threshold);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "C", "8 ", "g", "000000000000000"})
+    void whatIsNotOneToFourteenHexadecimalDigitsIsNoThreshold(String text) {
+        assertThat(Threshold.parse(text, 0, text.length())).isNull();
     }
 
     @ParameterizedTest

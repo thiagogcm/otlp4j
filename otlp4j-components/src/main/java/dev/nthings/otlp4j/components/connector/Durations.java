@@ -1,23 +1,21 @@
 package dev.nthings.otlp4j.components.connector;
 
-import java.util.Arrays;
-
 /// A histogram of span durations. Not thread-safe.
 final class Durations {
 
-    private final long[] boundsNanos;
     private final long[] bucketCounts;
+    private long count;
     private double sumSeconds;
 
-    /// @param boundsNanos the inclusive upper bounds of the buckets, increasing
-    Durations(long[] boundsNanos) {
-        this.boundsNanos = boundsNanos;
-        this.bucketCounts = new long[boundsNanos.length + 1];
+    /// @param buckets how many buckets it has, one more than it has bounds
+    Durations(int buckets) {
+        this.bucketCounts = new long[buckets];
     }
 
-    void record(long nanos) {
-        var position = Arrays.binarySearch(boundsNanos, nanos);
-        bucketCounts[position >= 0 ? position : -position - 1]++;
+    /// @param bucket the bucket that `nanos` belongs in
+    void record(int bucket, long nanos) {
+        bucketCounts[bucket]++;
+        count++;
         sumSeconds += nanos / 1e9;
     }
 
@@ -26,11 +24,16 @@ final class Durations {
         for (var i = 0; i < bucketCounts.length; i++) {
             bucketCounts[i] += other.bucketCounts[i];
         }
+        count += other.count;
         sumSeconds += other.sumSeconds;
     }
 
     long[] bucketCounts() {
         return bucketCounts;
+    }
+
+    long count() {
+        return count;
     }
 
     double sumSeconds() {

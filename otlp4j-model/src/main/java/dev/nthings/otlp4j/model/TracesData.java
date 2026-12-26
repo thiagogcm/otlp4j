@@ -3,8 +3,10 @@ package dev.nthings.otlp4j.model;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 
 /// A batch of spans, grouped by [Resource] and then by [InstrumentationScope].
 public record TracesData(List<ResourceSpans> resourceSpans) implements SignalData {
@@ -81,11 +83,18 @@ public record TracesData(List<ResourceSpans> resourceSpans) implements SignalDat
     /// Keeps only the spans that `keep` accepts, and removes the groups that this leaves empty.
     public TracesData filterSpans(Predicate<? super Span> keep) {
         Objects.requireNonNull(keep, "keep");
+        return replaceOrRemoveSpans(span -> keep.test(span) ? span : null);
+    }
+
+    /// Replaces every span with `mapper`'s result, or removes it when that is null, and removes the groups that this
+    /// leaves empty. It is [#filterSpans] and [#mapSpans] in one pass.
+    public TracesData replaceOrRemoveSpans(Function<? super Span, @Nullable Span> mapper) {
+        Objects.requireNonNull(mapper, "mapper");
         return withResourceSpans(Rewrites.prune(
                 resourceSpans,
                 resource -> resource.withScopeSpans(Rewrites.prune(
                         resource.scopeSpans(),
-                        scope -> scope.withSpans(Rewrites.filter(scope.spans(), keep)),
+                        scope -> scope.withSpans(Rewrites.mapOrRemove(scope.spans(), mapper)),
                         scope -> scope.spans().isEmpty())),
                 resource -> resource.scopeSpans().stream().allMatch(scope -> scope.spans().isEmpty())));
     }

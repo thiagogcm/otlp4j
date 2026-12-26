@@ -18,6 +18,10 @@ final class Rewrites {
         return rewrite(source, element -> Objects.requireNonNull(mapper.apply(element), "mapper returned null"));
     }
 
+    static <E> List<E> mapOrRemove(List<E> source, Function<? super E, @Nullable E> mapper) {
+        return rewrite(source, mapper);
+    }
+
     static <E> List<E> filter(List<E> source, Predicate<? super E> keep) {
         return rewrite(source, element -> keep.test(element) ? element : null);
     }
@@ -31,7 +35,7 @@ final class Rewrites {
     }
 
     /// Replaces each element with the result of `step`, or removes it when that is null.
-    private static <E> List<E> rewrite(List<E> source, Function<E, @Nullable E> step) {
+    private static <E> List<E> rewrite(List<E> source, Function<? super E, @Nullable E> step) {
         List<E> changed = null;
         for (var i = 0; i < source.size(); i++) {
             var element = source.get(i);

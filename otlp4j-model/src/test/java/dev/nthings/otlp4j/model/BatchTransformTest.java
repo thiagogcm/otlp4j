@@ -83,6 +83,21 @@ class BatchTransformTest {
             assertThat(data.filterSpans(span -> true)).isSameAs(data);
         }
 
+        @DisplayName("replaceOrRemoveSpans filters and maps in one pass")
+        @Test
+        void replaceOrRemoveSpansFiltersAndMaps() {
+            var rewritten = data.replaceOrRemoveSpans(span -> switch (span.name()) {
+                case "a", "b" -> null;
+                case "d" -> span.withTraceState("vendor=x");
+                default -> span;
+            });
+
+            assertThat(rewritten.spans()).extracting(Span::name).containsExactly("c", "d", "e");
+            assertThat(rewritten.spans()).extracting(Span::traceState).containsExactly("", "vendor=x", "");
+            assertThat(rewritten.resourceSpans().get(0).scopeSpans()).containsExactly(db, idle);
+            assertThat(data.replaceOrRemoveSpans(span -> span)).isSameAs(data);
+        }
+
         @DisplayName("mapSpans replaces spans in place and keeps every group")
         @Test
         void mapSpansReplacesSpansInPlace() {

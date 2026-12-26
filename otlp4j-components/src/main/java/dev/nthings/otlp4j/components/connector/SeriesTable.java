@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.components.connector;
 
-import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.HistogramPoint;
 import dev.nthings.otlp4j.model.InstrumentationScope;
@@ -17,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /// The series of a span metrics connector and the time window they are in. Not thread-safe.
 ///
@@ -48,21 +49,22 @@ final class SeriesTable {
 
     /// Adds the durations of the spans that arrived at `now`.
     void add(Map<SeriesKey, Durations> arrived, long now) {
-        arrived.forEach((key, durations) -> add(key, new Series(durations, windowStart, now)));
+        arrived.forEach((key, durations) -> add(key, durations, windowStart, now));
     }
 
     /// Ends the window at `now`. Cumulative series carry on, and delta series start over. The caller
     /// reports the outcome of the emission with [#delivered] or, for a retryable refusal, [#restore].
     Emission emit(long now) {
         var end = Math.max(windowStart, now);
-        var payload = Payload.of(metrics(end));
         windowStart = end;
         if (temporality == AggregationTemporality.DELTA) {
             var ended = series;
             series = new HashMap<>();
-            return new Emission(payload, end, ended);
+            return new Emission(() -> metrics(ended, end), end, ended);
         }
-        return new Emission(payload, end, Map.of());
+        // These series change with the next spans.
+        var metrics = metrics(series, end);
+        return new Emission(() -> metrics, end, Map.of());
     }
 
     /// Removes the cumulative series that had expired when the delivered emission was made. They stay
@@ -75,27 +77,28 @@ final class SeriesTable {
 
     /// Takes back an emission that was refused, so that the next one includes it.
     void restore(Emission emission) {
-        emission.ended().forEach(this::add);
+        emission.ended().forEach((key, ended) -> add(key, ended.durations, ended.start, ended.lastArrival));
     }
 
-    private void add(SeriesKey key, Series added) {
+    private void add(SeriesKey key, Durations durations, long start, long lastArrival) {
         var current = series.get(key);
         if (current == null && series.size() >= maxSeries) {
             key = SeriesKey.Overflow.INSTANCE;
             current = series.get(key);
         }
         if (current == null) {
-            series.put(key, added);
+            series.put(key, new Series(durations, start, lastArrival));
         } else {
-            current.add(added);
+            current.add(durations, start, lastArrival);
         }
     }
 
-    private MetricsData metrics(long end) {
+    /// Reads no more than `series` and the settings.
+    private MetricsData metrics(Map<SeriesKey, Series> series, long end) {
         var services = new LinkedHashMap<Attributes, Points>();
         series.forEach((key, current) -> services
                 .computeIfAbsent(key.resource(), resource -> new Points(new ArrayList<>(), new ArrayList<>()))
-                .add(current, key.attributes().with(SeriesKey.INSTANCE_ID, instanceId), boundsSeconds, end));
+                .add(current, current.attributes(key, instanceId), boundsSeconds, end));
         var groups = new ArrayList<MetricsData.ResourceMetrics>(services.size());
         services.forEach((resource, points) -> groups.add(new MetricsData.ResourceMetrics(
                 Resource.of(resource), "",
@@ -105,11 +108,12 @@ final class SeriesTable {
 
     /// The metrics of one window.
     ///
-    /// @param payload the metrics to deliver
+    /// @param metrics gives the metrics to deliver. Whoever ended the window asks for them without keeping others
+    ///                from the table, which for delta series is when they are made
     /// @param end     the end of the window, in epoch nanoseconds
     /// @param ended   the series that ended with the window, needed to [#restore] it. Empty for cumulative
     ///                series, whose next emission covers this one anyway
-    record Emission(Payload<MetricsData> payload, long end, Map<SeriesKey, Series> ended) {}
+    record Emission(Supplier<MetricsData> metrics, long end, Map<SeriesKey, Series> ended) {}
 
     /// One series: the durations of its spans, when it started, and when its last span arrived.
     static final class Series {
@@ -117,6 +121,7 @@ final class SeriesTable {
         private final Durations durations;
         private long start;
         private long lastArrival;
+        private @Nullable Attributes attributes;
 
         private Series(Durations durations, long start, long lastArrival) {
             this.durations = durations;
@@ -124,10 +129,18 @@ final class SeriesTable {
             this.lastArrival = lastArrival;
         }
 
-        private void add(Series other) {
-            durations.add(other.durations);
-            start = Math.min(start, other.start);
-            lastArrival = Math.max(lastArrival, other.lastArrival);
+        private void add(Durations added, long since, long arrived) {
+            durations.add(added);
+            start = Math.min(start, since);
+            lastArrival = Math.max(lastArrival, arrived);
+        }
+
+        /// The attributes of its points, which stay the same as long as it lasts.
+        private Attributes attributes(SeriesKey key, String instanceId) {
+            if (attributes == null) {
+                attributes = key.attributes().with(SeriesKey.INSTANCE_ID, instanceId);
+            }
+            return attributes;
         }
     }
 
@@ -136,7 +149,7 @@ final class SeriesTable {
 
         void add(Series series, Attributes attributes, List<Double> bounds, long end) {
             var buckets = Arrays.stream(series.durations.bucketCounts()).boxed().toList();
-            var count = Arrays.stream(series.durations.bucketCounts()).sum();
+            var count = series.durations.count();
             calls.add(NumberPoint.of(attributes, series.start, end, NumberPoint.longValue(count)));
             durations.add(new HistogramPoint(
                     attributes, series.start, end, count, OptionalDouble.of(series.durations.sumSeconds()),

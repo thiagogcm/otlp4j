@@ -64,6 +64,13 @@ public record Span(
         return mapped == attributes ? this : toBuilder().attributes(mapped).build();
     }
 
+    /// This span with another trace state.
+    public Span withTraceState(String replacement) {
+        return new Span(traceId, spanId, parentSpanId, replacement, flags, name, type, kind, startEpochNanos,
+                endEpochNanos, attributes, droppedAttributesCount, events, droppedEventsCount, links, droppedLinksCount,
+                status);
+    }
+
     public static Builder builder() {
         return new Builder();
     }

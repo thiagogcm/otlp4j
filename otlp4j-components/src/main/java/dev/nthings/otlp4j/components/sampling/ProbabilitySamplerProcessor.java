@@ -27,12 +27,10 @@ final class ProbabilitySamplerProcessor implements Processor<TracesData> {
     @Override
     public DeliveryResult consume(ConsumeContext context, Payload<TracesData> payload) throws InterruptedException {
         var arrived = payload.data();
-        var kept = arrived.filterSpans(span -> threshold.keeps(SpanSampling.randomness(span)));
-        dropped.add(arrived.spanCount() - kept.spanCount());
-        if (kept.isEmpty()) {
-            return DeliveryResult.accepted();
-        }
-        return next.consume(context, payload.withData(kept.mapSpans(span -> SpanSampling.mark(span, threshold))));
+        var kept = arrived.replaceOrRemoveSpans(span -> SpanSampling.sample(span, threshold));
+        var remaining = kept.spanCount();
+        dropped.add(arrived.spanCount() - remaining);
+        return remaining == 0 ? DeliveryResult.accepted() : next.consume(context, payload.withData(kept));
     }
 
     @Override

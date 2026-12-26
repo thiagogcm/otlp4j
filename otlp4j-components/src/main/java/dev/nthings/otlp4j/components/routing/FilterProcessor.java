@@ -9,7 +9,10 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.SignalData;
+import java.util.BitSet;
+import java.util.function.Predicate;
 
 /// Forwards the resource groups that a condition holds for. Only a payload with both kept and discarded
 /// groups is decoded, to drop the latter.
@@ -31,20 +34,37 @@ final class FilterProcessor<T extends SignalData> implements Processor<T> {
     @Override
     public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
         var keep = kept.on(context, data);
+        if (keep == Match.ALL) {
+            return next.consume(context, data);
+        }
+        if (keep == Match.NONE) {
+            return discard(data);
+        }
         var resources = data.resourceAttributes();
         if (resources.isEmpty()) {
             // No resource condition can hold, and the other conditions still decide.
             return keep.test(Attributes.empty()) ? next.consume(context, data) : discard(data);
         }
-        var matching = resources.stream().filter(keep).count();
-        if (matching == 0) {
+        var matching = new BitSet(resources.size());
+        for (var group = 0; group < resources.size(); group++) {
+            matching.set(group, keep.test(resources.get(group)));
+        }
+        if (matching.isEmpty()) {
             return discard(data);
         }
-        if (matching == resources.size()) {
+        if (matching.cardinality() == resources.size()) {
             return next.consume(context, data);
         }
-        var rest = data.withData(
-                signal.filterResources(data.data(), resource -> keep.test(resource.attributes())));
+        var rest = data.withData(signal.filterResources(data.data(), new Predicate<>() {
+
+            private int group;
+
+            /// The groups come in the same order as above.
+            @Override
+            public boolean test(Resource resource) {
+                return matching.get(group++);
+            }
+        }));
         dropped.add(data.itemCount() - rest.itemCount());
         return next.consume(context, rest);
     }

@@ -63,9 +63,18 @@ final class RuleBook {
 
     /// The threshold that a trace is kept with, or [Threshold#ALL] when it is dropped.
     Threshold decide(TracesData trace) {
-        var entry = entries.stream().filter(each -> each.matches(trace)).findFirst().orElse(remainder);
+        var entry = entryFor(trace);
         var kept = entry.threshold.keeps(SpanSampling.randomness(trace));
         (kept ? entry.kept : entry.dropped).add(1);
         return kept ? entry.threshold : Threshold.ALL;
+    }
+
+    private Entry entryFor(TracesData trace) {
+        for (var entry : entries) {
+            if (entry.matches(trace)) {
+                return entry;
+            }
+        }
+        return remainder;
     }
 }

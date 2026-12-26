@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.components.connector;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,11 +33,18 @@ final class SpanAggregation {
                             select(dimensions, span.attributes(), resource));
                     // A clock that was set back during the span can put its end before its start.
                     var nanos = Math.max(0, span.endEpochNanos() - span.startEpochNanos());
-                    durations.computeIfAbsent(key, _ -> new Durations(boundsNanos)).record(nanos);
+                    durations.computeIfAbsent(key, _ -> new Durations(boundsNanos.length + 1))
+                            .record(bucket(nanos), nanos);
                 }
             }
         }
         return durations;
+    }
+
+    /// The bucket of a duration. The upper bound of a bucket belongs to it.
+    private int bucket(long nanos) {
+        var position = Arrays.binarySearch(boundsNanos, nanos);
+        return position >= 0 ? position : -position - 1;
     }
 
     /// The attributes named `keys`, each from `first` or else from `second`.
@@ -46,7 +54,10 @@ final class SpanAggregation {
         }
         var selected = Attributes.builder();
         for (var key : keys) {
-            var value = first.contains(key) ? first.get(key) : second.get(key);
+            var value = first.get(key);
+            if (value == null) {
+                value = second.get(key);
+            }
             if (value != null) {
                 selected.put(key, value);
             }

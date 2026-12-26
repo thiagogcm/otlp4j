@@ -14,6 +14,9 @@ public final class Attributes {
 
     private final Map<String, AttributeValue> values;
 
+    /// Zero until it is worked out. Threads that race for it work out the same.
+    private int hash;
+
     private Attributes(Map<String, AttributeValue> values) {
         this.values = values;
     }
@@ -124,7 +127,12 @@ public final class Attributes {
 
     @Override
     public int hashCode() {
-        return values.hashCode();
+        var known = hash;
+        if (known == 0) {
+            known = values.hashCode();
+            hash = known;
+        }
+        return known;
     }
 
     @Override

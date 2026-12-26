@@ -20,17 +20,36 @@ public final class TraceMatch {
     public static Predicate<TracesData> lastsAtLeast(Duration duration) {
         var nanos = duration.toNanos();
         return trace -> {
-            var spans = trace.spans();
-            var start = spans.stream().mapToLong(Span::startEpochNanos).min();
-            var end = spans.stream().mapToLong(Span::endEpochNanos).max();
-            return start.isPresent() && end.getAsLong() - start.getAsLong() >= nanos;
+            var start = Long.MAX_VALUE;
+            var end = Long.MIN_VALUE;
+            for (var resource : trace.resourceSpans()) {
+                for (var scope : resource.scopeSpans()) {
+                    for (var span : scope.spans()) {
+                        start = Math.min(start, span.startEpochNanos());
+                        end = Math.max(end, span.endEpochNanos());
+                    }
+                }
+            }
+            // Without spans the start is still after the end.
+            return start <= end && end - start >= nanos;
         };
     }
 
     /// One span or more meets `condition`.
     public static Predicate<TracesData> anySpan(Predicate<? super Span> condition) {
         Objects.requireNonNull(condition, "condition");
-        return trace -> trace.spans().stream().anyMatch(condition);
+        return trace -> {
+            for (var resource : trace.resourceSpans()) {
+                for (var scope : resource.scopeSpans()) {
+                    for (var span : scope.spans()) {
+                        if (condition.test(span)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        };
     }
 
     /// A span comes from a resource whose attribute `key` is the string `value`, such as a service by its
@@ -38,7 +57,13 @@ public final class TraceMatch {
     public static Predicate<TracesData> resourceAttribute(String key, String value) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(value, "value");
-        return trace -> trace.resourceSpans().stream()
-                .anyMatch(group -> value.equals(group.resource().attributes().getString(key)));
+        return trace -> {
+            for (var group : trace.resourceSpans()) {
+                if (value.equals(group.resource().attributes().getString(key))) {
+                    return true;
+                }
+            }
+            return false;
+        };
     }
 }
