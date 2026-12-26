@@ -263,6 +263,8 @@ final class DeliveryQueue<T extends SignalData> {
             Submission<T> submission, List<? extends StoredPayload<T>> stored, boolean reserved) {
         boolean admitted;
         List<? extends StoredPayload<T>> evicted = List.of();
+        // What was written and will not be delivered.
+        List<? extends StoredPayload<T>> unwanted = List.of();
         lock.lock();
         try {
             if (reserved) {
@@ -283,14 +285,17 @@ final class DeliveryQueue<T extends SignalData> {
                 }
                 enqueue(stored, submission.partition(), submission.origins());
             }
-            if (reserved && !(admitted && evicted.isEmpty())) {
+            if (reserved) {
+                unwanted = admitted ? evicted : stored;
+            }
+            if (!unwanted.isEmpty()) {
                 discarding++;
             }
         } finally {
             lock.unlock();
         }
-        if (reserved && !(admitted && evicted.isEmpty())) {
-            discard(admitted ? evicted : stored);
+        if (!unwanted.isEmpty()) {
+            discard(unwanted);
         }
         if (!admitted) {
             return overflow(submission);

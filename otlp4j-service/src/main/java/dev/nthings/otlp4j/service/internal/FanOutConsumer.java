@@ -48,13 +48,6 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
 
     @Override
     public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
-        if (elsewhere.isEmpty()) {
-            var results = new Results();
-            for (var peer : here) {
-                results.add(peer.consume(context, data));
-            }
-            return results.merged();
-        }
         var deliveries = new ArrayList<FutureTask<DeliveryResult>>(elsewhere.size());
         for (var peer : elsewhere) {
             var delivery = new FutureTask<>(() -> peer.consume(context, data));

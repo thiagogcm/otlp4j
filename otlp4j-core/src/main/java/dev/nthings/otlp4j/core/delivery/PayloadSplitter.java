@@ -31,7 +31,7 @@ record PayloadSplitter<T extends SignalData>(long maxBytes, PayloadSizer<T> size
     private static final int MAX_SPLIT_COST = 64;
 
     List<WeighedPayload<T>> split(WeighedPayload<T> whole) {
-        if (whole.bytes() <= maxBytes || whole.items() <= 1) {
+        if (fits(whole)) {
             return List.of(whole);
         }
         var groups = whole.payload().splitEncoded(maxBytes);
@@ -45,26 +45,36 @@ record PayloadSplitter<T extends SignalData>(long maxBytes, PayloadSizer<T> size
         return List.copyOf(parts);
     }
 
+    /// Whether a payload stays as it is.
+    private boolean fits(WeighedPayload<T> payload) {
+        return payload.bytes() <= maxBytes || payload.items() <= 1;
+    }
+
     private List<WeighedPayload<T>> splitItems(WeighedPayload<T> whole) {
+        if (fits(whole)) {
+            return List.of(whole);
+        }
         var parts = new ArrayList<WeighedPayload<T>>();
         var budget = whole.bytes() > Long.MAX_VALUE / MAX_SPLIT_COST ? Long.MAX_VALUE : whole.bytes() * MAX_SPLIT_COST;
-        return splitItems(whole, budget, parts) < 0 ? List.of(whole) : List.copyOf(parts);
+        return splitItems(whole, whole.payload().data(), budget, parts) < 0 ? List.of(whole) : List.copyOf(parts);
     }
 
     /// Adds the parts of `candidate` to `parts` and returns the weight left to spend, negative once the
     /// split has cost too much.
-    private long splitItems(WeighedPayload<T> candidate, long budget, List<WeighedPayload<T>> parts) {
-        var items = candidate.items();
-        if (candidate.bytes() <= maxBytes || items <= 1) {
+    ///
+    /// @param batch the data of `candidate`, which an encoded payload would have to decode again
+    private long splitItems(WeighedPayload<T> candidate, T batch, long budget, List<WeighedPayload<T>> parts) {
+        if (fits(candidate)) {
             parts.add(candidate);
             return budget;
         }
         var payload = candidate.payload();
+        var items = candidate.items();
         var fitting = (long) ((double) items * maxBytes / candidate.bytes());
         var remaining = budget;
-        for (var data : payload.signal().split(payload.data(), Math.clamp(fitting, 1, items / 2))) {
+        for (var data : payload.signal().split(batch, Math.clamp(fitting, 1, items / 2))) {
             var part = sizer.weigh(payload.withData(data));
-            remaining = remaining < part.bytes() ? -1 : splitItems(part, remaining - part.bytes(), parts);
+            remaining = remaining < part.bytes() ? -1 : splitItems(part, data, remaining - part.bytes(), parts);
             if (remaining < 0) {
                 return remaining;
             }
