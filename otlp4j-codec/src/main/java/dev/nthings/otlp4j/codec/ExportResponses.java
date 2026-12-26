@@ -62,6 +62,9 @@ public final class ExportResponses {
     ///
     /// @throws InvalidMessageException when `response` is not one
     public static DeliveryResult decode(byte[] response) throws InvalidMessageException {
+        if (response.length == 0) {
+            return DeliveryResult.accepted();
+        }
         var in = new WireReader(WireBytes.of(response));
         var rejected = 0L;
         var message = "";

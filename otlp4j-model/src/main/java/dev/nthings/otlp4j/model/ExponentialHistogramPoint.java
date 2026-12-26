@@ -129,13 +129,13 @@ public final class ExponentialHistogramPoint {
         result = 31 * result + Long.hashCode(startEpochNanos);
         result = 31 * result + Long.hashCode(epochNanos);
         result = 31 * result + Long.hashCode(count);
-        result = 31 * result + sum().hashCode();
+        result = 31 * result + (hasSum ? Double.hashCode(sum) : 0);
         result = 31 * result + scale;
         result = 31 * result + Long.hashCode(zeroCount);
         result = 31 * result + positive.hashCode();
         result = 31 * result + negative.hashCode();
-        result = 31 * result + min().hashCode();
-        result = 31 * result + max().hashCode();
+        result = 31 * result + (hasMin ? Double.hashCode(min) : 0);
+        result = 31 * result + (hasMax ? Double.hashCode(max) : 0);
         result = 31 * result + Double.hashCode(zeroThreshold);
         result = 31 * result + flags;
         result = 31 * result + exemplars.hashCode();

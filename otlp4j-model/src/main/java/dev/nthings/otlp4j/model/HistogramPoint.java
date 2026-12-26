@@ -115,11 +115,11 @@ public final class HistogramPoint {
         result = 31 * result + Long.hashCode(startEpochNanos);
         result = 31 * result + Long.hashCode(epochNanos);
         result = 31 * result + Long.hashCode(count);
-        result = 31 * result + sum().hashCode();
+        result = 31 * result + (hasSum ? Double.hashCode(sum) : 0);
         result = 31 * result + bucketCounts.hashCode();
         result = 31 * result + explicitBounds.hashCode();
-        result = 31 * result + min().hashCode();
-        result = 31 * result + max().hashCode();
+        result = 31 * result + (hasMin ? Double.hashCode(min) : 0);
+        result = 31 * result + (hasMax ? Double.hashCode(max) : 0);
         result = 31 * result + flags;
         result = 31 * result + exemplars.hashCode();
         return result;

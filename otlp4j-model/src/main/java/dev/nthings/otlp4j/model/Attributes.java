@@ -50,7 +50,9 @@ public final class Attributes {
 
     /// One attribute. [#with(String, String)] adds more.
     public static Attributes of(String key, String value) {
-        return EMPTY.with(key, value);
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(value, "value");
+        return new Attributes(new Object[] {key, AttributeValue.of(value)}, null);
     }
 
     public static Builder builder() {
@@ -334,6 +336,9 @@ public final class Attributes {
         }
 
         public Builder putAll(Map<String, AttributeValue> map) {
+            if (map.isEmpty()) {
+                return this;
+            }
             own(end + 2 * map.size());
             map.forEach(this::put);
             return this;

@@ -96,6 +96,8 @@ final class GrpcWire implements Wire {
         }
     };
 
+    private static final byte[] EMPTY_RESPONSE = {};
+
     private final ManagedChannel channel;
     private final ConnectionWatch watch;
     private final Map<Signal<?>, MethodDescriptor<WireBytes, byte[]>> methods = new HashMap<>();
@@ -147,7 +149,7 @@ final class GrpcWire implements Wire {
         var outcome = new CompletableFuture<Outcome>();
         call.start(new ClientCall.Listener<>() {
 
-            private byte[] response = new byte[0];
+            private byte[] response = EMPTY_RESPONSE;
 
             @Override
             public void onMessage(byte[] message) {
