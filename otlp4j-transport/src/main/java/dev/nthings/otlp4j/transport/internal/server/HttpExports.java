@@ -98,9 +98,17 @@ final class HttpExports {
         }
     }
 
+    /// Caps the initial array that an untrusted gzip trailer may ask for, so a small request with a forged trailer
+    /// cannot reserve and allocate tens of MiB before anything has decompressed. Real telemetry compresses well below
+    /// this ratio and still allocates once.
+    private static final int INITIAL_HINT_RATIO = 32;
+    private static final long INITIAL_HINT_FLOOR = 256 * 1024L;
+
     private byte[] decompressed(byte[] received, AdmissionControl.Permit permit) throws IOException {
+        var hint = Math.min(GzipDecoder.statedSize(received),
+                Math.max(INITIAL_HINT_FLOOR, (long) received.length * INITIAL_HINT_RATIO));
         try (var decoder = new GzipDecoder(new ByteArrayInputStream(received))) {
-            return BodyReader.read(decoder, permit, GzipDecoder.statedSize(received), settings.maxRequestBytes());
+            return BodyReader.read(decoder, permit, hint, settings.maxRequestBytes());
         }
     }
 

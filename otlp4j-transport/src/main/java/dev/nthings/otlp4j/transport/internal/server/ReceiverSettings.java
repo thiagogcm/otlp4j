@@ -55,8 +55,9 @@ public record ReceiverSettings(
 
     /// The part of the heap that requests in progress may add up to by default, as sent. Most take four times that
     /// size, and those with many small metric points seven, while they are decoded, changed and encoded again.
-    /// Together they thus take between a fifth and a third of the heap. One that is passed on unchanged is not decoded.
-    private static final int HEAP_PARTS = 20;
+    /// Together they thus stay below a quarter of the heap even in the worst case. One that is passed on unchanged is
+    /// not decoded.
+    private static final int HEAP_PARTS = 30;
 
     /// Plaintext on the default port of `protocol`, for clients on the same host.
     public static ReceiverSettings defaults(OtlpProtocol protocol) {
