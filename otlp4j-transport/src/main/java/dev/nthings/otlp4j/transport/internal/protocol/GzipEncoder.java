@@ -30,36 +30,28 @@ public final class GzipEncoder {
     /// collectors wait for its end.
     private static final int STEP_BYTES = 64 * 1024;
 
-    /// Shared across exporters of the same level so that opening many does not multiply off-heap zlib state.
-    private static final Idle<Deflater>[] BY_LEVEL = pools();
+    /// Shared by all exporters, so that opening many does not multiply off-heap zlib state.
+    private static final Idle<Deflater> DEFLATERS =
+            new Idle<>(() -> new Deflater(Deflater.DEFAULT_COMPRESSION, true), Deflater::end);
 
-    private final Idle<Deflater> deflaters;
+    private final int level;
 
     /// @param level from 1 for the fastest compression to 9 for the smallest result
     public GzipEncoder(int level) {
         if (level < Deflater.BEST_SPEED || level > Deflater.BEST_COMPRESSION) {
             throw new IllegalArgumentException("compression level must be between 1 and 9: " + level);
         }
-        this.deflaters = BY_LEVEL[level - 1];
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Idle<Deflater>[] pools() {
-        Idle<Deflater>[] pools = new Idle[Deflater.BEST_COMPRESSION];
-        for (var i = 0; i < pools.length; i++) {
-            var level = i + 1;
-            pools[i] = new Idle<>(() -> new Deflater(level, true), Deflater::end);
-        }
-        return pools;
+        this.level = level;
     }
 
     public WireBytes encode(WireBytes message) {
-        var deflater = deflaters.take();
+        var deflater = DEFLATERS.take();
         try {
+            deflater.setLevel(level);
             return encode(message, deflater);
         } finally {
             deflater.reset();
-            deflaters.giveBack(deflater);
+            DEFLATERS.giveBack(deflater);
         }
     }
 

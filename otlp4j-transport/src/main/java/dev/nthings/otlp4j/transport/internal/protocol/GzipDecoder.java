@@ -24,6 +24,10 @@ public final class GzipDecoder extends InputStream {
     /// The most bytes that one byte of deflated data can stand for.
     private static final int MAX_RATIO = 1032;
 
+    /// Telemetry compresses well below this ratio.
+    private static final int PLAUSIBLE_RATIO = 32;
+    private static final long ALWAYS_PLAUSIBLE_BYTES = 256 * 1024;
+
     private static final int FIRST_BYTE = 0x1f;
     private static final int SECOND_BYTE = 0x8b;
     private static final int DEFLATED = 8;
@@ -59,14 +63,16 @@ public final class GzipDecoder extends InputStream {
         this.in = in;
     }
 
-    /// The decompressed size of a message that is one member, as its end states it. That may be wrong, but it is never
-    /// more than the message could decompress to.
-    public static long statedSize(byte[] message) {
+    /// How large an array to start with for a message that is one member. This is the decompressed size that its end
+    /// states, but whoever sent it can state anything. So it is never more than the message could decompress to, nor
+    /// than what telemetry usually does, unless that is little anyway.
+    public static long expectedSize(byte[] message) {
         if (message.length < Integer.BYTES) {
             return 0;
         }
         var stated = Integer.toUnsignedLong((int) INT.get(message, message.length - Integer.BYTES));
-        return Math.min(stated, (long) message.length * MAX_RATIO);
+        var plausible = Math.max(ALWAYS_PLAUSIBLE_BYTES, (long) message.length * PLAUSIBLE_RATIO);
+        return Math.min(stated, Math.min(plausible, (long) message.length * MAX_RATIO));
     }
 
     @Override

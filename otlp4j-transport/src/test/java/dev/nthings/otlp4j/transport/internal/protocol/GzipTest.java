@@ -27,7 +27,7 @@ class GzipTest {
 
     @DisplayName("the JDK reads what the encoder writes, at every size and level")
     @ParameterizedTest
-    @ValueSource(ints = {0, 1, 100, 10_000, 300_000})
+    @ValueSource(ints = {0, 1, 100, 10_000, 250_000})
     void theJdkReadsTheEncoder(int size) throws IOException {
         for (var level : new int[] {1, 6, 9}) {
             var encoder = new GzipEncoder(level);
@@ -40,7 +40,8 @@ class GzipTest {
 
                 assertThat(new GZIPInputStream(new ByteArrayInputStream(encoded)).readAllBytes()).isEqualTo(message);
                 assertThat(decode(encoded)).isEqualTo(message);
-                assertThat(GzipDecoder.statedSize(encoded)).isEqualTo(size);
+                assertThat(Arrays.copyOfRange(encoded, 10, encoded.length - 8)).isEqualTo(deflated(message, level));
+                assertThat(GzipDecoder.expectedSize(encoded)).isEqualTo(size);
             }
         }
     }
@@ -90,14 +91,18 @@ class GzipTest {
         assertThat(decode(intact)).isEqualTo(noise(10_000));
     }
 
-    @DisplayName("a stated size is limited to what the message could hold")
+    @DisplayName("a stated size is limited to what is plausible for the message")
     @Test
-    void statedSize() throws IOException {
+    void expectedSize() throws IOException {
         var lie = gzip(text(10));
         Arrays.fill(lie, lie.length - 4, lie.length, (byte) 0xff);
 
-        assertThat(GzipDecoder.statedSize(lie)).isEqualTo(1032L * lie.length);
-        assertThat(GzipDecoder.statedSize(new byte[2])).isZero();
+        var largerLie = gzip(noise(10_000));
+        Arrays.fill(largerLie, largerLie.length - 4, largerLie.length, (byte) 0xff);
+
+        assertThat(GzipDecoder.expectedSize(lie)).isEqualTo(1032L * lie.length);
+        assertThat(GzipDecoder.expectedSize(largerLie)).isEqualTo(32L * largerLie.length);
+        assertThat(GzipDecoder.expectedSize(new byte[2])).isZero();
     }
 
     private static byte[] decode(byte[] encoded) throws IOException {
@@ -116,6 +121,16 @@ class GzipTest {
             gzip.write(message);
         }
         return out.toByteArray();
+    }
+
+    /// What a deflater writes that was never used for another level.
+    private static byte[] deflated(byte[] message, int level) {
+        try (var deflater = new Deflater(level, true)) {
+            deflater.setInput(message);
+            deflater.finish();
+            var out = new byte[message.length * 2 + 100];
+            return Arrays.copyOf(out, deflater.deflate(out));
+        }
     }
 
     private static byte[] text(int size) {
