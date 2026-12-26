@@ -27,6 +27,7 @@ import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -67,7 +68,7 @@ class DeliveryQueueBatchingTest {
     }
 
     private static BatchPolicy batches(long min, long max, Duration timeout, String... keys) {
-        return new BatchPolicy(min, max, timeout, List.of(keys));
+        return new BatchPolicy(min, max, timeout, Set.of(keys));
     }
 
     private List<Long> requestSizes() {

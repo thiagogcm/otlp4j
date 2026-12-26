@@ -8,6 +8,8 @@ import java.util.Objects;
 /// The instant by which a delivery must be done.
 public record Deadline(Instant at) {
 
+    private static final Deadline NEVER = new Deadline(Instant.MAX);
+
     /// Rejects nulls.
     public Deadline {
         Objects.requireNonNull(at, "at");
@@ -23,7 +25,7 @@ public record Deadline(Instant at) {
     }
 
     public static Deadline never() {
-        return new Deadline(Instant.MAX);
+        return NEVER;
     }
 
     /// The time left on `clock`, negative once the deadline has passed.
@@ -34,6 +36,6 @@ public record Deadline(Instant at) {
 
     public boolean isExpired(Clock clock) {
         Objects.requireNonNull(clock, "clock");
-        return !clock.instant().isBefore(at);
+        return this != NEVER && !clock.instant().isBefore(at);
     }
 }

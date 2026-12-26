@@ -13,6 +13,7 @@ import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /// When a batch may be taken and what it holds, with an explicit clock. Batches are ready at 10 bytes,
@@ -20,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class BacklogTest {
 
     private final Backlog<TracesData> backlog = new Backlog<>(new QueuePolicy(
-            60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), List.of()), null, null),
+            60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), Set.of()), null, null),
             EntryLimits.NONE);
 
     private static WeighedPayload<TracesData> weighing(long bytes) {

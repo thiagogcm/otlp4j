@@ -133,6 +133,30 @@ class SignalSplitTest {
     }
 
     @Test
+    @DisplayName("what follows each other in one group stays in one group")
+    void partsRepeatEachGroupOnce() {
+        var scopes = List.of("s1", "s2").stream()
+                .map(name -> new MetricsData.ScopeMetrics(InstrumentationScope.of(name), "", List.of(
+                        Metric.builder().name(name + "-a").data(new Metric.Gauge(points(0, 2))).build(),
+                        Metric.builder().name(name + "-b").data(new Metric.Gauge(points(2, 5))).build())))
+                .toList();
+        var batch = new MetricsData(List.of(new MetricsData.ResourceMetrics(resource("a"), "url", scopes)));
+
+        var parts = Signal.METRICS.split(batch, 8);
+
+        assertThat(parts).hasSize(2);
+        assertThat(parts.getFirst().resourceMetrics()).singleElement().satisfies(resource -> {
+            assertThat(resource.schemaUrl()).isEqualTo("url");
+            assertThat(resource.scopeMetrics()).hasSize(2);
+            assertThat(resource.scopeMetrics().getFirst()).isEqualTo(scopes.getFirst());
+            assertThat(resource.scopeMetrics().getLast().metrics()).extracting(Metric::name)
+                    .containsExactly("s2-a", "s2-b");
+        });
+        assertThat(parts.getLast().metrics()).singleElement()
+                .satisfies(metric -> assertThat(metric.data().points()).hasSize(2));
+    }
+
+    @Test
     @DisplayName("profiles split keeps every profile with its resource and scope")
     void profilesSplit() {
         var ids = new ArrayList<String>();

@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
@@ -50,7 +51,7 @@ class BatchedExporterWireTest {
         var destination = cleanup.server(Loopback.receiver(protocol).withMaxRequestBytes(REQUEST_LIMIT)
                 .open(SignalConsumers.of(signal, Consumers.collecting(requests))));
         var queue = QueuePolicy.defaults().withConsumers(1).withoutRedelivery()
-                .withBatch(new BatchPolicy(REQUEST_LIMIT, 1024 * 1024, NEVER, List.of()));
+                .withBatch(new BatchPolicy(REQUEST_LIMIT, 1024 * 1024, NEVER, Set.of()));
         return cleanup.client(Pipeline.of(signal)
                 .to(Loopback.exporter(protocol, destination.port()).withMaxRequestBytes(REQUEST_LIMIT).withQueue(queue))
                 .start());

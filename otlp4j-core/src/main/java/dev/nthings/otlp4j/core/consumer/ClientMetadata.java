@@ -19,13 +19,29 @@ public record ClientMetadata(Map<String, List<String>> headers) {
 
     /// Copies the headers and normalizes their names.
     public ClientMetadata {
+        headers = isNormalized(headers) ? Map.copyOf(headers) : normalized(headers);
+    }
+
+    /// Whether every name is in lower case and no list of values can change.
+    private static boolean isNormalized(Map<String, List<String>> headers) {
+        for (var entry : headers.entrySet()) {
+            // Neither returns another object when there is nothing to do.
+            if (!entry.getKey().toLowerCase(Locale.ROOT).equals(entry.getKey())
+                    || List.copyOf(entry.getValue()) != entry.getValue()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Map<String, List<String>> normalized(Map<String, List<String>> headers) {
         var copied = new HashMap<String, List<String>>();
         for (var entry : headers.entrySet()) {
             copied.computeIfAbsent(entry.getKey().toLowerCase(Locale.ROOT), _ -> new ArrayList<>())
                     .addAll(entry.getValue());
         }
         copied.replaceAll((_, values) -> List.copyOf(values));
-        headers = Map.copyOf(copied);
+        return Map.copyOf(copied);
     }
 
     /// The values the client sent for one header.

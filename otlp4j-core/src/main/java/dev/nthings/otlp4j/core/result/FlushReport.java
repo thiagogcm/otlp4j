@@ -15,6 +15,8 @@ public record FlushReport(
         long failedBatches,
         @Nullable Throwable firstFailure) {
 
+    private static final FlushReport EMPTY = new FlushReport(0, 0, 0, null);
+
     public FlushReport {
         if (rejectedItems < 0) {
             throw new IllegalArgumentException("rejectedItems must be non-negative");
@@ -28,7 +30,7 @@ public record FlushReport(
     }
 
     public static FlushReport empty() {
-        return new FlushReport(0, 0, 0, null);
+        return EMPTY;
     }
 
     /// The sum of both reports, with the first failure of the two.

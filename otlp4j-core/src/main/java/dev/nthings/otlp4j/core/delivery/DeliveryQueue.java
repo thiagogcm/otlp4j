@@ -110,7 +110,8 @@ final class DeliveryQueue<T extends SignalData> {
             QueueId id,
             QueueMetrics metrics) {
         this.policy = policy;
-        this.splitter = new PayloadSplitter<>(policy.batch() == null ? Long.MAX_VALUE : policy.batch().maxBytes(), sizer);
+        this.splitter = new PayloadSplitter<>(
+                policy.batch() == null ? Long.MAX_VALUE : policy.batch().maxBytes(), sizer);
         this.sizer = sizer;
         this.storage = storage;
         this.id = id;
@@ -179,7 +180,10 @@ final class DeliveryQueue<T extends SignalData> {
         } catch (RuntimeException unusable) {
             return DeliveryResult.permanentFrom("failed to queue the payload", unusable);
         }
-        var bytes = parts.stream().mapToLong(WeighedPayload::bytes).sum();
+        var bytes = 0L;
+        for (var part : parts) {
+            bytes += part.bytes();
+        }
         if (bytes == 0) {
             // Nothing to deliver, and it would occupy the queue without counting against its capacity.
             return DeliveryResult.accepted();
@@ -280,12 +284,17 @@ final class DeliveryQueue<T extends SignalData> {
         if (batching == null) {
             return metadata;
         }
-        if (batching.metadataKeys().isEmpty()) {
+        if (batching.metadataKeys().isEmpty() || metadata.headers().isEmpty()) {
             return ClientMetadata.empty();
         }
-        var shared = new HashMap<>(metadata.headers());
-        shared.keySet().retainAll(batching.metadataKeys());
-        return new ClientMetadata(shared);
+        var shared = new HashMap<String, List<String>>();
+        for (var name : batching.metadataKeys()) {
+            var values = metadata.headers().get(name);
+            if (values != null) {
+                shared.put(name, values);
+            }
+        }
+        return shared.isEmpty() ? ClientMetadata.empty() : new ClientMetadata(shared);
     }
 
     private void deliverBatches() {
@@ -492,11 +501,6 @@ final class DeliveryQueue<T extends SignalData> {
     /// The bytes acknowledged and not yet finished with: waiting for a worker, being delivered, or waiting
     /// out a backoff. This is the size to watch for an outage.
     long heldBytes() {
-        lock.lock();
-        try {
-            return backlog.heldBytes();
-        } finally {
-            lock.unlock();
-        }
+        return backlog.heldBytes();
     }
 }

@@ -4,7 +4,8 @@ import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import dev.nthings.otlp4j.model.SignalData;
-import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -40,31 +41,36 @@ final class Batch<T extends SignalData> {
     private final ClientMetadata metadata;
     private final long openedAt;
     private final @Nullable Redelivery redelivery;
-    private final ArrayDeque<Arrival<T>> arrivals = new ArrayDeque<>();
+    /// The payloads from `first` on. Those before it have been evicted.
+    private final ArrayList<@Nullable Arrival<T>> arrivals;
+    private int first;
     private long bytes;
+    private long items;
 
-    Batch(ClientMetadata metadata, long openedAt) {
-        this(metadata, openedAt, null);
+    /// @param expected how many payloads it probably gets
+    Batch(ClientMetadata metadata, long openedAt, int expected) {
+        this(metadata, openedAt, expected, null);
     }
 
-    private Batch(ClientMetadata metadata, long openedAt, @Nullable Redelivery redelivery) {
+    private Batch(ClientMetadata metadata, long openedAt, int expected, @Nullable Redelivery redelivery) {
         this.metadata = metadata;
         this.openedAt = openedAt;
         this.redelivery = redelivery;
+        this.arrivals = new ArrayList<>(expected);
     }
 
     /// What is left of this batch once some of its payloads are settled.
     ///
     /// @param arrivals the payloads that are not
     Batch<T> remaining(List<Arrival<T>> arrivals, Redelivery redelivery) {
-        var remaining = new Batch<T>(metadata, openedAt, redelivery);
+        var remaining = new Batch<T>(metadata, openedAt, arrivals.size(), redelivery);
         arrivals.forEach(remaining::add);
         return remaining;
     }
 
     /// The sequence of the oldest payload, which an eviction advances.
     long sequence() {
-        return arrivals.getFirst().sequence();
+        return arrivals.get(first).sequence();
     }
 
     /// The client metadata every payload of the batch shares.
@@ -81,12 +87,13 @@ final class Batch<T extends SignalData> {
         return redelivery;
     }
 
+    /// The payloads, which nobody changes any more once a worker has the batch.
     List<Arrival<T>> arrivals() {
-        return List.copyOf(arrivals);
+        return Collections.unmodifiableList(first == 0 ? arrivals : arrivals.subList(first, arrivals.size()));
     }
 
     long items() {
-        return arrivals.stream().mapToLong(arrival -> arrival.part().items()).sum();
+        return items;
     }
 
     long bytes() {
@@ -95,21 +102,24 @@ final class Batch<T extends SignalData> {
 
     /// The number of payloads.
     int size() {
-        return arrivals.size();
+        return arrivals.size() - first;
     }
 
     boolean isEmpty() {
-        return arrivals.isEmpty();
+        return first == arrivals.size();
     }
 
     void add(Arrival<T> arrival) {
-        arrivals.addLast(arrival);
+        arrivals.add(arrival);
         bytes += arrival.part().bytes();
+        items += arrival.part().items();
     }
 
     StoredPayload<T> removeOldest() {
-        var oldest = arrivals.removeFirst().part();
+        // Not removed, which would move all others, but no longer held.
+        var oldest = arrivals.set(first++, null).part();
         bytes -= oldest.bytes();
+        items -= oldest.items();
         return oldest;
     }
 }

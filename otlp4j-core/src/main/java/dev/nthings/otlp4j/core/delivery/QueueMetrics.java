@@ -37,19 +37,23 @@ final class QueueMetrics {
     }
 
     void lost(long items) {
-        report(() -> lost.add(items));
+        try {
+            lost.add(items);
+        } catch (RuntimeException broken) {
+            failed(broken);
+        }
     }
 
     void waited(long nanos) {
-        report(() -> wait.record(nanos));
+        try {
+            wait.record(nanos);
+        } catch (RuntimeException broken) {
+            failed(broken);
+        }
     }
 
-    private void report(Runnable measurement) {
-        try {
-            measurement.run();
-        } catch (RuntimeException broken) {
-            throttle.warn(log).setCause(broken).log("the metrics {} failed", attributes);
-        }
+    private void failed(RuntimeException broken) {
+        throttle.warn(log).setCause(broken).log("the metrics {} failed", attributes);
     }
 
     /// Reports the bytes the queue holds until the registration is closed.

@@ -33,10 +33,14 @@ final class RequestDelivery<T extends SignalData> {
     sealed interface Outcome {
 
         /// The queue is finished with it, delivered or not.
-        record Settled() implements Outcome {}
+        record Settled() implements Outcome {
+            private static final Settled INSTANCE = new Settled();
+        }
 
         /// The storage keeps it for the next start.
-        record Kept() implements Outcome {}
+        record Kept() implements Outcome {
+            private static final Kept INSTANCE = new Kept();
+        }
 
         /// It is to be attempted again after `delay`.
         record Again(Batch.Attempts attempts, Duration delay) implements Outcome {}
@@ -71,7 +75,14 @@ final class RequestDelivery<T extends SignalData> {
 
     /// @param earlier the attempts made at the request before this one
     Outcome deliver(Payload<T> request, ConsumeContext context, Batch.Attempts earlier) {
-        return conclude(request.itemCount(), attempt(request, context), earlier);
+        var result = attempt(request, context);
+        if (result instanceof DeliveryResult.Accepted) {
+            // What the storage cannot record any more is delivered again.
+            return stop.isRaised() && durable && storageClosed.getAsBoolean()
+                    ? Outcome.Kept.INSTANCE
+                    : Outcome.Settled.INSTANCE;
+        }
+        return conclude(request.itemCount(), result, earlier);
     }
 
     /// What follows from an error that came before the destination got the request.
@@ -90,11 +101,11 @@ final class RequestDelivery<T extends SignalData> {
         if (!(result instanceof Rejected rejected && rejected.isRetryable())) {
             // What the storage cannot record any more is delivered again, so a rejection is no loss yet.
             return stopping && durable && storageClosed.getAsBoolean()
-                    ? new Outcome.Kept()
+                    ? Outcome.Kept.INSTANCE
                     : settled(items, result, null);
         }
         if (stopping && durable) {
-            return new Outcome.Kept();
+            return Outcome.Kept.INSTANCE;
         }
         if (redelivery == null) {
             return settled(items, result, null);
@@ -114,7 +125,7 @@ final class RequestDelivery<T extends SignalData> {
 
     private Outcome settled(long items, DeliveryResult result, @Nullable String gaveUp) {
         losses.settled(items, result, gaveUp);
-        return new Outcome.Settled();
+        return Outcome.Settled.INSTANCE;
     }
 
     /// The larger of the backoff and the time the destination asked for.

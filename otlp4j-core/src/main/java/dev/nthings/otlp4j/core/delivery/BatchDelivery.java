@@ -111,7 +111,9 @@ final class BatchDelivery<T extends SignalData> {
                         }
                     }
                 }
-                storage.remove(stored(group));
+                if (storage.isDurable()) {
+                    storage.remove(stored(group));
+                }
                 groups.pop();
             }
             return null;
@@ -185,6 +187,9 @@ final class BatchDelivery<T extends SignalData> {
     /// Splits a payload that an earlier run admitted under a larger request limit. The payload is finished
     /// once all its parts are, so a restart in between delivers all of them again.
     private List<Payload<T>> withinLimit(Loaded<T> loaded) {
+        if (loaded.stored().bytes() <= splitter.maxBytes()) {
+            return List.of(loaded.payload());
+        }
         var whole = new WeighedPayload<>(loaded.payload(), loaded.stored().bytes());
         try {
             return splitter.split(whole).stream().map(WeighedPayload::payload).toList();
@@ -200,7 +205,16 @@ final class BatchDelivery<T extends SignalData> {
 
     /// The spans a group comes from. The parts of one payload share theirs.
     private static <T extends SignalData> List<TraceContext> origins(List<Loaded<T>> group) {
-        return group.stream().flatMap(loaded -> loaded.arrival().origins().stream()).distinct().toList();
+        if (group.size() == 1) {
+            return group.getFirst().arrival().origins();
+        }
+        // There are none unless the gateway records spans.
+        for (var loaded : group) {
+            if (!loaded.arrival().origins().isEmpty()) {
+                return group.stream().flatMap(each -> each.arrival().origins().stream()).distinct().toList();
+            }
+        }
+        return List.of();
     }
 
     static long items(List<? extends StoredPayload<?>> payloads) {

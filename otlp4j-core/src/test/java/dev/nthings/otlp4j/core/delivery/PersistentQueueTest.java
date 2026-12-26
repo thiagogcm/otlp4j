@@ -40,6 +40,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -144,7 +145,7 @@ class PersistentQueueTest {
 
     private static QueuePolicy batchedUpTo(long maxBytes) {
         return new QueuePolicy(1000, 1, OverflowPolicy.FAIL,
-                new BatchPolicy(maxBytes, maxBytes, Duration.ofHours(1), List.of()), PATIENT, null);
+                new BatchPolicy(maxBytes, maxBytes, Duration.ofHours(1), Set.of()), PATIENT, null);
     }
 
     private static void accept(DeliveryQueue<TracesData> queue, String... names) {
@@ -247,7 +248,7 @@ class PersistentQueueTest {
     @Test
     void recoveredPayloadsKeepTheirTenantAndAreBatchedByIt() throws Exception {
         var batching = new QueuePolicy(1000, 1, OverflowPolicy.FAIL,
-                new BatchPolicy(1000, 1000, Duration.ofHours(1), List.of("x-tenant", "x-empty")), PATIENT, null);
+                new BatchPolicy(1000, 1000, Duration.ofHours(1), Set.of("x-tenant", "x-empty")), PATIENT, null);
         var queue = queue(directory, batching, ONE_SEGMENT, new Destination().consumer());
         var acme = new ClientMetadata(
                 Map.of("x-tenant", List.of("acme", "é"), "x-empty", List.of(), "authorization", List.of("secret")));
@@ -476,7 +477,7 @@ class PersistentQueueTest {
     void concurrentSendersAndWorkersNeitherLoseNorRepeatAPayloadAcrossARestart() throws Exception {
         var names = IntStream.range(0, 4000).mapToObj(i -> "span-" + i).toList();
         var batching = new QueuePolicy(100_000, 4, OverflowPolicy.FAIL,
-                new BatchPolicy(20, 50, Duration.ofMillis(5), List.of()), PATIENT, null);
+                new BatchPolicy(20, 50, Duration.ofMillis(5), Set.of()), PATIENT, null);
         var destination = Destination.up();
         var queue = queue(directory, batching, 4096, destination.consumer());
         var senders = new ArrayList<Thread>();

@@ -14,6 +14,7 @@ import dev.nthings.otlp4j.transport.internal.client.ExportHeaders;
 import dev.nthings.otlp4j.transport.internal.client.ExporterSettings;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /// The delivery queue of an exporter: it acknowledges a payload once it is queued, merges it with others
@@ -68,7 +69,8 @@ public final class ExporterQueue {
             return policy;
         }
         var maxBytes = Math.min(batch.maxBytes(), settings.maxRequestBytes());
-        var partition = Stream.concat(batch.metadataKeys().stream(), settings.forwardedHeaders().stream()).toList();
+        var partition = Stream.concat(batch.metadataKeys().stream(), settings.forwardedHeaders().stream())
+                .collect(Collectors.toUnmodifiableSet());
         return policy.withBatch(
                 new BatchPolicy(Math.min(batch.minBytes(), maxBytes), maxBytes, batch.flushTimeout(), partition));
     }

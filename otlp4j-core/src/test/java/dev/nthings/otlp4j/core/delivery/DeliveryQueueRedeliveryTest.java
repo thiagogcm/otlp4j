@@ -28,6 +28,7 @@ import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -231,7 +232,7 @@ class DeliveryQueueRedeliveryTest {
             attempts.computeIfAbsent(tenant, _ -> new AtomicInteger()).incrementAndGet();
             return tenant.equals("limited") ? DeliveryResult.retryable("over its limit") : DeliveryResult.accepted();
         };
-        var byTenant = new BatchPolicy(1, 1, Duration.ofSeconds(1), List.of("x-tenant"));
+        var byTenant = new BatchPolicy(1, 1, Duration.ofSeconds(1), Set.of("x-tenant"));
         // A wait far longer than the test, during which the tenant has more requests than there are consumers.
         var q = started(2, byTenant, redelivery(60_000, 60_000, 600_000), next);
 
@@ -375,7 +376,7 @@ class DeliveryQueueRedeliveryTest {
         var merges = new AtomicInteger();
         var q = new DeliveryQueue<TracesData>(
                 new QueuePolicy(16, 1, OverflowPolicy.FAIL,
-                        new BatchPolicy(3, 8, Duration.ofMinutes(1), List.of()), redelivery(5, 5, 5_000), null), EntryLimits.NONE,
+                        new BatchPolicy(3, 8, Duration.ofMinutes(1), Set.of()), redelivery(5, 5, 5_000), null), EntryLimits.NONE,
                 payload -> {
                     if (payload.itemCount() == 3 && merges.incrementAndGet() == 1) {
                         throw new OutOfMemoryError("Java heap space");

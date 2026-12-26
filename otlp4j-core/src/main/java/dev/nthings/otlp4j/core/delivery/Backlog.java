@@ -7,7 +7,6 @@ import dev.nthings.otlp4j.core.policy.BatchPolicy;
 import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.model.SignalData;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,7 +17,6 @@ import java.util.PriorityQueue;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.LongStream;
 import org.jspecify.annotations.Nullable;
 
 /// Everything a [DeliveryQueue] has acknowledged and not finished with, grouped into batches.
@@ -70,13 +68,14 @@ final class Backlog<T extends SignalData> {
     private final TreeMap<Long, Batch<T>> waiting = new TreeMap<>();
     /// The batches that are to be delivered again and not due yet, the next one first.
     private final PriorityQueue<Batch<T>> postponed =
-            new PriorityQueue<>(Comparator.comparing(Backlog::dueAt, (one, other) -> Long.signum(one - other)));
+            new PriorityQueue<>((one, other) -> Long.signum(dueAt(one) - dueAt(other)));
     private final Map<ClientMetadata, Failing<T>> failing = new HashMap<>();
     /// The sequences of the batches taken and not finished, postponed ones included.
     private final TreeSet<Long> taken = new TreeSet<>();
     private boolean stopping;
     private long lastSequence;
-    private long heldBytes;
+    /// Changed under the lock of the queue like everything else, and read by its gauge without.
+    private volatile long heldBytes;
     private long waitingBytes;
     private long heldPayloads;
     private long waitingPayloads;
@@ -90,7 +89,8 @@ final class Backlog<T extends SignalData> {
                 this.policy == null ? 0 : TimeUnit.NANOSECONDS.convert(this.policy.flushTimeout());
     }
 
-    /// What every unfinished batch counts against the capacity.
+    /// What every unfinished batch counts against the capacity. Unlike the rest of this class it may be read without
+    /// the lock.
     long heldBytes() {
         return heldBytes;
     }
@@ -178,7 +178,7 @@ final class Backlog<T extends SignalData> {
     }
 
     private Batch<T> newBatch(Batch.Arrival<T> first, ClientMetadata metadata, long now) {
-        var batch = new Batch<T>(metadata, now);
+        var batch = new Batch<T>(metadata, now, policy == null ? 1 : 4);
         batch.add(first);
         waiting.put(batch.sequence(), batch);
         return batch;
@@ -235,14 +235,12 @@ final class Backlog<T extends SignalData> {
     /// How long until the oldest filling batch times out or a postponed one is due, or empty when there is
     /// neither.
     OptionalLong nanosUntilReady(long now) {
-        var nanos = LongStream.builder();
-        if (!filling.isEmpty()) {
-            nanos.add(remainingFill(filling.getFirst(), now));
+        if (filling.isEmpty() && postponed.isEmpty()) {
+            return OptionalLong.empty();
         }
-        if (!postponed.isEmpty()) {
-            nanos.add(dueAt(postponed.element()) - now);
-        }
-        return nanos.build().min();
+        return OptionalLong.of(Math.min(
+                filling.isEmpty() ? Long.MAX_VALUE : remainingFill(filling.getFirst(), now),
+                postponed.isEmpty() ? Long.MAX_VALUE : dueAt(postponed.element()) - now));
     }
 
     private long remainingFill(Batch<T> batch, long now) {
