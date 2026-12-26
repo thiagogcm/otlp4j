@@ -85,6 +85,6 @@ final class AttributeReader {
             attribute(in, strings, elements);
         }
         in.leave(outer);
-        return AttributeValue.of(elements.build().asMap());
+        return AttributeValue.of(elements.build());
     }
 }

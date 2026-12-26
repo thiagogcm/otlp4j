@@ -60,8 +60,8 @@ class AttributeValueTest {
 
         source.put("leaked", AttributeValue.of("4"));
 
-        assertThat(value.values()).containsOnlyKeys("z", "a", "m");
-        assertThat(value.values().keySet())
+        assertThat(value.values()).isEqualTo(Attributes.of(source).without("leaked"));
+        assertThat(value.values().keys())
                 .as("of(Map) must preserve the source iteration order")
                 .containsExactly("z", "a", "m");
     }

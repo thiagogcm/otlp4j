@@ -126,7 +126,7 @@ class ConstructionValidationTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    @DisplayName("ArrayValue and KeyValueListValue copy via their canonical constructors")
+    @DisplayName("ArrayValue and KeyValueListValue copy what they are made of")
     @Test
     void attributeValueCollectionsAreCopiedAtConstruction() {
         var listSource = new ArrayList<AttributeValue>(List.of(AttributeValue.of("a")));
@@ -138,10 +138,10 @@ class ConstructionValidationTest {
 
         var mapSource = new LinkedHashMap<String, AttributeValue>();
         mapSource.put("k", AttributeValue.of("v"));
-        var map = new AttributeValue.KeyValueListValue(mapSource);
+        var map = (AttributeValue.KeyValueListValue) AttributeValue.of(mapSource);
         mapSource.put("late", AttributeValue.of("v2"));
-        assertThat(map.values()).hasSize(1);
-        assertThatThrownBy(() -> map.values().clear())
+        assertThat(map.values().keys()).containsExactly("k");
+        assertThatThrownBy(() -> map.values().asMap().clear())
                 .isInstanceOf(UnsupportedOperationException.class);
     }
 }

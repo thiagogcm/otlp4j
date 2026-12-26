@@ -83,7 +83,7 @@ final class ProfilesDictionaryWriter {
 
     /// Hands `add` the attribute table index of each of `values`, in order.
     void attributes(Attributes values, Map<String, String> units, IntConsumer add) {
-        values.asMap().forEach((key, value) -> add.accept(attribute(key, value, units.getOrDefault(key, ""))));
+        values.forEach((key, value) -> add.accept(attribute(key, value, units.getOrDefault(key, ""))));
     }
 
     /// Encodes the attributes of a resource or scope with every key and string held in the dictionary,
@@ -91,7 +91,7 @@ final class ProfilesDictionaryWriter {
     /// therefore stays one string, however many resources repeat it.
     List<KeyValue> references(Attributes values) {
         var keyValues = new ArrayList<KeyValue>(values.size());
-        values.asMap().forEach((key, value) -> keyValues.add(reference(key, value)));
+        values.forEach((key, value) -> keyValues.add(reference(key, value)));
         return keyValues;
     }
 

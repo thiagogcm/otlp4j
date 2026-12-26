@@ -7,7 +7,6 @@ import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -35,8 +34,12 @@ final class SpanCompactor {
     private static final int GROUP_BYTES = 64;
     private static final int EVENT_BYTES = 40;
     private static final int LINK_BYTES = 160;
-    private static final int ATTRIBUTES_BYTES = 128;
-    private static final int ENTRY_BYTES = 48;
+    private static final int ATTRIBUTES_BYTES = 40;
+    private static final int ENTRY_BYTES = 8;
+    /// More attributes than this have an index.
+    private static final int MAX_WITHOUT_INDEX = 32;
+    private static final int INDEXED_ENTRY_BYTES = 64;
+    private static final int HEADER_BYTES = 48;
     private static final int VALUE_BYTES = 24;
     private static final int STRING_BYTES = 44;
 
@@ -106,17 +109,14 @@ final class SpanCompactor {
     }
 
     private Attributes compact(Attributes attributes, Weight weight) {
-        return attributes.isEmpty() ? attributes : Attributes.of(compact(attributes.asMap(), weight));
-    }
-
-    private Map<String, AttributeValue> compact(Map<String, AttributeValue> values, Weight weight) {
-        weight.add(ATTRIBUTES_BYTES);
-        var compacted = LinkedHashMap.<String, AttributeValue>newLinkedHashMap(values.size());
-        values.forEach((key, value) -> {
-            weight.add(ENTRY_BYTES);
-            compacted.put(share(key, weight), compact(value, weight));
-        });
-        return compacted;
+        if (attributes.isEmpty()) {
+            return attributes;
+        }
+        var size = attributes.size();
+        weight.add(ATTRIBUTES_BYTES + size * (size > MAX_WITHOUT_INDEX ? INDEXED_ENTRY_BYTES : ENTRY_BYTES));
+        var compacted = Attributes.builder();
+        attributes.forEach((key, value) -> compacted.put(share(key, weight), compact(value, weight)));
+        return compacted.build();
     }
 
     private AttributeValue compact(AttributeValue value, Weight weight) {
@@ -158,7 +158,7 @@ final class SpanCompactor {
     /// Counts headers towards the request.
     void addHeaders(Map<String, List<String>> headers) {
         headers.forEach((name, values) -> {
-            request.add(ENTRY_BYTES + STRING_BYTES + name.length());
+            request.add(HEADER_BYTES + STRING_BYTES + name.length());
             values.forEach(value -> request.add(STRING_BYTES + value.length()));
         });
     }

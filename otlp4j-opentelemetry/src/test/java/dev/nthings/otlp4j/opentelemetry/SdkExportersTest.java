@@ -164,7 +164,7 @@ final class SdkExportersTest {
         assertThat(span.parentSpanId()).isEqualTo(PARENT_ID);
         assertThat(span.traceState()).isEqualTo("vendor=value");
         assertThat(span.flags()).isEqualTo(0x301L);
-        assertThat(span.attributes().get("span.body")).isEqualTo(new AttributeValue.KeyValueListValue(
+        assertThat(span.attributes().get("span.body")).isEqualTo(AttributeValue.of(
                 Map.of("ok", new AttributeValue.BoolValue(true))));
         assertThat(span.status().code()).isEqualTo(dev.nthings.otlp4j.model.Span.Status.Code.ERROR);
         assertThat(span.droppedAttributesCount()).isEqualTo(4);
@@ -324,7 +324,7 @@ final class SdkExportersTest {
 
         assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var record = input.onlyBatch().resourceLogs().getFirst().scopeLogs().getFirst().logRecords().getFirst();
-        assertThat(record.body()).isEqualTo(new AttributeValue.KeyValueListValue(Map.of(
+        assertThat(record.body()).isEqualTo(AttributeValue.of(Map.of(
                 "answer", new AttributeValue.LongValue(42L),
                 "nested", new AttributeValue.ArrayValue(List.of(
                         new AttributeValue.StringValue("x"), new AttributeValue.BoolValue(true))))));

@@ -118,7 +118,7 @@ final class CommonMapper {
 
     static List<KeyValue> toKeyValues(Attributes attributes) {
         var result = new ArrayList<KeyValue>(attributes.size());
-        attributes.asMap().forEach((key, value) ->
+        attributes.forEach((key, value) ->
                 result.add(KeyValue.newBuilder().setKey(key).setValue(toAnyValue(value)).build()));
         return result;
     }
