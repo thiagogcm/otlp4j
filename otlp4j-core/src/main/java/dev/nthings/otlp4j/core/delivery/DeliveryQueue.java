@@ -390,7 +390,7 @@ final class DeliveryQueue<T extends SignalData> {
             while (more) {
                 try {
                     more = deliverNext();
-                } catch (Error failure) {
+                } catch (Error | RuntimeException failure) {
                     // No memory was left even to arrange another attempt, for example. A queue without workers
                     // would go on accepting payloads that nobody delivers.
                     losses.interrupted(failure);
@@ -564,7 +564,7 @@ final class DeliveryQueue<T extends SignalData> {
             return flush(budget);
         } catch (InterruptedException | TimeoutException unfinished) {
             abandonWaiting(new IllegalStateException(LATE, unfinished), ABANDONED);
-            workers.forEach(Thread::interrupt);
+            stop.interrupt(workers);
             throw unfinished;
         }
     }
@@ -578,7 +578,7 @@ final class DeliveryQueue<T extends SignalData> {
             // Before the workers are interrupted, so that an attempt the interruption ends is not recorded.
             var kept = storage.close();
             if (!ended) {
-                workers.forEach(Thread::interrupt);
+                stop.interrupt(workers);
             }
             if (kept > 0) {
                 log.info("exporter {} ({}) stopped with {} items undelivered, which stay on disk for its next start",

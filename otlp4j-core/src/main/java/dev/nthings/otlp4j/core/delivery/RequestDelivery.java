@@ -83,11 +83,11 @@ final class RequestDelivery<T extends SignalData> {
         return conclude(request.itemCount(), result, earlier);
     }
 
-    /// What follows from an error that came before the destination got the request.
+    /// What follows from a failure that is not the destination's.
     ///
     /// @param items   the items of the request
     /// @param earlier the attempts made at the request before this one
-    Outcome failed(long items, Error failure, Batch.Attempts earlier) {
+    Outcome failed(long items, Throwable failure, Batch.Attempts earlier) {
         return conclude(items, rejection(failure), earlier);
     }
 
@@ -114,8 +114,8 @@ final class RequestDelivery<T extends SignalData> {
             return settled(items, result, "redelivery budget of " + redelivery.maxElapsed() + " exhausted after "
                     + attempts.made() + " attempts, the next wait of " + wait + " would pass it");
         }
-        log.debug("exporter {} ({}) redelivers a request in {} ms, after attempt {}: {}",
-                id.exporter(), id.signal(), wait.toMillis(), attempts.made(), rejected.message());
+        log.debug("exporter {} ({}) redelivers a request in {}, after attempt {}: {}",
+                id.exporter(), id.signal(), wait, attempts.made(), rejected.message());
         return new Outcome.Again(attempts, wait);
     }
 
@@ -135,6 +135,11 @@ final class RequestDelivery<T extends SignalData> {
             return answer(request, context);
         } catch (Error failure) {
             return rejection(failure);
+        } finally {
+            // One that the destination caused itself must not end the worker, which would lose what waits.
+            if (Thread.interrupted() && stop.isInterrupting()) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -149,7 +154,7 @@ final class RequestDelivery<T extends SignalData> {
         }
     }
 
-    private Rejected rejection(Error failure) {
+    private Rejected rejection(Throwable failure) {
         log.error("exporter {} ({}) ran into an error while it delivered a request",
                 id.exporter(), id.signal(), failure);
         return DeliveryResult.retryable("delivery queue drain: " + failure, failure);

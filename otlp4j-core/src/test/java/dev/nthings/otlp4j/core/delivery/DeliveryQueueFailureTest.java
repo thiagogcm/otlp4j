@@ -141,6 +141,33 @@ class DeliveryQueueFailureTest {
     }
 
     @Test
+    void anInterruptionThatTheDestinationCausedCostsItsRequestAndNotTheQueue() {
+        var interruption = new InterruptedException("the destination's own");
+        var delivered = new AtomicInteger();
+        SignalConsumer<TracesData> next = (_, payload) -> {
+            if (payload.itemCount() == 2) {
+                throw interruption;
+            }
+            delivered.addAndGet((int) payload.itemCount());
+            return DeliveryResult.accepted();
+        };
+        var q = queue(policy(1), next, new DeliverySupport.Measured());
+        q.offer(ANYONE, traces(2));
+        q.offer(ANYONE, traces(1));
+
+        q.start();
+
+        var report = flushed(q);
+        assertThat(report.rejectedItems()).isEqualTo(2);
+        assertThat(report.firstFailure()).isSameAs(interruption);
+        assertThat(delivered).hasValue(1);
+        q.offer(ANYONE, traces(3));
+        assertThat(flushed(q).isSuccess()).isTrue();
+        assertThat(delivered).hasValue(4);
+        stopped(q);
+    }
+
+    @Test
     void aDeliveryThatOutlivesAShutdownTimeoutIsNotReportedLost() throws InterruptedException {
         var delivered = new CompletableFuture<DeliveryResult>();
         var received = new CountDownLatch(1);

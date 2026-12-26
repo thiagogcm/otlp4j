@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.core.policy;
 
 import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 /// How long to wait between attempts: exponentially longer, up to a maximum, with jitter.
 ///
@@ -34,8 +35,9 @@ public record BackoffPolicy(Duration initial, double multiplier, double jitter, 
     ///
     /// @param attempt the number of the attempt that failed, counted from one
     public Duration delay(int attempt) {
-        var cap = (double) max.toNanos();
-        var base = Math.min(cap, initial.toNanos() * Math.pow(multiplier, attempt - 1));
+        // Unlike Duration.toNanos, this takes a maximum of any length, such as that of ChronoUnit.FOREVER.
+        var cap = (double) TimeUnit.NANOSECONDS.convert(max);
+        var base = Math.min(cap, TimeUnit.NANOSECONDS.convert(initial) * Math.pow(multiplier, attempt - 1));
         var spread = 1.0 - jitter + 2.0 * jitter * ThreadLocalRandom.current().nextDouble();
         return Duration.ofNanos((long) Math.min(cap, base * spread));
     }

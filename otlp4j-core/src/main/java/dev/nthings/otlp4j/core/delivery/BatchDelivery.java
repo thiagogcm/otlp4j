@@ -117,8 +117,8 @@ final class BatchDelivery<T extends SignalData> {
                 groups.pop();
             }
             return null;
-        } catch (Error failure) {
-            // The destination's own errors do not get here. There was no memory to read the payloads or to merge
+        } catch (Error | RuntimeException failure) {
+            // The destination's own failures do not get here. There was no memory to read the payloads or to merge
             // them, for example. What is left then counts as one request that failed.
             var left = groups.isEmpty() ? arrivals : arrivals(groups);
             var parts = left.stream().map(Batch.Arrival::part).toList();
