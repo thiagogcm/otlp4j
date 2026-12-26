@@ -184,7 +184,7 @@ class DeliveryQueueTest {
     void aPayloadTheSizerCannotWeighIsRefusedForGood(long weight) {
         PayloadSizer<TracesData> unable = payload -> weight;
         var q = started(new DeliveryQueue<>(
-                new QueuePolicy(8, 1, OverflowPolicy.FAIL, null, null, null),
+                new QueuePolicy(8, 1, OverflowPolicy.FAIL, null, null, null), EntryLimits.NONE,
                 unable, new MemoryStorage<>(), next, QUEUE, new DeliverySupport.Measured().metrics()));
 
         // Admitting it would hold telemetry the capacity never sees.

@@ -127,7 +127,7 @@ class PersistentQueueTest {
 
     private DeliveryQueue<TracesData> queue(
             Path directory, QueuePolicy policy, long segmentBytes, SignalConsumer<TracesData> next) {
-        var queue = new DeliveryQueue<>(policy, SPANS,
+        var queue = new DeliveryQueue<>(policy, EntryLimits.NONE, SPANS,
                 new DiskStorage<>(directory, true, segmentBytes, NAMES), next, QUEUE, measured.metrics());
         running.add(queue);
         queue.start();
@@ -464,7 +464,7 @@ class PersistentQueueTest {
         var queue = queue(directory, new Destination());
         accept(queue, "a");
 
-        var second = new DeliveryQueue<>(unbatched(10, OverflowPolicy.FAIL), SPANS,
+        var second = new DeliveryQueue<>(unbatched(10, OverflowPolicy.FAIL), EntryLimits.NONE, SPANS,
                 new DiskStorage<>(directory, false, ONE_SEGMENT, NAMES), Destination.up().consumer(), QUEUE,
                 new DeliverySupport.Measured().metrics());
 

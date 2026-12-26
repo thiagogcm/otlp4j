@@ -58,7 +58,7 @@ class DeliveryQueueBatchingTest {
     private DeliveryQueue<TracesData> started(
             long capacity, BatchPolicy batch, PayloadSizer<TracesData> sizer, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
-                new QueuePolicy(capacity, 1, OverflowPolicy.FAIL, batch, null, null),
+                new QueuePolicy(capacity, 1, OverflowPolicy.FAIL, batch, null, null), EntryLimits.NONE,
                 sizer, new MemoryStorage<>(), next, QUEUE,
                 measured.metrics());
         q.start();

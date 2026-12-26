@@ -83,14 +83,15 @@ class QueuedExporterTest {
                 delegate, ComponentContext.of(QUEUE.exporter()).withMetrics(measured), Signal.TRACES, policy, SPAN_COUNTS);
     }
 
-    private static QueuePolicy policy(int capacity, int consumers) {
-        return new QueuePolicy(capacity, consumers, OverflowPolicy.FAIL, null, FAST, null);
+    /// A capacity for `payloads` payloads that have `spans` spans together.
+    private static QueuePolicy policy(int payloads, int spans, int consumers) {
+        return new QueuePolicy(EntryLimits.inMemory().charge(spans, payloads), consumers, OverflowPolicy.FAIL, null, FAST, null);
     }
 
     @Test
     void acknowledgesOnEnqueueAndDeliversWithTheRequestsMetadataButNotItsLifetime() throws Exception {
         var delegate = new Fake();
-        var q = queued(delegate, policy(8, 1), new DeliverySupport.Measured());
+        var q = queued(delegate, policy(8, 8, 1), new DeliverySupport.Measured());
         q.start();
         var metadata = new ClientMetadata(Map.of("x-tenant", List.of("a")));
         var expiring = ConsumeContext.of(metadata, Deadline.after(Duration.ofSeconds(30), Clock.systemUTC()));
@@ -112,7 +113,7 @@ class QueuedExporterTest {
                 ? DeliveryResult.retryable("outage")
                 : DeliveryResult.accepted();
         var measured = new DeliverySupport.Measured();
-        var q = queued(delegate, policy(8, 1), measured);
+        var q = queued(delegate, policy(8, 8, 1), measured);
         q.start();
 
         assertThat(q.consume(CTX, traces(3))).isInstanceOf(DeliveryResult.Accepted.class);
@@ -128,7 +129,7 @@ class QueuedExporterTest {
     void startsTheDelegateBeforeTheQueueDeliversAndRegistersItsSize() throws Exception {
         var delegate = new Fake();
         var measured = new DeliverySupport.Measured();
-        var q = queued(delegate, policy(8, 1), measured);
+        var q = queued(delegate, policy(8, 8, 1), measured);
         q.consume(CTX, traces(1));
         assertThat(delegate.events).doesNotContain("consume");
 
@@ -146,7 +147,7 @@ class QueuedExporterTest {
         var release = new CompletableFuture<DeliveryResult>();
         delegate.answer = attempt -> release.join();
         var measured = new DeliverySupport.Measured();
-        var q = queued(delegate, policy(5, 1), measured);
+        var q = queued(delegate, policy(2, 6, 1), measured);
         q.start();
 
         q.consume(CTX, traces(1));
@@ -160,7 +161,7 @@ class QueuedExporterTest {
         });
         assertThat(measured.refused()).isEqualTo(5);
         assertThat(measured.lost()).isZero();
-        assertThat(measured.heldBytes().getAsLong()).isEqualTo(2);
+        assertThat(measured.heldBytes().getAsLong()).isEqualTo(2 + 2 * EntryLimits.ENTRY_BYTES);
 
         release.complete(DeliveryResult.accepted());
         assertThat(q.flush(TimeBudget.of(FIVE_SECONDS)).isSuccess()).isTrue();
@@ -170,7 +171,7 @@ class QueuedExporterTest {
     @Test
     void aCancelledOrExpiredRequestIsNotQueued() throws Exception {
         var delegate = new Fake();
-        var q = queued(delegate, policy(8, 1), new DeliverySupport.Measured());
+        var q = queued(delegate, policy(8, 8, 1), new DeliverySupport.Measured());
         q.start();
         var expired = ConsumeContext.of(
                 ClientMetadata.empty(), Deadline.after(Duration.ZERO, Clock.systemUTC()));
@@ -186,7 +187,7 @@ class QueuedExporterTest {
         var delegate = new Fake();
         delegate.flushReport = new FlushReport(0, 7, 1, null);
         delegate.answer = attempt -> DeliveryResult.partial(2, "two bad");
-        var q = queued(delegate, policy(8, 1), new DeliverySupport.Measured());
+        var q = queued(delegate, policy(8, 8, 1), new DeliverySupport.Measured());
         q.start();
 
         q.consume(CTX, traces(5));
@@ -202,7 +203,7 @@ class QueuedExporterTest {
     void shutdownDrainsThenReleasesTheDelegateAndClosesTheSizeRegistration() throws Exception {
         var delegate = new Fake();
         var measured = new DeliverySupport.Measured();
-        var q = queued(delegate, policy(8, 1), measured);
+        var q = queued(delegate, policy(8, 8, 1), measured);
         q.start();
         q.consume(CTX, traces(1));
 
@@ -222,7 +223,7 @@ class QueuedExporterTest {
         var never = new CompletableFuture<DeliveryResult>();
         delegate.answer = attempt -> never.join();
         var measured = new DeliverySupport.Measured();
-        var q = queued(delegate, policy(8, 1), measured);
+        var q = queued(delegate, policy(8, 8, 1), measured);
         q.start();
         q.consume(CTX, traces(1));
         q.consume(CTX, traces(2));
@@ -246,7 +247,7 @@ class QueuedExporterTest {
         var delegate = new Fake();
         delegate.answer = attempt -> DeliveryResult.permanent("rejected");
         var measured = new DeliverySupport.Measured();
-        var q = queued(delegate, policy(8, 1), measured);
+        var q = queued(delegate, policy(8, 8, 1), measured);
         q.start();
         q.consume(CTX, traces(2));
 
@@ -262,8 +263,8 @@ class QueuedExporterTest {
         var never = new CompletableFuture<DeliveryResult>();
         dead.answer = attempt -> never.join();
         var healthy = new Fake();
-        var a = queued(dead, policy(64, 2), new DeliverySupport.Measured());
-        var b = queued(healthy, policy(64, 2), new DeliverySupport.Measured());
+        var a = queued(dead, policy(64, 64, 2), new DeliverySupport.Measured());
+        var b = queued(healthy, policy(64, 64, 2), new DeliverySupport.Measured());
         a.start();
         b.start();
         var allDelivered = new CountDownLatch(20);

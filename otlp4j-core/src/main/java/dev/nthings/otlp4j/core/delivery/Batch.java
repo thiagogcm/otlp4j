@@ -93,6 +93,11 @@ final class Batch<T extends SignalData> {
         return bytes;
     }
 
+    /// The number of payloads.
+    int size() {
+        return arrivals.size();
+    }
+
     boolean isEmpty() {
         return arrivals.isEmpty();
     }

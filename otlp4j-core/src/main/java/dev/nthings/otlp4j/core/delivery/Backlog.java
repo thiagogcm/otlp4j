@@ -54,6 +54,7 @@ final class Backlog<T extends SignalData> {
     }
 
     private final long capacityBytes;
+    private final EntryLimits entries;
     private final int consumers;
     private final @Nullable BatchPolicy policy;
     private final long flushTimeoutNanos;
@@ -77,45 +78,55 @@ final class Backlog<T extends SignalData> {
     private long lastSequence;
     private long heldBytes;
     private long waitingBytes;
+    private long heldPayloads;
+    private long waitingPayloads;
 
-    Backlog(QueuePolicy policy) {
+    Backlog(QueuePolicy policy, EntryLimits entries) {
         this.capacityBytes = policy.capacityBytes();
+        this.entries = entries;
         this.consumers = policy.consumers();
         this.policy = policy.batch();
         this.flushTimeoutNanos =
                 this.policy == null ? 0 : TimeUnit.NANOSECONDS.convert(this.policy.flushTimeout());
     }
 
-    /// The bytes of every unfinished batch.
+    /// What every unfinished batch counts against the capacity.
     long heldBytes() {
         return heldBytes;
     }
 
-    boolean hasRoomFor(long bytes) {
-        return bytes <= capacityBytes - heldBytes;
+    /// Whether `payloads` payloads that weigh `bytes` together fit into an empty backlog.
+    boolean canHold(long bytes, int payloads) {
+        return entries.charge(bytes, payloads) <= capacityBytes && payloads <= entries.most();
     }
 
-    /// Whether `bytes` fit once enough waiting payloads are evicted. They may not, because of the batches
-    /// being delivered.
-    boolean canMakeRoomFor(long bytes) {
-        return bytes <= capacityBytes - (heldBytes - waitingBytes);
+    boolean hasRoomFor(long bytes, int payloads) {
+        return entries.charge(bytes, payloads) <= capacityBytes - heldBytes
+                && payloads <= entries.most() - heldPayloads;
     }
 
-    /// Evicts the oldest waiting payloads until `bytes` fit, or nothing when evicting them all would not
-    /// make enough room.
+    /// Whether `payloads` payloads that weigh `bytes` together fit once enough waiting ones are evicted. They may
+    /// not, because of the batches being delivered.
+    boolean canMakeRoomFor(long bytes, int payloads) {
+        return entries.charge(bytes, payloads) <= capacityBytes - (heldBytes - waitingBytes)
+                && payloads <= entries.most() - (heldPayloads - waitingPayloads);
+    }
+
+    /// Evicts the oldest waiting payloads until `payloads` payloads that weigh `bytes` together fit, or nothing when
+    /// evicting them all would not make enough room.
     ///
     /// @return the evicted payloads, empty when none had to be or there is no room to be made
-    List<StoredPayload<T>> makeRoomFor(long bytes) {
+    List<StoredPayload<T>> makeRoomFor(long bytes, int payloads) {
         var evicted = new ArrayList<StoredPayload<T>>();
-        if (!canMakeRoomFor(bytes)) {
+        if (!canMakeRoomFor(bytes, payloads)) {
             return evicted;
         }
-        while (!hasRoomFor(bytes)) {
+        while (!hasRoomFor(bytes, payloads)) {
             var batch = waiting.pollFirstEntry().getValue();
             var part = batch.removeOldest();
             evicted.add(part);
-            waitingBytes -= part.bytes();
-            heldBytes -= part.bytes();
+            hold(-part.bytes(), -1);
+            waits(-part.bytes(), -1);
             if (batch.isEmpty()) {
                 open.remove(batch.metadata(), batch);
                 filling.remove(batch);
@@ -137,8 +148,8 @@ final class Backlog<T extends SignalData> {
     /// @return whether an idle worker has something new to do: a batch became ready, or one started
     ///     filling with no other filling batch for a worker to be timing already
     boolean add(StoredPayload<T> part, ClientMetadata metadata, List<TraceContext> origins, long now) {
-        heldBytes += part.bytes();
-        waitingBytes += part.bytes();
+        hold(part.bytes(), 1);
+        waits(part.bytes(), 1);
         var arrival = new Batch.Arrival<>(++lastSequence, part, origins);
         if (policy == null) {
             ready.add(newBatch(arrival, metadata, now));
@@ -190,7 +201,7 @@ final class Backlog<T extends SignalData> {
             open.remove(batch.metadata(), batch);
             waiting.remove(batch.sequence());
             taken.add(batch.sequence());
-            waitingBytes -= batch.bytes();
+            waits(-batch.bytes(), -batch.size());
         }
         return batch;
     }
@@ -250,7 +261,7 @@ final class Backlog<T extends SignalData> {
     /// Takes back what is left of a taken batch, until it is due.
     void postpone(Batch<T> batch, Batch<T> remaining) {
         release(batch);
-        heldBytes += remaining.bytes();
+        hold(remaining.bytes(), remaining.size());
         taken.add(remaining.sequence());
         if (batch.redelivery() == null) {
             failing.computeIfAbsent(partitionOf(batch), _ -> new Failing<>()).batches++;
@@ -291,6 +302,7 @@ final class Backlog<T extends SignalData> {
         taken.addAll(waiting.keySet());
         waiting.clear();
         waitingBytes = 0;
+        waitingPayloads = 0;
         return batches;
     }
 
@@ -309,8 +321,18 @@ final class Backlog<T extends SignalData> {
     }
 
     private void release(Batch<T> batch) {
-        heldBytes -= batch.bytes();
+        hold(-batch.bytes(), -batch.size());
         taken.remove(batch.sequence());
+    }
+
+    private void hold(long bytes, int payloads) {
+        heldBytes += entries.charge(bytes, payloads);
+        heldPayloads += payloads;
+    }
+
+    private void waits(long bytes, int payloads) {
+        waitingBytes += entries.charge(bytes, payloads);
+        waitingPayloads += payloads;
     }
 
     /// The number of the newest payload, for [#isFinishedThrough].

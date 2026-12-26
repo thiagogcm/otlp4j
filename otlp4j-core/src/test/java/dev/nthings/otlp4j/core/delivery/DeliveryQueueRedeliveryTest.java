@@ -61,7 +61,7 @@ class DeliveryQueueRedeliveryTest {
     private DeliveryQueue<TracesData> started(
             int consumers, @Nullable BatchPolicy batch, RedeliveryPolicy redelivery, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
-                new QueuePolicy(16, consumers, OverflowPolicy.FAIL, batch, redelivery, null),
+                new QueuePolicy(16, consumers, OverflowPolicy.FAIL, batch, redelivery, null), EntryLimits.NONE,
                 SPANS, new MemoryStorage<>(), next, QUEUE,
                 measured.metrics());
         q.start();
@@ -375,7 +375,7 @@ class DeliveryQueueRedeliveryTest {
         var merges = new AtomicInteger();
         var q = new DeliveryQueue<TracesData>(
                 new QueuePolicy(16, 1, OverflowPolicy.FAIL,
-                        new BatchPolicy(3, 8, Duration.ofMinutes(1), List.of()), redelivery(5, 5, 5_000), null),
+                        new BatchPolicy(3, 8, Duration.ofMinutes(1), List.of()), redelivery(5, 5, 5_000), null), EntryLimits.NONE,
                 payload -> {
                     if (payload.itemCount() == 3 && merges.incrementAndGet() == 1) {
                         throw new OutOfMemoryError("Java heap space");

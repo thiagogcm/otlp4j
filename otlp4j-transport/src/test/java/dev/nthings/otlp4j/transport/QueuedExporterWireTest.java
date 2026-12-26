@@ -52,6 +52,9 @@ class QueuedExporterWireTest {
     private static final QueuePolicy QUEUE = QueuePolicy.defaults().withoutBatching()
             .withRedelivery(redelivery(20, 30_000));
 
+    /// What a queue counts for a payload beside its bytes.
+    private static final int QUEUE_ENTRY_BYTES = 384;
+
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
 
@@ -224,7 +227,7 @@ class QueuedExporterWireTest {
                 .withRetry(RetryPolicy.none())
                 .withTimeout(Duration.ofSeconds(30))
                 .withQueue(QUEUE.withConsumers(1)
-                        .withCapacityBytes(Math.max(requestBytes(4), 2 * requestBytes(1)))));
+                        .withCapacityBytes(2 * QUEUE_ENTRY_BYTES + requestBytes(4))));
         var sender = sender(protocol, gateway);
 
         assertThat(send(sender, 1)).isInstanceOf(DeliveryResult.Accepted.class);
@@ -237,7 +240,7 @@ class QueuedExporterWireTest {
             assertThat(rejected.retryAfter()).isNotNull();
         });
         assertThat(metrics.counterValue("otlp4j.exporter.queue.refused.items")).isEqualTo(4);
-        assertThat(metrics.gaugeValue("otlp4j.exporter.queue.bytes")).isEqualTo(2 * requestBytes(1));
+        assertThat(metrics.gaugeValue("otlp4j.exporter.queue.bytes")).isEqualTo(2 * (QUEUE_ENTRY_BYTES + requestBytes(1)));
 
         // The sender owns that retry. Once the destination answers, the flush report holds no trace of it.
         dead.mode = Destination.Mode.ACCEPT;

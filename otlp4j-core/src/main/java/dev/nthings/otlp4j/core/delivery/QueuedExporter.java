@@ -55,7 +55,9 @@ public final class QueuedExporter<T extends SignalData> implements Exporter<T> {
         var id = new QueueId(ctx.id(), Objects.requireNonNull(signal, "signal"));
         this.metrics = new QueueMetrics(ctx.metrics(), id);
         this.clock = ctx.clock();
-        this.queue = new DeliveryQueue<>(policy, codec::sizeOf, storage(policy, codec, id), delegate, id, metrics);
+        this.queue = new DeliveryQueue<>(policy,
+                policy.persistence() == null ? EntryLimits.inMemory() : EntryLimits.onDisk(),
+                codec::sizeOf, storage(policy, codec, id), delegate, id, metrics);
     }
 
     private static <T extends SignalData> QueueStorage<T> storage(

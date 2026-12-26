@@ -13,7 +13,10 @@ import org.jspecify.annotations.Nullable;
 ///
 /// The capacity covers everything the queue has acknowledged and not finished with, whether it waits, is being
 /// delivered, or waits to be delivered again. It therefore bounds what the queue holds while a destination is
-/// down. A payload larger than the capacity is refused permanently.
+/// down. A payload counts with its size and with the few hundred bytes of heap it takes to track it, so that many
+/// small ones stay within the capacity too. One that does not fit an empty queue is refused permanently.
+///
+/// A queue on disk also has room for no more payloads than it can track in a sixteenth of the maximum heap.
 ///
 /// @param capacityBytes the most bytes the queue holds, at least one
 /// @param consumers     how many requests are delivered at a time, at least one

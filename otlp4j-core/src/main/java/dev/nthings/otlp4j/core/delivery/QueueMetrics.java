@@ -55,7 +55,8 @@ final class QueueMetrics {
     /// Reports the bytes the queue holds until the registration is closed.
     GatewayMetrics.Registration heldBytes(LongSupplier bytes) {
         return metrics.gauge("otlp4j.exporter.queue.bytes", "By",
-                "encoded telemetry an exporter queue acknowledged and has not yet delivered or given up",
+                "what the telemetry an exporter queue acknowledged and has not yet delivered or given up counts "
+                        + "against its capacity",
                 attributes, bytes);
     }
 }

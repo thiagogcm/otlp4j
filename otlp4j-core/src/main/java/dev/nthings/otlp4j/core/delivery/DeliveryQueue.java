@@ -40,7 +40,8 @@ import org.slf4j.LoggerFactory;
 /// ## Admission
 ///
 /// Admission never waits for room. The capacity is in bytes and covers everything acknowledged and
-/// unfinished, so it bounds the telemetry held during an outage. A payload that does not fit is handled
+/// unfinished, so it bounds the telemetry held during an outage. Each payload counts with its size and with
+/// what [EntryLimits] states for tracking it. A payload that does not fit is handled
 /// by the overflow policy. `FAIL` returns a retryable refusal and records nothing: the sender may retry,
 /// and a successful retry must not later show up as a loss. `DROP_NEWEST` and `DROP_OLDEST` acknowledge
 /// the payload and discard data, so those drops are losses of the queue.
@@ -94,6 +95,7 @@ final class DeliveryQueue<T extends SignalData> {
     private boolean accepting = true;
 
     /// @param policy      the capacity, consumer count, overflow behaviour, batching and redelivery
+    /// @param entries     what tracking a payload costs
     /// @param sizer       weighs payloads against the capacity and the batch sizes
     /// @param storage     holds the admitted payloads
     /// @param destination every admitted payload is delivered to it
@@ -101,6 +103,7 @@ final class DeliveryQueue<T extends SignalData> {
     /// @param metrics     counts every loss after admission and measures how long payloads wait
     DeliveryQueue(
             QueuePolicy policy,
+            EntryLimits entries,
             PayloadSizer<T> sizer,
             QueueStorage<T> storage,
             SignalConsumer<T> destination,
@@ -113,7 +116,7 @@ final class DeliveryQueue<T extends SignalData> {
         this.id = id;
         this.metrics = metrics;
         this.losses = new QueueLosses(id, metrics);
-        this.backlog = new Backlog<>(policy);
+        this.backlog = new Backlog<>(policy, entries);
         this.delivery = new BatchDelivery<>(
                 new RequestDelivery<>(
                         destination, policy.redelivery(), id, losses, stop, storage.isDurable(), storage::isClosed),
@@ -181,9 +184,9 @@ final class DeliveryQueue<T extends SignalData> {
             // Nothing to deliver, and it would occupy the queue without counting against its capacity.
             return DeliveryResult.accepted();
         }
-        if (bytes > policy.capacityBytes()) {
-            return DeliveryResult.tooLarge("a payload of " + bytes + " bytes exceeds the delivery queue capacity of "
-                    + policy.capacityBytes() + " bytes");
+        if (!backlog.canHold(bytes, parts.size())) {
+            return DeliveryResult.tooLarge("a payload of " + bytes + " bytes, queued as " + parts.size()
+                    + ", does not fit the delivery queue capacity of " + policy.capacityBytes() + " bytes");
         }
         var partition = partitionOf(context.metadata());
         QueueStorage.Prepared<T> prepared;
@@ -211,12 +214,12 @@ final class DeliveryQueue<T extends SignalData> {
                 return DeliveryResult.shuttingDown("delivery queue is shutting down");
             }
             var fits = policy.overflow() == OverflowPolicy.DROP_OLDEST
-                    ? backlog.canMakeRoomFor(bytes)
-                    : backlog.hasRoomFor(bytes);
+                    ? backlog.canMakeRoomFor(bytes, parts.size())
+                    : backlog.hasRoomFor(bytes, parts.size());
             if (fits) {
                 // Before the eviction, so that a payload that cannot be stored costs no other its place.
                 stored = prepared.store();
-                evictedItems = evictFor(bytes);
+                evictedItems = evictFor(bytes, parts.size());
                 enqueue(stored, partition, origins);
             } else if (policy.overflow() == OverflowPolicy.FAIL) {
                 return DeliveryResult.throttled(FULL_QUEUE_RETRY_AFTER, "delivery queue full");
@@ -243,8 +246,8 @@ final class DeliveryQueue<T extends SignalData> {
     /// Makes room by dropping the oldest waiting payloads. Called with the lock held.
     ///
     /// @return the items dropped
-    private long evictFor(long bytes) {
-        var evicted = backlog.makeRoomFor(bytes);
+    private long evictFor(long bytes, int payloads) {
+        var evicted = backlog.makeRoomFor(bytes, payloads);
         if (evicted.isEmpty()) {
             return 0;
         }

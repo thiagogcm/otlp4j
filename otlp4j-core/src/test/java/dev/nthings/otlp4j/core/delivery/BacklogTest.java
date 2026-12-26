@@ -20,7 +20,8 @@ import org.junit.jupiter.api.Test;
 class BacklogTest {
 
     private final Backlog<TracesData> backlog = new Backlog<>(new QueuePolicy(
-            60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), List.of()), null, null));
+            60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), List.of()), null, null),
+            EntryLimits.NONE);
 
     private static WeighedPayload<TracesData> weighing(long bytes) {
         return new WeighedPayload<>(traces(1), bytes);
@@ -107,7 +108,7 @@ class BacklogTest {
         backlog.postpone(batch, left);
 
         assertThat(backlog.heldBytes()).isEqualTo(6);
-        assertThat(backlog.canMakeRoomFor(55)).isFalse();
+        assertThat(backlog.canMakeRoomFor(55, 1)).isFalse();
         assertThat(backlog.isFinishedThrough(barrier)).isFalse();
         backlog.finish(backlog.take(50));
         assertThat(backlog.heldBytes()).isZero();
@@ -128,12 +129,12 @@ class BacklogTest {
         backlog.add(weighing(18), tenant("c"), List.of(), 0);
         backlog.add(weighing(7), tenant("a"), List.of(), 0);
 
-        var evicted = backlog.makeRoomFor(20);
+        var evicted = backlog.makeRoomFor(20, 1);
 
         assertThat(evicted).extracting(StoredPayload::bytes).containsExactly(8L, 9L);
-        assertThat(backlog.hasRoomFor(20)).isTrue();
+        assertThat(backlog.hasRoomFor(20, 1)).isTrue();
         // Only 50 bytes can ever be freed while the first batch is being delivered.
-        assertThat(backlog.makeRoomFor(51)).isEmpty();
+        assertThat(backlog.makeRoomFor(51, 1)).isEmpty();
         assertThat(backlog.heldBytes()).isEqualTo(10 + 18 + 7);
         backlog.finish(inDelivery);
         assertThat(backlog.heldBytes()).isEqualTo(18 + 7);
@@ -146,7 +147,7 @@ class BacklogTest {
         backlog.closeAll();
         var barrier = backlog.lastSequence();
 
-        backlog.makeRoomFor(55);
+        backlog.makeRoomFor(55, 1);
         backlog.add(weighing(20), ClientMetadata.empty(), List.of(), 0);
 
         assertThat(backlog.isFinishedThrough(barrier)).isFalse();
@@ -163,9 +164,45 @@ class BacklogTest {
         var barrier = backlog.lastSequence();
         assertThat(backlog.isFinishedThrough(barrier)).isFalse();
 
-        backlog.makeRoomFor(60);
+        backlog.makeRoomFor(60, 1);
 
         assertThat(backlog.isFinishedThrough(barrier)).isTrue();
         assertThat(backlog.hasWaiting()).isFalse();
+    }
+
+    @Test
+    void eachPayloadAlsoCountsWithWhatTrackingItTakes() {
+        var tracking = new Backlog<TracesData>(
+                new QueuePolicy(60, 1, OverflowPolicy.DROP_OLDEST, null, null, null), new EntryLimits(15, 100));
+        tracking.add(weighing(1), ClientMetadata.empty(), List.of(), 0);
+        tracking.add(weighing(2), ClientMetadata.empty(), List.of(), 0);
+
+        assertThat(tracking.heldBytes()).isEqualTo(33);
+        assertThat(tracking.hasRoomFor(12, 1)).isTrue();
+        assertThat(tracking.hasRoomFor(12, 2)).isFalse();
+        assertThat(tracking.canHold(60, 1)).isFalse();
+
+        assertThat(tracking.makeRoomFor(13, 1)).extracting(StoredPayload::bytes).containsExactly(1L);
+        var batch = tracking.take(0);
+        assertThat(tracking.canMakeRoomFor(43, 1)).isFalse();
+        tracking.finish(batch);
+        assertThat(tracking.heldBytes()).isZero();
+    }
+
+    @Test
+    void theNumberOfPayloadsIsLimitedToo() {
+        var two = new Backlog<TracesData>(
+                new QueuePolicy(60, 1, OverflowPolicy.DROP_OLDEST, null, null, null), new EntryLimits(0, 2));
+        two.add(weighing(1), ClientMetadata.empty(), List.of(), 0);
+        two.add(weighing(2), ClientMetadata.empty(), List.of(), 0);
+
+        assertThat(two.canHold(1, 3)).isFalse();
+        assertThat(two.hasRoomFor(1, 1)).isFalse();
+        assertThat(two.makeRoomFor(1, 1)).extracting(StoredPayload::bytes).containsExactly(1L);
+
+        var batch = two.take(0);
+        assertThat(two.canMakeRoomFor(1, 2)).isFalse();
+        two.finish(batch);
+        assertThat(two.hasRoomFor(1, 2)).isTrue();
     }
 }

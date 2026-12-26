@@ -74,7 +74,7 @@ final class DeliverySupport {
     /// A queue without batching or redelivery.
     static DeliveryQueue<TracesData> queue(
             QueuePolicy policy, SignalConsumer<TracesData> next, Measured measured) {
-        return new DeliveryQueue<>(policy, SPANS, new MemoryStorage<>(), next, QUEUE, measured.metrics());
+        return new DeliveryQueue<>(policy, EntryLimits.NONE, SPANS, new MemoryStorage<>(), next, QUEUE, measured.metrics());
     }
 
     /// What the instruments of one queue report.
