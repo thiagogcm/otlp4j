@@ -7,6 +7,7 @@ import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcMethods;
+import dev.nthings.otlp4j.transport.internal.protocol.MetadataKeys;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
 import io.grpc.CallOptions;
 import io.grpc.ClientCall;
@@ -28,6 +29,7 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -97,6 +99,7 @@ final class GrpcWire implements Wire {
     private final ManagedChannel channel;
     private final ConnectionWatch watch;
     private final Map<Signal<?>, MethodDescriptor<WireBytes, byte[]>> methods = new HashMap<>();
+    private final MetadataKeys keys;
     private final CallOptions options;
     private final boolean respectHints;
 
@@ -118,6 +121,9 @@ final class GrpcWire implements Wire {
         channel = (tls == null ? builder.usePlaintext() : builder.sslContext(tls)).build();
         // Attempts still in flight stay on the old connection, which closes after the last of them.
         watch = new ConnectionWatch(channel::enterIdle, System::nanoTime);
+        var configured = new HashSet<>(settings.headers().keySet());
+        configured.addAll(settings.forwardedHeaders());
+        keys = new MetadataKeys(configured);
         options = settings.compression() == Compression.GZIP
                 ? CallOptions.DEFAULT.withCompression(GZIP_ENCODED.getMessageEncoding())
                 : CallOptions.DEFAULT;
@@ -190,10 +196,10 @@ final class GrpcWire implements Wire {
                 status.asRuntimeException(trailers));
     }
 
-    private static Metadata metadata(Map<String, List<String>> headers) {
+    private Metadata metadata(Map<String, List<String>> headers) {
         var metadata = new Metadata();
         headers.forEach((name, values) -> {
-            var key = Metadata.Key.of(name, Metadata.ASCII_STRING_MARSHALLER);
+            var key = keys.of(name);
             values.forEach(value -> metadata.put(key, value));
         });
         return metadata;

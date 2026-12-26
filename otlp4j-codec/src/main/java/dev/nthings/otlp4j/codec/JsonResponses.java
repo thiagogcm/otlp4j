@@ -11,10 +11,12 @@ public final class JsonResponses {
 
     private static final JsonFactory JSON = new JsonFactory();
 
+    private static final byte[] EMPTY_OBJECT = {'{', '}'};
+
     private JsonResponses() {}
 
     static byte[] accepted() {
-        return object(_ -> {});
+        return EMPTY_OBJECT;
     }
 
     /// @param rejectedItems the name of the signal's field for the number of rejected items

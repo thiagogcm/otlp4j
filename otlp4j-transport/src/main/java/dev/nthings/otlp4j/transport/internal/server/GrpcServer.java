@@ -4,6 +4,7 @@ import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcMethods;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcPushback;
 import dev.nthings.otlp4j.transport.internal.protocol.GzipDecoder;
+import dev.nthings.otlp4j.transport.internal.protocol.MetadataKeys;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
 import dev.nthings.otlp4j.transport.internal.server.ExportEndpoint.Reply;
 import io.grpc.Codec;
@@ -290,9 +291,9 @@ final class GrpcServer implements WireServer {
             var headers = new HashMap<String, List<String>>();
             for (var name : metadata.keys()) {
                 if (!name.endsWith(Metadata.BINARY_HEADER_SUFFIX)) {
-                    var values = new ArrayList<String>();
-                    metadata.getAll(Metadata.Key.of(name, Metadata.ASCII_STRING_MARSHALLER)).forEach(values::add);
-                    headers.put(name, values);
+                    var values = new ArrayList<String>(1);
+                    metadata.getAll(MetadataKeys.common().of(name)).forEach(values::add);
+                    headers.put(name, List.copyOf(values));
                 }
             }
             return headers;

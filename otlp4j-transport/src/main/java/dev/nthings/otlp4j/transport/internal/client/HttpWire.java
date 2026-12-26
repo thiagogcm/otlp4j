@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.transport.internal.client;
 
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.component.TimeBudget;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.transport.Compression;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
 import dev.nthings.otlp4j.transport.internal.protocol.OtlpHttpPaths;
@@ -25,8 +26,11 @@ import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.timeout.IdleStateHandler;
+import io.netty.util.AsciiString;
 import io.netty.util.concurrent.DefaultThreadFactory;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -37,10 +41,12 @@ import java.util.function.UnaryOperator;
 /// carries one request at a time, so the pool grows to the number of concurrent exports.
 final class HttpWire implements Wire {
 
+    private static final AsciiString AGENT = AsciiString.cached(USER_AGENT);
+
     private final EventLoopGroup loops;
     private final ChannelPool pool;
-    private final String authority;
-    private final String basePath;
+    private final AsciiString authority;
+    private final Map<Signal<?>, String> paths = new HashMap<>();
     private final boolean gzip;
     private final boolean respectHints;
 
@@ -72,8 +78,8 @@ final class HttpWire implements Wire {
         var host = settings.host().contains(":") && !settings.host().startsWith("[")
                 ? "[" + settings.host() + "]"
                 : settings.host();
-        authority = settings.port() == defaultPort ? host : host + ":" + settings.port();
-        basePath = settings.path();
+        authority = new AsciiString(settings.port() == defaultPort ? host : host + ":" + settings.port());
+        Signal.values().forEach(signal -> paths.put(signal, settings.path() + OtlpHttpPaths.of(signal)));
         gzip = settings.compression() == Compression.GZIP;
         respectHints = settings.retry().respectServerRetryAfter();
     }
@@ -117,9 +123,9 @@ final class HttpWire implements Wire {
 
     private FullHttpRequest message(Request request) {
         var message = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.POST,
-                basePath + OtlpHttpPaths.of(request.signal()), 
+                paths.get(request.signal()),
                 Unpooled.wrappedBuffer(request.body().array(), request.body().offset(), request.body().size()));
-        message.headers().set(HttpHeaderNames.USER_AGENT, USER_AGENT);
+        message.headers().set(HttpHeaderNames.USER_AGENT, AGENT);
         request.headers().forEach(message.headers()::set);
         message.headers()
                 .set(HttpHeaderNames.HOST, authority)

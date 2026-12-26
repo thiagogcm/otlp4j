@@ -2,6 +2,7 @@ package dev.nthings.otlp4j.transport.internal.protocol;
 
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.signal.Signal;
+import io.netty.util.AsciiString;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -14,25 +15,29 @@ public final class OtlpHttpPaths {
             Signal.LOGS, "/v1/logs",
             Signal.PROFILES, "/v1development/profiles");
 
+    private static final AsciiString PROTOBUF = AsciiString.cached("application/x-protobuf");
+    private static final AsciiString JSON = AsciiString.cached("application/json");
+    private static final WireEncoding[] ENCODINGS = WireEncoding.values();
+
     private OtlpHttpPaths() {}
 
     public static String of(Signal<?> signal) {
         return PATHS.get(signal);
     }
 
-    public static String contentType(WireEncoding encoding) {
+    public static AsciiString contentType(WireEncoding encoding) {
         return switch (encoding) {
-            case PROTOBUF -> "application/x-protobuf";
-            case JSON -> "application/json";
+            case PROTOBUF -> PROTOBUF;
+            case JSON -> JSON;
         };
     }
 
     /// The encoding that `mimeType`, a content type without its parameters, names, or null when OTLP/HTTP
     /// has no such encoding.
     public static @Nullable WireEncoding encoding(CharSequence mimeType) {
-        var name = mimeType.toString().strip();
-        for (var encoding : WireEncoding.values()) {
-            if (contentType(encoding).equalsIgnoreCase(name)) {
+        var name = AsciiString.trim(mimeType);
+        for (var encoding : ENCODINGS) {
+            if (contentType(encoding).contentEqualsIgnoreCase(name)) {
                 return encoding;
             }
         }

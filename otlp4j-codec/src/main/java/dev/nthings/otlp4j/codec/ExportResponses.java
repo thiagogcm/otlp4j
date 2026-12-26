@@ -20,15 +20,18 @@ public final class ExportResponses {
             Signal.LOGS, "rejectedLogRecords",
             Signal.PROFILES, "rejectedProfiles");
 
+    private static final byte[] EMPTY_MESSAGE = {};
+
     private ExportResponses() {}
 
     /// Encodes the response for a result that is not a rejection, for which OTLP has errors instead.
     ///
     /// @param encoding the encoding of the request that the response answers
+    /// @return the response, which must not be changed because the usual one is shared
     public static byte[] encode(Signal<?> signal, DeliveryResult result, WireEncoding encoding) {
         return switch (result) {
             case DeliveryResult.Accepted _ -> switch (encoding) {
-                case PROTOBUF -> new byte[0];
+                case PROTOBUF -> EMPTY_MESSAGE;
                 case JSON -> JsonResponses.accepted();
             };
             case DeliveryResult.Partial(var rejected, var message) -> switch (encoding) {

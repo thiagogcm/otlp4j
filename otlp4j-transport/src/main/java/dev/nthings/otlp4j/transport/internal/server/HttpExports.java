@@ -10,7 +10,6 @@ import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -18,6 +17,7 @@ import java.util.Map;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /// Reads OTLP/HTTP requests: which endpoint serves one, or why none does, and what is in its body.
@@ -138,8 +138,9 @@ final class HttpExports {
     private static Map<String, List<String>> headers(HttpRequest request) {
         var headers = new HashMap<String, List<String>>();
         for (var header : request.headers()) {
-            headers.computeIfAbsent(header.getKey().toLowerCase(Locale.ROOT), _ -> new ArrayList<>())
-                    .add(header.getValue());
+            // Hardly any header comes twice.
+            headers.merge(header.getKey().toLowerCase(Locale.ROOT), List.of(header.getValue()),
+                    (values, more) -> Stream.concat(values.stream(), more.stream()).toList());
         }
         return headers;
     }

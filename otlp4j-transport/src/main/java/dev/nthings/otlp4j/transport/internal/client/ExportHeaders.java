@@ -28,9 +28,13 @@ public final class ExportHeaders {
     /// @throws IllegalArgumentException when a forwarded header cannot be sent
     static Map<String, List<String>> resolve(
             ExporterSettings settings, ClientMetadata client, Map<String, String> trace) {
+        var supplier = settings.headerSupplier();
+        if (supplier == null && settings.headers().isEmpty() && settings.forwardedHeaders().isEmpty()
+                && trace.isEmpty()) {
+            return Map.of();
+        }
         var resolved = new HashMap<String, List<String>>();
         settings.headers().forEach((name, value) -> resolved.put(name, List.of(value)));
-        var supplier = settings.headerSupplier();
         if (supplier != null) {
             supplied(supplier).forEach((name, value) -> resolved.put(name.toLowerCase(Locale.ROOT), List.of(value)));
         }
@@ -56,6 +60,9 @@ public final class ExportHeaders {
     /// @param names the lower-case names of the headers to forward
     /// @throws IllegalArgumentException when a value cannot be sent over both protocols
     public static Map<String, List<String>> forwarded(Set<String> names, ClientMetadata client) {
+        if (names.isEmpty() || client.headers().isEmpty()) {
+            return Map.of();
+        }
         var forwarded = new HashMap<String, List<String>>();
         for (var name : names) {
             var values = client.header(name);

@@ -53,9 +53,11 @@ public final class ExporterQueue {
     /// @throws IllegalArgumentException when a header to forward cannot be sent
     private static ConsumeContext checked(ConsumeContext context, Set<String> forwardedHeaders, boolean batches) {
         var forwarded = ExportHeaders.forwarded(forwardedHeaders, context.metadata());
-        return batches
-                ? context
-                : new ConsumeContext(new ClientMetadata(forwarded), context.deadline(), context.origins());
+        if (batches) {
+            return context;
+        }
+        var metadata = forwarded.isEmpty() ? ClientMetadata.empty() : new ClientMetadata(forwarded);
+        return new ConsumeContext(metadata, context.deadline(), context.origins());
     }
 
     /// Limits the batches of `policy` to what one wire request can carry: the largest request of the

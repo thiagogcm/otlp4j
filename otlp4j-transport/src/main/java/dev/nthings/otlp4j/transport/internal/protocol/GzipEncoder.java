@@ -10,8 +10,8 @@ import java.util.zip.Deflater;
 
 /// Compresses messages as gzip (RFC 1952).
 ///
-/// Unlike [java.util.zip.GZIPOutputStream], it uses the state of zlib again, of which each takes a quarter of a megabyte,
-/// and writes into one array that is about as large as the result.
+/// Unlike [java.util.zip.GZIPOutputStream], it uses the state of zlib again, which takes a quarter of a megabyte, and
+/// writes into one array that is about as large as the result.
 ///
 /// Thread-safe.
 public final class GzipEncoder {
