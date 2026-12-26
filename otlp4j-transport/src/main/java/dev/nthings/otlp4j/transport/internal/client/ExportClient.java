@@ -81,13 +81,13 @@ public final class ExportClient {
         }
         var budget = TimeBudget.of(
                 remaining.compareTo(settings.totalTimeout()) < 0 ? remaining : settings.totalTimeout());
-        var export = telemetry.begin(payload, context.origins());
+        var export = telemetry.begin(payload.signal(), context.origins());
         final Payload<?> encoded;
         try {
             encoded = ExportRequests.encoded(payload);
         } catch (RuntimeException e) {
             var result = unprepared(e);
-            export.unprepared(result);
+            export.unprepared(payload, result);
             return result;
         }
         DeliveryResult result = null;

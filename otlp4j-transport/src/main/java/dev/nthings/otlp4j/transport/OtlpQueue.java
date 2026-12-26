@@ -1,13 +1,12 @@
 package dev.nthings.otlp4j.transport;
 
-import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.delivery.QueuedExporter;
 import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.SignalData;
+import dev.nthings.otlp4j.transport.internal.queue.ExporterQueue;
 import java.util.Objects;
 
 /// Gives any exporter the queue an [OtlpExporter] has.
@@ -17,8 +16,9 @@ import java.util.Objects;
 /// ```
 ///
 /// The queue acknowledges a payload once it holds it, merges what waits there, and has the exporter deliver it again
-/// after a retryable failure. It weighs payloads, and keeps them on disk when its policy says so, as OTLP requests.
-/// Each signal has a queue of its own.
+/// after a retryable failure. It holds payloads as encoded OTLP requests, in memory or, when its policy says so, on
+/// disk, and decodes one again for each delivery in which the exporter reads its data. Each signal has a queue of its
+/// own.
 public final class OtlpQueue {
 
     private OtlpQueue() {}
@@ -47,8 +47,7 @@ public final class OtlpQueue {
 
         @Override
         public <T extends SignalData> Exporter<T> create(ComponentContext ctx, Signal<T> signal) {
-            return new QueuedExporter<>(
-                    exporter.create(ctx, signal), ctx, signal, policy, ExportRequests.codec(signal));
+            return ExporterQueue.inFrontOf(exporter.create(ctx, signal), ctx, signal, policy);
         }
     }
 }

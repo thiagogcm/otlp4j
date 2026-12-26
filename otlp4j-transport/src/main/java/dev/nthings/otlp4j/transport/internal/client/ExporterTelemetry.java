@@ -6,6 +6,7 @@ import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Payload;
+import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.core.telemetry.GatewayTracing;
 import java.util.List;
 import java.util.Map;
@@ -28,19 +29,20 @@ final class ExporterTelemetry {
     }
 
     /// @param origins the spans the payload comes from
-    Export begin(Payload<?> payload, List<TraceContext> origins) {
-        return new Export(payload, tracing.export(exporter, payload.signal(), origins));
+    Export begin(Signal<?> signal, List<TraceContext> origins) {
+        return new Export(signal, tracing.export(exporter, signal, origins));
     }
 
-    /// One export under way.
+    /// One export under way. It does not hold the payload, which may weigh several times what is sent and would stay
+    /// in memory through every attempt.
     final class Export {
 
         private final long startedAt = System.nanoTime();
-        private final Payload<?> payload;
+        private final Signal<?> signal;
         private final GatewayTracing.Span span;
 
-        private Export(Payload<?> payload, GatewayTracing.Span span) {
-            this.payload = payload;
+        private Export(Signal<?> signal, GatewayTracing.Span span) {
+            this.signal = signal;
             this.span = span;
         }
 
@@ -51,12 +53,12 @@ final class ExporterTelemetry {
 
         /// An attempt failed and the next one begins.
         void retries(String failure) {
-            metrics.recordRetry(payload.signal());
+            metrics.recordRetry(signal);
             span.retries(failure);
         }
 
         /// The payload could not be encoded, so nothing was sent.
-        void unprepared(DeliveryResult result) {
+        void unprepared(Payload<?> payload, DeliveryResult result) {
             metrics.recordExport(payload, 0, elapsed(), result);
             span.end(result);
         }
@@ -66,7 +68,7 @@ final class ExporterTelemetry {
         void ended(Payload<?> encoded, @Nullable DeliveryResult result) {
             var bytes = ExportRequests.size(encoded);
             metrics.recordExport(encoded, bytes, elapsed(), result);
-            outages.ended(encoded.signal(), result);
+            outages.ended(signal, result);
             span.carries(encoded, bytes);
             if (result == null) {
                 span.fail("the export was abandoned");

@@ -3,37 +3,33 @@ package dev.nthings.otlp4j.transport.internal.queue;
 import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.TimeBudget;
-import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.delivery.QueuedExporter;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.SignalData;
-import dev.nthings.otlp4j.transport.internal.client.ExportHeaders;
-import dev.nthings.otlp4j.transport.internal.client.ExporterSettings;
-import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /// Encodes each payload before it enters an exporter's queue, on the thread that submits it. The queue then
 /// holds the encoded request alone, so its byte limit is the memory it retains, merging requests costs no
 /// decoding, and a redelivery sends the same bytes again. A payload that can never be exported is refused
 /// here, while its sender can still be told.
-///
-/// The queue never holds a client header that has no use in it. One that batches keeps the headers it
-/// partitions by, and one that does not is given only the headers to forward, so a sender's credentials do
-/// not wait in it with the telemetry.
 final class EncodingExporter<T extends SignalData> implements Exporter<T> {
 
     private final QueuedExporter<T> queue;
-    private final Set<String> forwardedHeaders;
+    private final UnaryOperator<ConsumeContext> held;
     private final long maxRequestBytes;
     private final boolean batches;
 
-    /// @param batches whether the queue batches, and so splits a payload larger than one request
-    EncodingExporter(QueuedExporter<T> queue, ExporterSettings settings, boolean batches) {
+    /// @param held            what the queue is to hold of the context of a payload
+    /// @param maxRequestBytes the largest request the exporter behind the queue sends
+    /// @param batches         whether the queue batches, and so splits a payload larger than one request
+    EncodingExporter(
+            QueuedExporter<T> queue, UnaryOperator<ConsumeContext> held, long maxRequestBytes, boolean batches) {
         this.queue = queue;
-        this.forwardedHeaders = settings.forwardedHeaders();
-        this.maxRequestBytes = settings.maxRequestBytes();
+        this.held = held;
+        this.maxRequestBytes = maxRequestBytes;
         this.batches = batches;
     }
 
@@ -42,9 +38,7 @@ final class EncodingExporter<T extends SignalData> implements Exporter<T> {
         ConsumeContext queued;
         Payload<T> encoded;
         try {
-            var forwarded = ExportHeaders.forwarded(forwardedHeaders, context.metadata());
-            queued = batches ? context : new ConsumeContext(
-                    new ClientMetadata(forwarded), context.deadline(), context.origins());
+            queued = held.apply(context);
             encoded = ExportRequests.encoded(data);
         } catch (RuntimeException e) {
             // Re-sending the same payload or header cannot change that.
