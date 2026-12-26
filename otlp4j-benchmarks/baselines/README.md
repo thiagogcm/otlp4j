@@ -5,8 +5,8 @@ Use the JMH harness to compare marshalling cost and a real receive-forward-expor
 | Benchmark | Measured work |
 | --- | --- |
 | `ReceiveForwardExportBenchmark.receiveForwardExport` | A trace batch crosses a client, gateway receiver/exporter, and backend receiver over two network hops |
-| `CodecMarshallingBenchmark.parseDecodeEncodeSerialize` | Parse protobuf, construct the domain batch, re-encode, and serialize |
-| `CodecMarshallingBenchmark.parseSerialize` | Parse and serialize protobuf without constructing a domain batch |
+| `CodecMarshallingBenchmark.parseDecodeEncodeSerialize` | Check a request, construct the domain batch, and encode it again |
+| `CodecMarshallingBenchmark.parseSerialize` | Check a request and pass its bytes on, without constructing a domain batch |
 
 ## Run measurements
 

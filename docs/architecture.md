@@ -103,18 +103,18 @@ Transport uses grpc-java for OTLP/gRPC and Netty for OTLP/HTTP. Neither appears 
 
 `Payload<T>` is the consumer boundary. It exposes a signal, domain data, item count, and the attributes of its resources. Applications work with that contract and the [immutable model](model.md), without generated messages.
 
-Received payloads can retain a parsed protobuf request. Metadata routing and forwarding reuse that request without constructing the domain batch, unless a [filter](components.md#filtering-and-routing) must drop some of a payload's resource groups. This is protobuf-object reuse, not a promise of zero-copy networking or identical complete request bytes.
+The receiver checks that a request is well formed and counts its items without building objects for them, and the payload keeps the bytes that arrived. Metadata routing reads the resource attributes from those bytes, and forwarding sends them on. The domain batch is built when a component first asks for it, or when a [filter](components.md#filtering-and-routing) must drop some of a payload's resource groups. JSON is translated to protobuf on arrival, and a request that contains one message in several parts, which protobuf allows but few encoders write, is rewritten with the parts put together.
 
-A transform that returns a different batch replaces the domain data and causes encoding of that replacement. A transform that returns the batch it received leaves the payload and its parsed request in place; the model's [item operations](model.md#select-and-replace-items) do so when they change nothing. Domain conversion preserves modeled fields; it does not expose arbitrary unknown protobuf fields. Forwarding an unchanged protobuf-backed payload retains fields present in that parsed request.
+A transform that returns a different batch replaces the domain data and causes encoding of that replacement. A transform that returns the batch it received leaves the payload and its bytes in place; the model's [item operations](model.md#select-and-replace-items) do so when they change nothing. Domain conversion preserves modeled fields; it does not expose arbitrary unknown protobuf fields. Forwarding an unchanged payload retains them.
 
-The OTLP exporter encodes a payload before queueing it and drops the parsed request. The exporter queue then works on encoded bytes:
+The OTLP exporter encodes a payload before queueing it, unless it has its bytes already, and drops the domain batch. The exporter queue then works on encoded bytes:
 
-| Operation                               | Traces, metrics, and logs                                                                         | Profiles                                      |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Merge payloads into a request           | Concatenate the encoded requests, which protobuf defines as merging them. Unknown fields are kept | Decode, merge, and encode with one dictionary |
-| Split a payload above the size limit    | Decode, split, and encode each part                                                               | The same                                      |
-| Keep a payload on disk, when configured | Write and read the same bytes                                                                     | The same                                      |
-| Redeliver a request                     | Send the same bytes                                                                               | The same                                      |
+| Operation                               | Traces, metrics, and logs                                                                                     | Profiles                                      |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Merge payloads into a request           | Concatenate the encoded requests, which protobuf defines as merging them. Unknown fields are kept             | Decode, merge, and encode with one dictionary |
+| Split a payload above the size limit    | Divide the encoded resource groups. Only a group above the limit is decoded, split, and encoded in parts      | Decode, split, and encode each part           |
+| Keep a payload on disk, when configured | Write and read the same bytes                                                                                 | The same                                      |
+| Redeliver a request                     | Send the same bytes                                                                                           | The same                                      |
 
 Profiles follow the same rules outside the queue, with one more step in each conversion: decoding resolves references into the request's shared dictionary, and encoding builds a new dictionary for the batch. See [Profiles](model.md#profiles).
 

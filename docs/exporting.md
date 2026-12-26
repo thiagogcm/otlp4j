@@ -21,7 +21,7 @@ var exporter = OtlpExporter.http("https://telemetry.example.com:4318/otlp")
 
 **Endpoint.** The scheme of the URL selects plaintext or TLS. A URL without a port means port `80` for `http` and `443` for `https`, as the OTLP exporter specification requires. Only an exporter without a URL uses the default port of the protocol, 4317 or 4318. For HTTP, the exporter appends the [path of the signal](transport.md#signals-and-paths) to the path of the URL: this example sends traces to `/otlp/v1/traces`.
 
-**Threads.** An export encodes and compresses the request on the thread that sends it, and then hands the bytes to the network threads. Exports from several threads therefore compress in parallel.
+**Threads.** An export encodes and compresses the request on the thread that sends it, and then hands the bytes to the network threads. Exports from several threads therefore compress in parallel. Gzip uses its fastest level; `withCompressionLevel` trades time for smaller requests.
 
 **Connections.** The exporter opens a connection for the first export that needs one, reuses it, and closes it after 30 seconds without traffic. OTLP/gRPC sends every export over one connection. OTLP/HTTP uses one connection per concurrent export.
 

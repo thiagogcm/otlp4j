@@ -42,7 +42,7 @@ With `withoutQueue()` on the exporter, the sender waits for the export and [sees
 
 ## Capacity
 
-The capacity is in bytes of encoded OTLP requests. The OTLP exporter encodes each payload before it enters the queue and keeps only those bytes, so the capacity is close to the memory the queue holds, or to the disk space of a [persistent queue](#persistence). It covers a payload from its acknowledgement until its delivery is settled, which includes requests being exported and requests waiting for redelivery.
+The capacity is in bytes of encoded OTLP requests. The OTLP exporter encodes each payload before it enters the queue and keeps only those bytes, so the capacity is close to the memory the queue holds, or to the disk space of a [persistent queue](#persistence). Each payload counts 384 bytes more than its own, for the objects that track it. That matters only for payloads of a few items. It covers a payload from its acknowledgement until its delivery is settled, which includes requests being exported and requests waiting for redelivery.
 
 Size it for the outage it must absorb: the encoded bytes per second you export, multiplied by the seconds to cover. A payload larger than the whole capacity is refused permanently, with the reason `TOO_LARGE`.
 
@@ -154,7 +154,7 @@ sequenceDiagram
     Note over Queue,Disk: A restart delivers whatever is not marked
 ```
 
-The heap holds about 100 bytes for each waiting submission, plus the requests being exported: at most about twice `maxBytes` for each consumer.
+The heap holds up to a few hundred bytes for each waiting submission, plus the requests being exported: at most about twice `maxBytes` for each consumer. A queue is also full when its waiting submissions would take more than a sixteenth of the heap, however much room the disk has.
 
 ### What survives
 

@@ -20,7 +20,7 @@ The bundled components report these instruments. An item is a span, a metric dat
 | `otlp4j.sampler.held.bytes` | Gauge | `By` | component, signal | Estimated heap of the spans a tail sampler holds |
 | `otlp4j.sampler.early.traces` | Counter | `{trace}` | component, signal | Traces decided before their time because the [memory](sampling.md#size-the-memory) was full |
 | `otlp4j.sampler.late.items` | Counter | `{item}` | component, signal | Spans that arrived after the decision about their trace |
-| `otlp4j.exporter.queue.bytes` | Gauge | `By` | component, signal | Encoded bytes acknowledged and not yet delivered or given up |
+| `otlp4j.exporter.queue.bytes` | Gauge | `By` | component, signal | Bytes that count toward the [capacity](queues.md#capacity): acknowledged and not yet delivered or given up |
 | `otlp4j.exporter.queue.wait.duration` | Histogram | `s` | component, signal | Time the oldest payload of a batch waited for its first delivery |
 | `otlp4j.exporter.queue.refused.items` | Counter | `{item}` | component, signal | Items refused to the sender because the queue was full, stopping, or failing to write to disk, or could never hold them |
 | `otlp4j.exporter.queue.lost.items` | Counter | `{item}` | component, signal | Items acknowledged and then [lost](queues.md#losses) |
