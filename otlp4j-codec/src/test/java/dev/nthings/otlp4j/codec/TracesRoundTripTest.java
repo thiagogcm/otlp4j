@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
+import static dev.nthings.otlp4j.codec.WireMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.Attributes;
@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-@DisplayName("TraceMapper round-trips")
-class TraceMapperRoundTripTest {
+@DisplayName("Traces round-trips")
+class TracesRoundTripTest {
 
     private static Span bareSpan() {
         return Span.builder()

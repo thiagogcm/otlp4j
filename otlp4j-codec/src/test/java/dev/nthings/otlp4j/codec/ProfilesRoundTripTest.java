@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
+import static dev.nthings.otlp4j.codec.WireMapper.PROFILES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -292,7 +292,7 @@ class ProfilesRoundTripTest {
 
         assertThat(group.resource()).isEqualTo(Resource.of(expected));
         assertThat(group.scopeProfiles().getFirst().scope().attributes()).isEqualTo(expected);
-        assertThat(PROFILES.resourceAttributes(WireBytes.of(request.toByteArray()))).containsExactly(expected);
+        assertThat(PROFILES.codec().resourceAttributes(WireBytes.of(request.toByteArray()))).containsExactly(expected);
     }
 
     @DisplayName("encoded resource and scope attributes hold their keys and strings in the dictionary")
@@ -319,7 +319,7 @@ class ProfilesRoundTripTest {
         assertThat(strings.get(attributes.get(0).getKeyStrindex())).isEqualTo("service.name");
         assertThat(strings.get(attributes.get(0).getValue().getStringValueStrindex())).isEqualTo("checkout");
         assertThat(PROFILES.toDomain(encoded)).isEqualTo(batch);
-        assertThat(PROFILES.resourceAttributes(WireBytes.of(encoded.toByteArray()))).containsExactly(nested);
+        assertThat(PROFILES.codec().resourceAttributes(WireBytes.of(encoded.toByteArray()))).containsExactly(nested);
     }
 
     private static void assertHoldsNoInlineString(KeyValue attribute) {
@@ -502,7 +502,7 @@ class ProfilesRoundTripTest {
                                 .addAttributes(negative)))
                 .build();
 
-        assertThat(PROFILES.resourceAttributes(WireBytes.of(request.toByteArray()))).containsExactly(Attributes.builder()
+        assertThat(PROFILES.codec().resourceAttributes(WireBytes.of(request.toByteArray()))).containsExactly(Attributes.builder()
                 .put("service.name", AttributeValue.empty())
                 .put("host.name", AttributeValue.empty())
                 .build());

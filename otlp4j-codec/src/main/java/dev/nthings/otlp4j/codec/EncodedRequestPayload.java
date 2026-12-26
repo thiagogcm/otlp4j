@@ -14,18 +14,18 @@ import java.util.function.Function;
 /// afresh, because a decoded one weighs several times its bytes.
 final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
 
-    private final RequestMapper<T, ?> mapper;
+    private final RequestCodec<T> codec;
     private final WireBytes bytes;
     private final long itemCount;
 
-    EncodedRequestPayload(RequestMapper<T, ?> mapper, WireBytes bytes, long itemCount) {
-        this.mapper = mapper;
+    EncodedRequestPayload(RequestCodec<T> codec, WireBytes bytes, long itemCount) {
+        this.codec = codec;
         this.bytes = bytes;
         this.itemCount = itemCount;
     }
 
-    static <T extends SignalData> EncodedRequestPayload<T> encode(RequestMapper<T, ?> mapper, T data) {
-        return new EncodedRequestPayload<>(mapper, mapper.encode(data), data.itemCount());
+    static <T extends SignalData> EncodedRequestPayload<T> encode(RequestCodec<T> codec, T data) {
+        return new EncodedRequestPayload<>(codec, codec.encode(data), data.itemCount());
     }
 
     WireBytes bytes() {
@@ -34,12 +34,12 @@ final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
 
     @Override
     public Signal<T> signal() {
-        return mapper.signal();
+        return codec.signal();
     }
 
     @Override
     public T data() {
-        return read(mapper::decode);
+        return read(codec::decode);
     }
 
     @Override
@@ -49,19 +49,19 @@ final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
 
     @Override
     public List<Attributes> resourceAttributes() {
-        return read(mapper::resourceAttributes);
+        return read(codec::resourceAttributes);
     }
 
     @Override
     public Payload<T> withData(T replacement) {
-        return encode(mapper, Objects.requireNonNull(replacement, "replacement"));
+        return encode(codec, Objects.requireNonNull(replacement, "replacement"));
     }
 
     /// Joins the encoded requests where the signal allows it, which keeps every byte their senders wrote,
     /// fields this version does not model included. Otherwise merges the batches.
     @Override
     public Payload<T> mergedWith(List<? extends Payload<T>> others) {
-        if (!mapper.concatenates()) {
+        if (!codec.concatenates()) {
             return Payload.super.mergedWith(others);
         }
         var requests = new ArrayList<WireBytes>(others.size() + 1);
@@ -80,19 +80,19 @@ final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
             System.arraycopy(request.array(), request.offset(), joined, end, request.size());
             end += request.size();
         }
-        return new EncodedRequestPayload<>(mapper, WireBytes.of(joined), items);
+        return new EncodedRequestPayload<>(codec, WireBytes.of(joined), items);
     }
 
     @Override
     public List<Payload<T>> splitEncoded(long maxBytes) {
-        if (!mapper.concatenates() || bytes.size() <= maxBytes) {
+        if (!codec.concatenates() || bytes.size() <= maxBytes) {
             return List.of(this);
         }
         var parts = new ArrayList<Payload<T>>();
         for (var part : RequestScanner.split(bytes, maxBytes)) {
-            var items = mapper.itemCount(part);
+            var items = codec.itemCount(part);
             if (items > 0) {
-                parts.add(new EncodedRequestPayload<>(mapper, part, items));
+                parts.add(new EncodedRequestPayload<>(codec, part, items));
             }
         }
         return parts;

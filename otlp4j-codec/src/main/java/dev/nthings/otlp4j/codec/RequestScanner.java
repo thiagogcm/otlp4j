@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 final class RequestScanner {
 
     private static final int RESOURCE_GROUPS = 1 << 3 | WireType.LENGTH_DELIMITED;
-    private static final int DICTIONARY = 2 << 3 | WireType.LENGTH_DELIMITED;
     private static final int RESOURCE = 1 << 3 | WireType.LENGTH_DELIMITED;
     private static final int RESOURCE_ATTRIBUTES = 1 << 3 | WireType.LENGTH_DELIMITED;
     private static final int SCOPE_GROUPS = 2 << 3 | WireType.LENGTH_DELIMITED;
@@ -25,8 +24,6 @@ final class RequestScanner {
     private static final int EXPONENTIAL_HISTOGRAM = 10 << 3 | WireType.LENGTH_DELIMITED;
     private static final int SUMMARY = 11 << 3 | WireType.LENGTH_DELIMITED;
     private static final int DATA_POINTS = 1 << 3 | WireType.LENGTH_DELIMITED;
-
-    private static final int STRINGS = 5 << 3 | WireType.LENGTH_DELIMITED;
 
     private RequestScanner() {}
 
@@ -146,11 +143,10 @@ final class RequestScanner {
         private static WireTable find(WireBytes request) {
             var table = new WireTable(request);
             var in = new WireReader(request);
-            while (in.find(DICTIONARY)) {
+            while (in.find(DictionaryTags.DICTIONARY)) {
                 var end = in.enter();
-                while (in.find(STRINGS)) {
-                    table.add(in.position());
-                    in.skip(STRINGS);
+                while (in.find(DictionaryTags.STRINGS)) {
+                    table.add(in, DictionaryTags.STRINGS);
                 }
                 in.leave(end);
             }

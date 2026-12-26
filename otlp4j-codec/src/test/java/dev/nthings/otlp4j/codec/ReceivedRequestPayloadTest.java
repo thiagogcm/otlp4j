@@ -1,7 +1,7 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
-import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
+import static dev.nthings.otlp4j.codec.WireMapper.PROFILES;
+import static dev.nthings.otlp4j.codec.WireMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -31,7 +31,7 @@ class ReceivedRequestPayloadTest {
     private static ReceivedRequestPayload<TracesData> tracePayload() {
         var batch = Fixtures.traceData(
                 Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.CLIENT));
-        return new ReceivedRequestPayload<>(TRACES, WireBytes.of(TRACES.toProto(batch).toByteArray()));
+        return new ReceivedRequestPayload<>(TRACES.codec(), WireBytes.of(TRACES.toProto(batch).toByteArray()));
     }
 
     @Test
@@ -40,7 +40,7 @@ class ReceivedRequestPayloadTest {
         var batch = Fixtures.traceData(
                 Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.CLIENT));
         var request = TRACES.toProto(batch);
-        var payload = new ReceivedRequestPayload<>(TRACES, WireBytes.of(request.toByteArray()));
+        var payload = new ReceivedRequestPayload<>(TRACES.codec(), WireBytes.of(request.toByteArray()));
 
         assertThat(payload.signal()).isEqualTo(Signal.TRACES);
         assertThat(payload.itemCount()).isEqualTo(2L);
@@ -68,7 +68,7 @@ class ReceivedRequestPayloadTest {
     void droppingAResourceGroupReencodesOnlyTheKeptGroup() throws InvalidProtocolBufferException {
         var batch = new TracesData(List.of(resourceSpans("checkout", "a"), resourceSpans("billing", "b")));
         var request = TRACES.toProto(batch);
-        var payload = new ReceivedRequestPayload<>(TRACES, WireBytes.of(request.toByteArray()));
+        var payload = new ReceivedRequestPayload<>(TRACES.codec(), WireBytes.of(request.toByteArray()));
 
         var kept = payload.withData(
                 Signal.TRACES.filterResources(payload.data(), ReceivedRequestPayloadTest::isBilling));
@@ -91,7 +91,7 @@ class ReceivedRequestPayloadTest {
                 resourceProfiles("checkout", "0102030405060708090a0b0c0d0e0f10", "reserveStock"),
                 resourceProfiles("billing", "1112131415161718191a1b1c1d1e1f20", "chargeCard")));
         var request = PROFILES.toProto(batch);
-        var payload = new ReceivedRequestPayload<>(PROFILES, WireBytes.of(request.toByteArray()));
+        var payload = new ReceivedRequestPayload<>(PROFILES.codec(), WireBytes.of(request.toByteArray()));
 
         var kept = payload.withData(
                 Signal.PROFILES.filterResources(payload.data(), ReceivedRequestPayloadTest::isBilling));
@@ -110,7 +110,7 @@ class ReceivedRequestPayloadTest {
                         .addProfiles(io.opentelemetry.proto.profiles.v1development.Profile.newBuilder()
                                 .addSamples(Sample.newBuilder().setStackIndex(9).addValues(1L)))))
                 .build();
-        var payload = new ReceivedRequestPayload<>(PROFILES, WireBytes.of(request.toByteArray()));
+        var payload = new ReceivedRequestPayload<>(PROFILES.codec(), WireBytes.of(request.toByteArray()));
 
         assertThat(payload.itemCount()).isEqualTo(1);
         assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
@@ -120,7 +120,7 @@ class ReceivedRequestPayloadTest {
                 .hasCauseInstanceOf(IllegalArgumentException.class);
     }
 
-    private static <T extends SignalData, REQ extends MessageLite> REQ sent(RequestMapper<T, REQ> mapper, Payload<T> payload)
+    private static <T extends SignalData, REQ extends MessageLite> REQ sent(WireMapper<T, REQ> mapper, Payload<T> payload)
             throws InvalidProtocolBufferException {
         return mapper.parser().parseFrom(ExportRequests.bytes(payload).toByteArray());
     }

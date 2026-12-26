@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
+import static dev.nthings.otlp4j.codec.WireMapper.METRICS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.Attributes;
@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-@DisplayName("MetricsMapper round-trips")
-class MetricsMapperRoundTripTest {
+@DisplayName("Metrics round-trips")
+class MetricsRoundTripTest {
 
     private static NumberPoint longPoint() {
         return NumberPoint.builder()

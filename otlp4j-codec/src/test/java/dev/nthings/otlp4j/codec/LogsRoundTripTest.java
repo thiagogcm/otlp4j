@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.LOGS;
+import static dev.nthings.otlp4j.codec.WireMapper.LOGS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.AttributeValue;
@@ -14,8 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-@DisplayName("LogsMapper round-trips")
-class LogsMapperRoundTripTest {
+@DisplayName("Logs round-trips")
+class LogsRoundTripTest {
 
     static Stream<LogRecord> logRecordVariants() {
         return Stream.of(

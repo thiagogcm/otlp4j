@@ -1,8 +1,8 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.LOGS;
-import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
-import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
+import static dev.nthings.otlp4j.codec.WireMapper.LOGS;
+import static dev.nthings.otlp4j.codec.WireMapper.METRICS;
+import static dev.nthings.otlp4j.codec.WireMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.AttributeValue;
@@ -19,6 +19,7 @@ import io.opentelemetry.proto.metrics.v1.NumberDataPoint;
 import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
 import io.opentelemetry.proto.metrics.v1.ScopeMetrics;
 import io.opentelemetry.proto.metrics.v1.Sum;
+import io.opentelemetry.proto.resource.v1.Resource;
 import io.opentelemetry.proto.trace.v1.ResourceSpans;
 import io.opentelemetry.proto.trace.v1.ScopeSpans;
 import io.opentelemetry.proto.trace.v1.Span;
@@ -78,7 +79,12 @@ class UnknownWireValuesTest {
                         .setValue(AnyValue.newBuilder().setStringValue("h1"))
                         .build());
 
-        assertThat(CommonMapper.attributes(attributes).keys()).containsExactly("service.name", "host.name");
+        var request = ExportTraceServiceRequest.newBuilder()
+                .addResourceSpans(ResourceSpans.newBuilder()
+                        .setResource(Resource.newBuilder().addAllAttributes(attributes)))
+                .build();
+        assertThat(TRACES.toDomain(request).resourceSpans()).singleElement().satisfies(group ->
+                assertThat(group.resource().attributes().keys()).containsExactly("service.name", "host.name"));
     }
 
     @Test

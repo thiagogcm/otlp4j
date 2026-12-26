@@ -12,21 +12,21 @@ import java.util.Objects;
 final class ReceivedRequestPayload<T extends SignalData> implements Payload<T> {
 
     private final EncodedRequestPayload<T> encoded;
-    private final RequestMapper<T, ?> mapper;
+    private final RequestCodec<T> codec;
     private final Lazy<T> data;
     private final Lazy<List<Attributes>> resourceAttributes;
 
     /// @param request a request that a [WireValidator] has checked
-    ReceivedRequestPayload(RequestMapper<T, ?> mapper, WireBytes request) {
-        this.mapper = mapper;
-        this.encoded = new EncodedRequestPayload<>(mapper, request, mapper.itemCount(request));
+    ReceivedRequestPayload(RequestCodec<T> codec, WireBytes request) {
+        this.codec = codec;
+        this.encoded = new EncodedRequestPayload<>(codec, request, codec.itemCount(request));
         this.data = new Lazy<>(encoded::data);
         this.resourceAttributes = new Lazy<>(encoded::resourceAttributes);
     }
 
     @Override
     public Signal<T> signal() {
-        return mapper.signal();
+        return codec.signal();
     }
 
     @Override
@@ -47,7 +47,7 @@ final class ReceivedRequestPayload<T extends SignalData> implements Payload<T> {
     @Override
     public Payload<T> withData(T replacement) {
         Objects.requireNonNull(replacement, "replacement");
-        return data.isComputed() && replacement == data.get() ? this : new DomainRequestPayload<>(mapper, replacement);
+        return data.isComputed() && replacement == data.get() ? this : new DomainRequestPayload<>(codec, replacement);
     }
 
     @Override

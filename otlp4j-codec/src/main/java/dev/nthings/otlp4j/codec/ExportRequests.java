@@ -17,13 +17,13 @@ public final class ExportRequests {
     /// @throws InvalidRequestException when `request` is not an export request of `signal` in `encoding`
     public static <T extends SignalData> Payload<T> decode(Signal<T> signal, byte[] request, WireEncoding encoding)
             throws InvalidRequestException {
-        var mapper = RequestMapper.of(signal);
+        var codec = RequestCodecs.of(signal);
         var protobuf = switch (encoding) {
             case PROTOBUF -> WireBytes.of(request);
-            case JSON -> JsonRequests.toProtobuf(request, mapper.type());
+            case JSON -> JsonRequests.toProtobuf(request, codec.type());
         };
         try {
-            return new ReceivedRequestPayload<>(mapper, WireValidator.check(protobuf, mapper.type()));
+            return new ReceivedRequestPayload<>(codec, WireValidator.check(protobuf, codec.type()));
         } catch (MalformedMessageException e) {
             throw new InvalidRequestException(e.getMessage(), e);
         }
@@ -49,14 +49,14 @@ public final class ExportRequests {
             case EncodedRequestPayload<T> encoded -> encoded;
             case ReceivedRequestPayload<T> received -> received.encoded();
             case DomainRequestPayload<T> replaced -> replaced.encoded();
-            default -> EncodedRequestPayload.encode(RequestMapper.of(payload.signal()), payload.data());
+            default -> EncodedRequestPayload.encode(RequestCodecs.of(payload.signal()), payload.data());
         };
     }
 
     /// Weighs and stores payloads as their encoded requests. A payload that carries its request is not encoded again,
     /// and decoding neither parses nor copies one.
     public static <T extends SignalData> PayloadCodec<T> codec(Signal<T> signal) {
-        var mapper = RequestMapper.of(signal);
+        var codec = RequestCodecs.of(signal);
         return new PayloadCodec<>() {
             @Override
             public long sizeOf(Payload<T> payload) {
@@ -70,7 +70,7 @@ public final class ExportRequests {
 
             @Override
             public Payload<T> decode(ByteBuffer bytes, long itemCount) {
-                return new EncodedRequestPayload<>(mapper, WireBytes.of(bytes), itemCount);
+                return new EncodedRequestPayload<>(codec, WireBytes.of(bytes), itemCount);
             }
         };
     }

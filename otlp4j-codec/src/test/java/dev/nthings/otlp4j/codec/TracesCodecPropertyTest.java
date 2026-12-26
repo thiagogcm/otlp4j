@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
+import static dev.nthings.otlp4j.codec.WireMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.TracesData;
@@ -11,8 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-@DisplayName("TraceMapper property round-trips")
-class TraceCodecPropertyTest {
+@DisplayName("Traces property round-trips")
+class TracesCodecPropertyTest {
 
     private static final long DOMAIN_BASE_SEED = 100_000L;
     private static final long PROTO_BASE_SEED = 200_000L;

@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
+import static dev.nthings.otlp4j.codec.WireMapper.METRICS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.Attributes;
@@ -18,7 +18,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-@DisplayName("MetricsMapper exemplar round-trips")
+@DisplayName("Exemplar round-trips")
 class ExemplarRoundTripTest {
 
     private static final SpanId SPAN_ID = SpanId.of("00f067aa0ba902b7");

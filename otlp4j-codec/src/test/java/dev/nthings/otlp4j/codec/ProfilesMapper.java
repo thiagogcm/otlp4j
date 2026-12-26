@@ -14,7 +14,7 @@ import java.util.ArrayList;
 
 /// Decoding resolves every reference into the dictionary of the request, and encoding builds a new dictionary with
 /// only what the batch refers to. So a batch keeps its meaning but not its indices.
-final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfilesServiceRequest> {
+final class ProfilesMapper implements ReferenceMapper<ProfilesData, ExportProfilesServiceRequest> {
 
     @Override
     public Signal<ProfilesData> signal() {
@@ -27,18 +27,8 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
     }
 
     @Override
-    public MessageType type() {
-        return OtlpMessages.PROFILES;
-    }
-
-    @Override
-    public boolean concatenates() {
-        return false;
-    }
-
-    @Override
     public ProfilesData toDomain(ExportProfilesServiceRequest request) {
-        var dictionary = new ProfilesDictionaryReader(request.getDictionary());
+        var dictionary = new ProtoDictionaryReader(request.getDictionary());
         var resourceProfiles =
                 new ArrayList<ProfilesData.ResourceProfiles>(request.getResourceProfilesCount());
         for (var rp : request.getResourceProfilesList()) {
@@ -47,7 +37,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
         return new ProfilesData(resourceProfiles);
     }
 
-    private static ProfilesData.ResourceProfiles toDomain(ResourceProfiles rp, ProfilesDictionaryReader dictionary) {
+    private static ProfilesData.ResourceProfiles toDomain(ResourceProfiles rp, ProtoDictionaryReader dictionary) {
         var scopeProfiles =
                 new ArrayList<ProfilesData.ScopeProfiles>(rp.getScopeProfilesCount());
         for (var sp : rp.getScopeProfilesList()) {
@@ -57,7 +47,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
                 CommonMapper.resource(rp.getResource(), dictionary::string), rp.getSchemaUrl(), scopeProfiles);
     }
 
-    private static ProfilesData.ScopeProfiles toDomain(ScopeProfiles sp, ProfilesDictionaryReader dictionary) {
+    private static ProfilesData.ScopeProfiles toDomain(ScopeProfiles sp, ProtoDictionaryReader dictionary) {
         var profiles = new ArrayList<Profile>(sp.getProfilesCount());
         for (var profile : sp.getProfilesList()) {
             profiles.add(toDomain(profile, dictionary));
@@ -67,7 +57,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
     }
 
     private static Profile toDomain(
-            io.opentelemetry.proto.profiles.v1development.Profile profile, ProfilesDictionaryReader dictionary) {
+            io.opentelemetry.proto.profiles.v1development.Profile profile, ProtoDictionaryReader dictionary) {
         var samples = new ArrayList<Profile.Sample>(profile.getSamplesCount());
         for (var sample : profile.getSamplesList()) {
             samples.add(toDomain(sample, dictionary));
@@ -88,7 +78,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
                 profile.getOriginalPayload().toByteArray());
     }
 
-    private static Profile.Sample toDomain(Sample sample, ProfilesDictionaryReader dictionary) {
+    private static Profile.Sample toDomain(Sample sample, ProtoDictionaryReader dictionary) {
         var attributes = dictionary.attributes(sample.getAttributeIndicesList());
         return new Profile.Sample(
                 dictionary.stack(sample.getStackIndex()),
@@ -101,7 +91,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
 
     @Override
     public ExportProfilesServiceRequest toProto(ProfilesData profiles) {
-        var dictionary = new ProfilesDictionaryWriter();
+        var dictionary = new ProtoDictionaryWriter();
         var request = ExportProfilesServiceRequest.newBuilder();
         for (var rp : profiles.resourceProfiles()) {
             request.addResourceProfiles(toProto(rp, dictionary));
@@ -112,7 +102,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
         return request.build();
     }
 
-    private static ResourceProfiles toProto(ProfilesData.ResourceProfiles rp, ProfilesDictionaryWriter dictionary) {
+    private static ResourceProfiles toProto(ProfilesData.ResourceProfiles rp, ProtoDictionaryWriter dictionary) {
         var builder = ResourceProfiles.newBuilder()
                 .setResource(CommonMapper.toProtoResource(
                         rp.resource(), dictionary.references(rp.resource().attributes())))
@@ -123,7 +113,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
         return builder.build();
     }
 
-    private static ScopeProfiles toProto(ProfilesData.ScopeProfiles sp, ProfilesDictionaryWriter dictionary) {
+    private static ScopeProfiles toProto(ProfilesData.ScopeProfiles sp, ProtoDictionaryWriter dictionary) {
         var builder = ScopeProfiles.newBuilder()
                 .setScope(CommonMapper.toProtoScope(
                         sp.scope(), dictionary.references(sp.scope().attributes())))
@@ -135,7 +125,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
     }
 
     private static io.opentelemetry.proto.profiles.v1development.Profile toProto(
-            Profile profile, ProfilesDictionaryWriter dictionary) {
+            Profile profile, ProtoDictionaryWriter dictionary) {
         var builder = io.opentelemetry.proto.profiles.v1development.Profile.newBuilder()
                 .setProfileId(CommonMapper.bytes(profile.profileId()))
                 .setTimeUnixNano(profile.epochNanos())
@@ -158,7 +148,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
         return builder.build();
     }
 
-    private static Sample toProto(Profile.Sample sample, ProfilesDictionaryWriter dictionary) {
+    private static Sample toProto(Profile.Sample sample, ProtoDictionaryWriter dictionary) {
         var builder = Sample.newBuilder()
                 .setStackIndex(dictionary.stack(sample.stack()))
                 .setLinkIndex(dictionary.link(sample.link()))

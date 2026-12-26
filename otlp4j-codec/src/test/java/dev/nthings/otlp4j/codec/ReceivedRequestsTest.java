@@ -3,9 +3,6 @@ package dev.nthings.otlp4j.codec;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.google.protobuf.CodedInputStream;
-import com.google.protobuf.CodedOutputStream;
-import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 import dev.nthings.otlp4j.core.signal.Payload;
@@ -16,9 +13,6 @@ import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -75,7 +69,7 @@ class ReceivedRequestsTest {
     void mutated(Signal<?> signal, Message request, RandomGenerator rng) throws Exception {
         var valid = request.toByteArray();
         for (var i = 0; i < MUTATIONS; i++) {
-            assertSameAsProtobuf(signal, request, mutate(valid, rng));
+            assertSameAsProtobuf(signal, request, WireMessages.mutate(valid, rng));
         }
     }
 
@@ -84,7 +78,7 @@ class ReceivedRequestsTest {
     @MethodSource("requests")
     void inParts(Signal<?> signal, Message request, RandomGenerator rng) throws Exception {
         var whole = request.toByteArray();
-        var parts = inParts(whole, request.getDescriptorForType(), rng);
+        var parts = WireMessages.inParts(whole, request.getDescriptorForType(), rng);
 
         var payload = ExportRequests.decode(signal, parts, WireEncoding.PROTOBUF);
 
@@ -118,6 +112,7 @@ class ReceivedRequestsTest {
             "a group without an end,               fb3e082a,               a group does not end",
             "a group with the end of another,      fb3e843f,               a group ends that did not start",
             "an invalid schema URL,                0a031a01ff,             a string is not valid UTF-8",
+            "an invalid end of a longer text,      0a0d1a0b6162636465666768696aff, a string is not valid UTF-8",
             "an overlong character,                0a041a02c080,           a string is not valid UTF-8",
             "half a surrogate pair,                0a051a03eda080,         a string is not valid UTF-8",
             "a character above U+10FFFF,           0a061a04f4908080,       a string is not valid UTF-8",
@@ -144,9 +139,9 @@ class ReceivedRequestsTest {
             // Each array takes two levels, below the seven of the request, its groups, the record and its body.
             var body = new byte[0];
             for (var i = 0; i < levels; i++) {
-                body = field(5, field(1, body));
+                body = WireMessages.field(5, WireMessages.field(1, body));
             }
-            var request = field(1, field(2, field(2, field(5, body))));
+            var request = WireMessages.field(1, WireMessages.field(2, WireMessages.field(2, WireMessages.field(5, body))));
             assertSameAsProtobuf(Signal.LOGS, ExportLogsServiceRequest.getDefaultInstance(), request);
         }
         var groups = new byte[400];
@@ -159,35 +154,35 @@ class ReceivedRequestsTest {
     @DisplayName("has the last kind of data and the last kind of value of those it chooses between")
     @Test
     void lastChoiceWins() throws Exception {
-        var point = field(1, new byte[0]);
-        var gauge = field(5, join(point, point, point));
-        var sum = field(7, point);
-        assertThat(itemsOfMetric(join(gauge, sum))).isEqualTo(1);
-        assertThat(itemsOfMetric(join(sum, gauge))).isEqualTo(3);
-        assertThat(itemsOfMetric(join(gauge, gauge))).isEqualTo(6);
+        var point = WireMessages.field(1, new byte[0]);
+        var gauge = WireMessages.field(5, WireMessages.join(point, point, point));
+        var sum = WireMessages.field(7, point);
+        assertThat(itemsOfMetric(WireMessages.join(gauge, sum))).isEqualTo(1);
+        assertThat(itemsOfMetric(WireMessages.join(sum, gauge))).isEqualTo(3);
+        assertThat(itemsOfMetric(WireMessages.join(gauge, gauge))).isEqualTo(6);
         // Not so with protobuf for Java, which finds six points because it forgets that the sum came in between.
-        assertThat(itemsOfMetric(join(gauge, sum, gauge))).isEqualTo(3);
+        assertThat(itemsOfMetric(WireMessages.join(gauge, sum, gauge))).isEqualTo(3);
 
-        var text = field(1, "text".getBytes());
-        var array = field(5, field(1, field(1, "element".getBytes())));
-        assertThat(resourceValue(join(array, text))).isEqualTo("StringValue[value=text]");
-        assertThat(resourceValue(join(text, array)))
+        var text = WireMessages.field(1, "text".getBytes());
+        var array = WireMessages.field(5, WireMessages.field(1, WireMessages.field(1, "element".getBytes())));
+        assertThat(resourceValue(WireMessages.join(array, text))).isEqualTo("StringValue[value=text]");
+        assertThat(resourceValue(WireMessages.join(text, array)))
                 .isEqualTo("ArrayValue[values=[StringValue[value=element]]]");
-        assertThat(resourceValue(join(array, array)))
+        assertThat(resourceValue(WireMessages.join(array, array)))
                 .isEqualTo("ArrayValue[values=[StringValue[value=element], StringValue[value=element]]]");
-        assertThat(resourceValue(join(array, text, array)))
+        assertThat(resourceValue(WireMessages.join(array, text, array)))
                 .isEqualTo("ArrayValue[values=[StringValue[value=element]]]");
-        assertThat(resourceValue(join(array, array, text))).isEqualTo("StringValue[value=text]");
+        assertThat(resourceValue(WireMessages.join(array, array, text))).isEqualTo("StringValue[value=text]");
     }
 
     private static long itemsOfMetric(byte[] metric) throws Exception {
-        var request = field(1, field(2, field(2, metric)));
+        var request = WireMessages.field(1, WireMessages.field(2, WireMessages.field(2, metric)));
         return ExportRequests.decode(Signal.METRICS, request, WireEncoding.PROTOBUF).itemCount();
     }
 
     private static String resourceValue(byte[] value) throws Exception {
-        var attribute = join(field(1, "key".getBytes()), field(2, value));
-        var request = field(1, field(1, field(1, attribute)));
+        var attribute = WireMessages.join(WireMessages.field(1, "key".getBytes()), WireMessages.field(2, value));
+        var request = WireMessages.field(1, WireMessages.field(1, WireMessages.field(1, attribute)));
         var payload = ExportRequests.decode(Signal.TRACES, request, WireEncoding.PROTOBUF);
         var expected = payload.data().resourceSpans().getFirst().resource().attributes();
         assertThat(payload.resourceAttributes()).containsExactly(expected);
@@ -261,87 +256,5 @@ class ReceivedRequestsTest {
             }
             default -> throw new IllegalArgumentException(request.getDescriptorForType().getFullName());
         };
-    }
-
-    /// Changes, removes, repeats or cuts off something.
-    private static byte[] mutate(byte[] valid, RandomGenerator rng) {
-        if (valid.length == 0) {
-            return new byte[] {(byte) rng.nextInt()};
-        }
-        var from = rng.nextInt(valid.length);
-        var to = Math.min(valid.length, from + 1 + rng.nextInt(12));
-        var before = Arrays.copyOf(valid, from);
-        var middle = Arrays.copyOfRange(valid, from, to);
-        var after = Arrays.copyOfRange(valid, to, valid.length);
-        return switch (rng.nextInt(5)) {
-            case 0 -> before;
-            case 1 -> join(before, after);
-            case 2 -> join(before, middle, middle, after);
-            case 3 -> {
-                middle[0] ^= (byte) (1 << rng.nextInt(8));
-                yield join(before, middle, after);
-            }
-            default -> {
-                rng.nextBytes(middle);
-                yield join(before, middle, after);
-            }
-        };
-    }
-
-    /// The same message with every message of which there is one cut into parts, at any depth.
-    private static byte[] inParts(byte[] message, Descriptor type, RandomGenerator rng) throws IOException {
-        var out = new ByteArrayOutputStream();
-        for (var field : fields(message)) {
-            var in = CodedInputStream.newInstance(field);
-            var descriptor = type.findFieldByNumber(in.readTag() >>> 3);
-            if (descriptor.getJavaType() != com.google.protobuf.Descriptors.FieldDescriptor.JavaType.MESSAGE) {
-                out.write(field);
-                continue;
-            }
-            var content = inParts(in.readByteArray(), descriptor.getMessageType(), rng);
-            if (descriptor.isRepeated()) {
-                out.write(field(descriptor.getNumber(), content));
-                continue;
-            }
-            var part = new ByteArrayOutputStream();
-            for (var inner : fields(content)) {
-                if (rng.nextInt(3) == 0) {
-                    out.write(field(descriptor.getNumber(), part.toByteArray()));
-                    part.reset();
-                }
-                part.write(inner);
-            }
-            out.write(field(descriptor.getNumber(), part.toByteArray()));
-        }
-        return out.toByteArray();
-    }
-
-    /// The encoded fields of a message, each with its tag.
-    private static List<byte[]> fields(byte[] message) throws IOException {
-        var fields = new ArrayList<byte[]>();
-        var in = CodedInputStream.newInstance(message);
-        for (var from = 0; !in.isAtEnd(); from = in.getTotalBytesRead()) {
-            in.skipField(in.readTag());
-            fields.add(Arrays.copyOfRange(message, from, in.getTotalBytesRead()));
-        }
-        return fields;
-    }
-
-    private static byte[] field(int number, byte[] content) {
-        var result = new byte[CodedOutputStream.computeByteArraySize(number, content)];
-        try {
-            CodedOutputStream.newInstance(result).writeByteArray(number, content);
-        } catch (IOException e) {
-            throw new AssertionError(e);
-        }
-        return result;
-    }
-
-    private static byte[] join(byte[]... parts) {
-        var out = new ByteArrayOutputStream();
-        for (var part : parts) {
-            out.writeBytes(part);
-        }
-        return out.toByteArray();
     }
 }

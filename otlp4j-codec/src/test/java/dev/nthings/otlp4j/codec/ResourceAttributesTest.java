@@ -1,9 +1,9 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.LOGS;
-import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
-import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
-import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
+import static dev.nthings.otlp4j.codec.WireMapper.LOGS;
+import static dev.nthings.otlp4j.codec.WireMapper.METRICS;
+import static dev.nthings.otlp4j.codec.WireMapper.PROFILES;
+import static dev.nthings.otlp4j.codec.WireMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.MessageLite;
@@ -70,9 +70,9 @@ class ResourceAttributesTest {
     }
 
     private static <T extends SignalData, REQ extends MessageLite> void assertParity(
-            RequestMapper<T, REQ> mapper, T batch) {
-        var proto = new ReceivedRequestPayload<>(mapper, WireBytes.of(mapper.toProto(batch).toByteArray()));
-        var domain = new DomainRequestPayload<>(mapper, batch);
+            WireMapper<T, REQ> mapper, T batch) {
+        var proto = new ReceivedRequestPayload<>(mapper.codec(), WireBytes.of(mapper.toProto(batch).toByteArray()));
+        var domain = new DomainRequestPayload<>(mapper.codec(), batch);
 
         assertThat(proto.resourceAttributes()).containsExactly(RESOURCE_A.attributes(), RESOURCE_B.attributes());
         assertThat(domain.resourceAttributes()).containsExactly(RESOURCE_A.attributes(), RESOURCE_B.attributes());

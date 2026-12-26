@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
+import static dev.nthings.otlp4j.codec.WireMapper.PROFILES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.Profile;
@@ -13,7 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-@DisplayName("ProfilesMapper property round-trips")
+@DisplayName("Profiles property round-trips")
 class ProfilesCodecPropertyTest {
 
     private static final long DOMAIN_BASE_SEED = 700_000L;

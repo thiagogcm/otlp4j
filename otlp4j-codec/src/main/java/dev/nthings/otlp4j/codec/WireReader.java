@@ -1,10 +1,16 @@
 package dev.nthings.otlp4j.codec;
 
+import dev.nthings.otlp4j.model.DoubleValues;
+import dev.nthings.otlp4j.model.LongValues;
+import dev.nthings.otlp4j.model.ProfileId;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import org.jspecify.annotations.Nullable;
 
 /// Reads the [wire format](https://protobuf.dev/programming-guides/encoding/) of protobuf from an array.
 ///
@@ -16,6 +22,8 @@ final class WireReader {
 
     private static final VarHandle INT = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
     private static final VarHandle LONG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+    private static final VarHandle LONG_BIG_ENDIAN =
+            MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
     private static final long NOT_ASCII = 0x8080808080808080L;
 
     private static final int MAX_VARINT_BYTES = 10;
@@ -37,6 +45,9 @@ final class WireReader {
     /// Where in `bytes` the keys are that were read before, and their text.
     private int[] keyPositions = {};
     private String[] keys = {};
+
+    /// The last trace id. The spans of a trace mostly come together, and then share it.
+    private TraceId traceId = TraceId.NONE;
 
     WireReader(WireBytes message) {
         this.bytes = message.array();
@@ -125,6 +136,112 @@ final class WireReader {
 
     double float64() {
         return Double.longBitsToDouble(fixed64());
+    }
+
+    /// Reads the numbers of a repeated field, and adds them to those it had before. They are written either together or
+    /// each on its own.
+    LongValues.Builder fixed64s(int tag, LongValues.@Nullable Builder numbers) {
+        if (WireType.of(tag) != WireType.LENGTH_DELIMITED) {
+            return (numbers == null ? LongValues.builder(1) : numbers).add(fixed64());
+        }
+        var length = length();
+        var all = numbers == null ? LongValues.builder(length / Long.BYTES) : numbers;
+        var outer = narrow(length);
+        while (position < limit) {
+            all.add(fixed64());
+        }
+        limit = outer;
+        return all;
+    }
+
+    /// As [#fixed64s].
+    DoubleValues.Builder float64s(int tag, DoubleValues.@Nullable Builder numbers) {
+        if (WireType.of(tag) != WireType.LENGTH_DELIMITED) {
+            return (numbers == null ? DoubleValues.builder(1) : numbers).add(float64());
+        }
+        var length = length();
+        var all = numbers == null ? DoubleValues.builder(length / Double.BYTES) : numbers;
+        var outer = narrow(length);
+        while (position < limit) {
+            all.add(float64());
+        }
+        limit = outer;
+        return all;
+    }
+
+    /// As [#fixed64s].
+    LongValues.Builder varints(int tag, LongValues.@Nullable Builder numbers) {
+        if (WireType.of(tag) != WireType.LENGTH_DELIMITED) {
+            return (numbers == null ? LongValues.builder(1) : numbers).add(varint());
+        }
+        var length = length();
+        var all = numbers == null ? LongValues.builder(countVarints(length)) : numbers;
+        var outer = narrow(length);
+        while (position < limit) {
+            all.add(varint());
+        }
+        limit = outer;
+        return all;
+    }
+
+    /// As [#fixed64s].
+    IntArray varint32s(int tag, @Nullable IntArray numbers) {
+        var all = numbers == null ? new IntArray() : numbers;
+        if (WireType.of(tag) != WireType.LENGTH_DELIMITED) {
+            all.add(varint32());
+            return all;
+        }
+        var outer = narrow(length());
+        while (position < limit) {
+            all.add(varint32());
+        }
+        limit = outer;
+        return all;
+    }
+
+    /// How many numbers the next `length` bytes contain. The last byte of each is the one that is not negative.
+    private int countVarints(int length) {
+        var count = 0;
+        for (var i = position; i < position + length; i++) {
+            count += ~bytes[i] >>> Integer.SIZE - 1;
+        }
+        return count;
+    }
+
+    TraceId traceId() {
+        if (!id("traceId", 2 * Long.BYTES)) {
+            return TraceId.NONE;
+        }
+        var high = bigEndian64();
+        var low = bigEndian64();
+        if (traceId.high() != high || traceId.low() != low) {
+            traceId = new TraceId(high, low);
+        }
+        return traceId;
+    }
+
+    SpanId spanId() {
+        return id("spanId", Long.BYTES) ? new SpanId(bigEndian64()) : SpanId.NONE;
+    }
+
+    ProfileId profileId() {
+        return id("profileId", 2 * Long.BYTES) ? new ProfileId(bigEndian64(), bigEndian64()) : ProfileId.NONE;
+    }
+
+    /// Reads the length of an id.
+    ///
+    /// @return whether there is one, whose bytes are to be read next
+    private boolean id(String name, int expected) {
+        var length = length();
+        if (length != 0 && length != expected) {
+            throw new IllegalArgumentException(
+                    name + " must be " + expected + " bytes (or empty), got " + length);
+        }
+        return length != 0;
+    }
+
+    private long bigEndian64() {
+        return (long) LONG_BIG_ENDIAN.get(bytes, advance(Long.BYTES));
     }
 
     byte[] bytes() {
@@ -299,8 +416,12 @@ final class WireReader {
     /// U+10FFFF.
     private void requireUtf8(int from, int to) {
         var i = from;
-        while (to - i >= Long.BYTES && ((long) LONG.get(bytes, i) & NOT_ASCII) == 0) {
+        while (to - i >= Long.BYTES && isAscii(i)) {
             i += Long.BYTES;
+        }
+        // What is left is looked at together with some that has been.
+        if (to - i < Long.BYTES && to - from >= Long.BYTES && isAscii(to - Long.BYTES)) {
+            return;
         }
         while (i < to) {
             var first = bytes[i++] & 0xff;
@@ -323,6 +444,11 @@ final class WireReader {
                 }
             }
         }
+    }
+
+    /// Whether each of eight bytes is an ASCII character.
+    private boolean isAscii(int from) {
+        return ((long) LONG.get(bytes, from) & NOT_ASCII) == 0;
     }
 
     private static MalformedMessageException notUtf8() {

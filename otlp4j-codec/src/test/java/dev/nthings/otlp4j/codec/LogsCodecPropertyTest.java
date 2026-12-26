@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.LOGS;
+import static dev.nthings.otlp4j.codec.WireMapper.LOGS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.nthings.otlp4j.model.LogsData;
@@ -11,7 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-@DisplayName("LogsMapper property round-trips")
+@DisplayName("Logs property round-trips")
 class LogsCodecPropertyTest {
 
     private static final long DOMAIN_BASE_SEED = 500_000L;

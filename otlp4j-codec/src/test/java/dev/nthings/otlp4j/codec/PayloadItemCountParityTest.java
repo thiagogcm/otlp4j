@@ -1,9 +1,9 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.LOGS;
-import static dev.nthings.otlp4j.codec.RequestMapper.METRICS;
-import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
-import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
+import static dev.nthings.otlp4j.codec.WireMapper.LOGS;
+import static dev.nthings.otlp4j.codec.WireMapper.METRICS;
+import static dev.nthings.otlp4j.codec.WireMapper.PROFILES;
+import static dev.nthings.otlp4j.codec.WireMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.MessageLite;
@@ -64,10 +64,10 @@ class PayloadItemCountParityTest {
     }
 
     private static <T extends SignalData, REQ extends MessageLite> void assertParity(
-            RequestMapper<T, REQ> mapper, T batch, long expected) {
+            WireMapper<T, REQ> mapper, T batch, long expected) {
         var request = mapper.toProto(batch);
-        var proto = new ReceivedRequestPayload<>(mapper, WireBytes.of(request.toByteArray()));
-        var domain = new DomainRequestPayload<>(mapper, batch);
+        var proto = new ReceivedRequestPayload<>(mapper.codec(), WireBytes.of(request.toByteArray()));
+        var domain = new DomainRequestPayload<>(mapper.codec(), batch);
 
         assertThat(proto.itemCount()).as("proto-backed item count").isEqualTo(expected);
         assertThat(domain.itemCount()).as("domain-backed item count").isEqualTo(expected);

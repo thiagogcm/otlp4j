@@ -10,7 +10,7 @@ import io.opentelemetry.proto.logs.v1.ScopeLogs;
 import io.opentelemetry.proto.logs.v1.SeverityNumber;
 import java.util.ArrayList;
 
-final class LogsMapper implements RequestMapper<LogsData, ExportLogsServiceRequest> {
+final class LogsMapper implements ReferenceMapper<LogsData, ExportLogsServiceRequest> {
 
     @Override
     public Signal<LogsData> signal() {
@@ -20,16 +20,6 @@ final class LogsMapper implements RequestMapper<LogsData, ExportLogsServiceReque
     @Override
     public Parser<ExportLogsServiceRequest> parser() {
         return ExportLogsServiceRequest.parser();
-    }
-
-    @Override
-    public MessageType type() {
-        return OtlpMessages.LOGS;
-    }
-
-    @Override
-    public boolean concatenates() {
-        return true;
     }
 
     @Override

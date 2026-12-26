@@ -1,7 +1,7 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.PROFILES;
-import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
+import static dev.nthings.otlp4j.codec.WireMapper.PROFILES;
+import static dev.nthings.otlp4j.codec.WireMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -74,7 +74,7 @@ class EncodedRequestPayloadTest {
                 .setUnknownFields(UnknownFieldSet.newBuilder()
                         .mergeField(999, UnknownFieldSet.Field.newBuilder().addVarint(42).build())
                         .build())).build();
-        var received = ExportRequests.encoded(new ReceivedRequestPayload<>(TRACES, WireBytes.of(extended.toByteArray())));
+        var received = ExportRequests.encoded(new ReceivedRequestPayload<>(TRACES.codec(), WireBytes.of(extended.toByteArray())));
 
         var merged = ExportRequests.encoded(Payload.of(span)).mergedWith(List.of(received));
 
@@ -122,7 +122,7 @@ class EncodedRequestPayloadTest {
                         .addProfiles(Profile.newBuilder()
                                 .addSamples(Sample.newBuilder().setStackIndex(9).addValues(1L)))))
                 .build();
-        Payload<ProfilesData> invalid = ExportRequests.encoded(new ReceivedRequestPayload<>(PROFILES, WireBytes.of(request.toByteArray())));
+        Payload<ProfilesData> invalid = ExportRequests.encoded(new ReceivedRequestPayload<>(PROFILES.codec(), WireBytes.of(request.toByteArray())));
         var valid = ExportRequests.encoded(Payload.of(Fixtures.profilesData(
                 Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock"))));
 

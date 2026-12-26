@@ -17,7 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
-final class MetricsMapper implements RequestMapper<MetricsData, ExportMetricsServiceRequest> {
+final class MetricsMapper implements ReferenceMapper<MetricsData, ExportMetricsServiceRequest> {
 
     @Override
     public Signal<MetricsData> signal() {
@@ -27,16 +27,6 @@ final class MetricsMapper implements RequestMapper<MetricsData, ExportMetricsSer
     @Override
     public Parser<ExportMetricsServiceRequest> parser() {
         return ExportMetricsServiceRequest.parser();
-    }
-
-    @Override
-    public MessageType type() {
-        return OtlpMessages.METRICS;
-    }
-
-    @Override
-    public boolean concatenates() {
-        return true;
     }
 
     @Override

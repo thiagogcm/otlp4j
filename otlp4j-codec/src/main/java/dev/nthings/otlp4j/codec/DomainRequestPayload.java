@@ -10,19 +10,19 @@ import java.util.Objects;
 /// A batch that replaced a received one. It is encoded once for all the exporters of a fan-out.
 final class DomainRequestPayload<T extends SignalData> implements Payload<T> {
 
-    private final RequestMapper<T, ?> mapper;
+    private final RequestCodec<T> codec;
     private final T data;
     private final Lazy<EncodedRequestPayload<T>> encoded;
 
-    DomainRequestPayload(RequestMapper<T, ?> mapper, T data) {
-        this.mapper = mapper;
+    DomainRequestPayload(RequestCodec<T> codec, T data) {
+        this.codec = codec;
         this.data = Objects.requireNonNull(data, "data");
-        this.encoded = new Lazy<>(() -> EncodedRequestPayload.encode(mapper, data));
+        this.encoded = new Lazy<>(() -> EncodedRequestPayload.encode(codec, data));
     }
 
     @Override
     public Signal<T> signal() {
-        return mapper.signal();
+        return codec.signal();
     }
 
     @Override
@@ -42,7 +42,7 @@ final class DomainRequestPayload<T extends SignalData> implements Payload<T> {
 
     @Override
     public Payload<T> withData(T replacement) {
-        return replacement == data ? this : new DomainRequestPayload<>(mapper, replacement);
+        return replacement == data ? this : new DomainRequestPayload<>(codec, replacement);
     }
 
     @Override

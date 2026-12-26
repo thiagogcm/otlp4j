@@ -12,7 +12,7 @@ import io.opentelemetry.proto.trace.v1.Span.Link;
 import io.opentelemetry.proto.trace.v1.Span.SpanKind;
 import java.util.ArrayList;
 
-final class TraceMapper implements RequestMapper<TracesData, ExportTraceServiceRequest> {
+final class TraceMapper implements ReferenceMapper<TracesData, ExportTraceServiceRequest> {
 
     @Override
     public Signal<TracesData> signal() {
@@ -22,16 +22,6 @@ final class TraceMapper implements RequestMapper<TracesData, ExportTraceServiceR
     @Override
     public Parser<ExportTraceServiceRequest> parser() {
         return ExportTraceServiceRequest.parser();
-    }
-
-    @Override
-    public MessageType type() {
-        return OtlpMessages.TRACES;
-    }
-
-    @Override
-    public boolean concatenates() {
-        return true;
     }
 
     @Override

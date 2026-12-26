@@ -1,6 +1,6 @@
 package dev.nthings.otlp4j.codec;
 
-import static dev.nthings.otlp4j.codec.RequestMapper.TRACES;
+import static dev.nthings.otlp4j.codec.WireMapper.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.InvalidProtocolBufferException;
@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class DomainRequestPayloadTest {
 
     private static DomainRequestPayload<TracesData> tracePayload(TracesData batch) {
-        return new DomainRequestPayload<>(TRACES, batch);
+        return new DomainRequestPayload<>(TRACES.codec(), batch);
     }
 
     @Test
