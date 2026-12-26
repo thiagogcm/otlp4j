@@ -28,7 +28,7 @@ class ToBuilderRoundTripTest {
                 .spanId("0123456789abcdef")
                 .parentSpanId("fedcba9876543210")
                 .traceState("a=b")
-                .flags(1L)
+                .flags(1)
                 .name("op")
                 .type("http.server.request")
                 .kind(Span.Kind.SERVER)
@@ -38,7 +38,7 @@ class ToBuilderRoundTripTest {
                 .droppedAttributesCount(2)
                 .addEvent(new Span.Event(15L, "evt", ATTRS, 1))
                 .droppedEventsCount(3)
-                .addLink(new Span.Link("0123456789abcdef0123456789abcdef", "0123456789abcdef", "", ATTRS, 0, 0L))
+                .addLink(new Span.Link(TraceId.of("0123456789abcdef0123456789abcdef"), SpanId.of("0123456789abcdef"), "", ATTRS, 0, 0))
                 .droppedLinksCount(4)
                 .status(new Span.Status(Span.Status.Code.OK, "ok"))
                 .build();
@@ -74,7 +74,7 @@ class ToBuilderRoundTripTest {
                 .body(AttributeValue.of("boom"))
                 .attributes(ATTRS)
                 .droppedAttributesCount(1)
-                .flags(1L)
+                .flags(1)
                 .traceId("0123456789abcdef0123456789abcdef")
                 .spanId("0123456789abcdef")
                 .eventName("evt")
@@ -91,7 +91,7 @@ class ToBuilderRoundTripTest {
                 .startEpochNanos(1L)
                 .epochNanos(2L)
                 .doubleValue(1.5)
-                .flags(1L)
+                .flags(1)
                 .addExemplar(EXEMPLAR)
                 .build();
         assertThat(withValue.toBuilder().build()).isEqualTo(withValue);
@@ -115,7 +115,7 @@ class ToBuilderRoundTripTest {
                 .explicitBounds(List.of(1.0, 10.0))
                 .min(0.5)
                 .max(99.9)
-                .flags(1L)
+                .flags(1)
                 .addExemplar(EXEMPLAR)
                 .build();
         assertThat(full.toBuilder().build()).isEqualTo(full);
@@ -141,7 +141,7 @@ class ToBuilderRoundTripTest {
                 .min(0.1)
                 .max(9.9)
                 .zeroThreshold(0.001)
-                .flags(1L)
+                .flags(1)
                 .addExemplar(EXEMPLAR)
                 .build();
         assertThat(full.toBuilder().build()).isEqualTo(full);
@@ -161,7 +161,7 @@ class ToBuilderRoundTripTest {
                 .sum(123.4)
                 .addQuantileValue(new SummaryPoint.Quantile(0.5, 5.0))
                 .addQuantileValue(new SummaryPoint.Quantile(0.99, 9.9))
-                .flags(1L)
+                .flags(1)
                 .build();
         assertThat(full.toBuilder().build()).isEqualTo(full);
 

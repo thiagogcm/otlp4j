@@ -87,7 +87,7 @@ class SignalTraversalTest {
         @DisplayName("dataPointCount walks every Metric.Data kind")
         @Test
         void dataPointCountWalksEveryDataKind() {
-            var point = new NumberPoint(Attributes.empty(), 0L, 1L, NumberPoint.longValue(1L), 0L, List.of());
+            var point = new NumberPoint(Attributes.empty(), 0L, 1L, NumberPoint.longValue(1L), 0, List.of());
             var histogram = HistogramPoint.builder().epochNanos(1).count(1).build();
             var exponential = ExponentialHistogramPoint.builder().epochNanos(1).count(1).zeroCount(1).build();
             var summary = SummaryPoint.builder().epochNanos(1).count(1).sum(1).build();
@@ -182,7 +182,7 @@ class SignalTraversalTest {
             assertThat(visited).containsExactlyElementsOf(data.profiles());
             assertThat(visited)
                     .extracting(Profile::profileId)
-                    .containsExactly("a".repeat(32), "b".repeat(32), "c".repeat(32));
+                    .containsExactly(ProfileId.of("a".repeat(32)), ProfileId.of("b".repeat(32)), ProfileId.of("c".repeat(32)));
         }
 
         @DisplayName("profileCount equals the flattened profile count")

@@ -27,7 +27,7 @@ final class MetricPointMapper {
                     case AS_DOUBLE -> NumberPoint.doubleValue(point.getAsDouble());
                     case VALUE_NOT_SET -> null;
                 },
-                Integer.toUnsignedLong(point.getFlags()),
+                point.getFlags(),
                 exemplarsToDomain(point.getExemplarsList()));
     }
 
@@ -42,7 +42,7 @@ final class MetricPointMapper {
                 point.getExplicitBoundsList(),
                 optional(point.hasMin(), point.getMin()),
                 optional(point.hasMax(), point.getMax()),
-                Integer.toUnsignedLong(point.getFlags()),
+                point.getFlags(),
                 exemplarsToDomain(point.getExemplarsList()));
     }
 
@@ -60,7 +60,7 @@ final class MetricPointMapper {
                 optional(point.hasMin(), point.getMin()),
                 optional(point.hasMax(), point.getMax()),
                 point.getZeroThreshold(),
-                Integer.toUnsignedLong(point.getFlags()),
+                point.getFlags(),
                 exemplarsToDomain(point.getExemplarsList()));
     }
 
@@ -78,7 +78,7 @@ final class MetricPointMapper {
                 point.getQuantileValuesList().stream()
                         .map(value -> new SummaryPoint.Quantile(value.getQuantile(), value.getValue()))
                         .toList(),
-                Integer.toUnsignedLong(point.getFlags()));
+                point.getFlags());
     }
 
     private static List<Exemplar> exemplarsToDomain(List<io.opentelemetry.proto.metrics.v1.Exemplar> exemplars) {
@@ -94,8 +94,8 @@ final class MetricPointMapper {
                     case AS_DOUBLE -> NumberPoint.doubleValue(exemplar.getAsDouble());
                     case VALUE_NOT_SET -> null;
                 },
-                CommonMapper.hex(exemplar.getSpanId()),
-                CommonMapper.hex(exemplar.getTraceId()));
+                CommonMapper.spanId(exemplar.getSpanId()),
+                CommonMapper.traceId(exemplar.getTraceId()));
     }
 
     private static OptionalDouble optional(boolean present, double value) {
@@ -107,7 +107,7 @@ final class MetricPointMapper {
                 .addAllAttributes(CommonMapper.toKeyValues(point.attributes()))
                 .setStartTimeUnixNano(point.startEpochNanos())
                 .setTimeUnixNano(point.epochNanos())
-                .setFlags((int) point.flags())
+                .setFlags(point.flags())
                 .addAllExemplars(exemplarsToProto(point.exemplars()));
         switch (point.value()) {
             case NumberPoint.LongValue(var value) -> builder.setAsInt(value);
@@ -125,7 +125,7 @@ final class MetricPointMapper {
                 .setCount(point.count())
                 .addAllBucketCounts(point.bucketCounts())
                 .addAllExplicitBounds(point.explicitBounds())
-                .setFlags((int) point.flags())
+                .setFlags(point.flags())
                 .addAllExemplars(exemplarsToProto(point.exemplars()));
         point.sum().ifPresent(builder::setSum);
         point.min().ifPresent(builder::setMin);
@@ -144,7 +144,7 @@ final class MetricPointMapper {
                 .setPositive(toProto(point.positive()))
                 .setNegative(toProto(point.negative()))
                 .setZeroThreshold(point.zeroThreshold())
-                .setFlags((int) point.flags())
+                .setFlags(point.flags())
                 .addAllExemplars(exemplarsToProto(point.exemplars()));
         point.sum().ifPresent(builder::setSum);
         point.min().ifPresent(builder::setMin);
@@ -166,7 +166,7 @@ final class MetricPointMapper {
                 .setTimeUnixNano(point.epochNanos())
                 .setCount(point.count())
                 .setSum(point.sum())
-                .setFlags((int) point.flags());
+                .setFlags(point.flags());
         for (var quantile : point.quantileValues()) {
             builder.addQuantileValues(SummaryDataPoint.ValueAtQuantile.newBuilder()
                     .setQuantile(quantile.quantile())

@@ -4,13 +4,16 @@ import com.google.protobuf.ByteString;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
+import dev.nthings.otlp4j.model.ProfileId;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import io.opentelemetry.proto.common.v1.AnyValue;
 import io.opentelemetry.proto.common.v1.ArrayValue;
 import io.opentelemetry.proto.common.v1.KeyValue;
 import io.opentelemetry.proto.common.v1.KeyValueList;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.IntFunction;
@@ -19,16 +22,34 @@ import org.jspecify.annotations.Nullable;
 /// Maps what all signals share: ids, attributes, resources and scopes.
 final class CommonMapper {
 
-    private static final HexFormat HEX = HexFormat.of();
-
     /// Looks strings up for the signals that have no `ProfilesDictionary`. OTLP has them read a reference to one
     /// as absent.
     private static final IntFunction<@Nullable String> NO_STRINGS = index -> null;
 
     private CommonMapper() {}
 
-    static String hex(ByteString bytes) {
-        return bytes.isEmpty() ? "" : HEX.formatHex(bytes.toByteArray());
+    static TraceId traceId(ByteString bytes) {
+        return isId("traceId", bytes, 16) ? new TraceId(bits(bytes, 0), bits(bytes, 8)) : TraceId.NONE;
+    }
+
+    static SpanId spanId(ByteString bytes) {
+        return isId("spanId", bytes, 8) ? new SpanId(bits(bytes, 0)) : SpanId.NONE;
+    }
+
+    static ProfileId profileId(ByteString bytes) {
+        return isId("profileId", bytes, 16) ? new ProfileId(bits(bytes, 0), bits(bytes, 8)) : ProfileId.NONE;
+    }
+
+    private static boolean isId(String name, ByteString bytes, int length) {
+        if (!bytes.isEmpty() && bytes.size() != length) {
+            throw new IllegalArgumentException(
+                    name + " must be " + length + " bytes (or empty), got " + bytes.size());
+        }
+        return !bytes.isEmpty();
+    }
+
+    private static long bits(ByteString bytes, int offset) {
+        return bytes.asReadOnlyByteBuffer().getLong(offset);
     }
 
     static Attributes attributes(List<KeyValue> keyValues) {
@@ -112,8 +133,24 @@ final class CommonMapper {
                 scope.getDroppedAttributesCount());
     }
 
-    static ByteString bytes(String hex) {
-        return hex.isEmpty() ? ByteString.EMPTY : ByteString.copyFrom(HEX.parseHex(hex));
+    static ByteString bytes(TraceId id) {
+        return id.isEmpty() ? ByteString.EMPTY : bytes(id.high(), id.low());
+    }
+
+    static ByteString bytes(SpanId id) {
+        return id.isEmpty() ? ByteString.EMPTY : bytes(id.value());
+    }
+
+    static ByteString bytes(ProfileId id) {
+        return id.isEmpty() ? ByteString.EMPTY : bytes(id.high(), id.low());
+    }
+
+    private static ByteString bytes(long... bits) {
+        var buffer = ByteBuffer.allocate(Long.BYTES * bits.length);
+        for (var each : bits) {
+            buffer.putLong(each);
+        }
+        return ByteString.copyFrom(buffer.flip());
     }
 
     static List<KeyValue> toKeyValues(Attributes attributes) {

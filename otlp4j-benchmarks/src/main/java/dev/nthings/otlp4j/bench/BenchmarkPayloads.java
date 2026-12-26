@@ -58,7 +58,7 @@ public final class BenchmarkPayloads {
                     0L,
                     2_000L + i,
                     NumberPoint.longValue(i),
-                    0L,
+                    0,
                     List.of());
             metrics.add(Metric.builder()
                     .name("otlp4j.bench.metric." + i)

@@ -13,6 +13,8 @@ import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.TransportFixtures;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
@@ -135,7 +137,7 @@ class ProfilesRoundTripTest {
         var decoded = PROFILES.toDomain(request(profile(), dictionary()));
 
         var profile = decoded.profiles().getFirst();
-        assertThat(profile.profileId()).isEqualTo(ID);
+        assertThat(profile.profileId()).hasToString(ID);
         assertThat(profile.sampleType()).isEqualTo(new Profile.ValueType("cpu", "nanoseconds"));
         assertThat(profile.attributes().get("thread.id")).isEqualTo(AttributeValue.of(42L));
         assertThat(profile.attributeUnits()).isEmpty();
@@ -144,7 +146,7 @@ class ProfilesRoundTripTest {
         var sample = profile.samples().getFirst();
         assertThat(sample.values()).containsExactly(10L, 20L);
         assertThat(sample.timestamps()).containsExactly(1L, 2L);
-        assertThat(sample.link()).isEqualTo(new Profile.Link(ID, "0102030405060708"));
+        assertThat(sample.link()).isEqualTo(new Profile.Link(TraceId.of(ID), SpanId.of("0102030405060708")));
         assertThat(sample.attributes().get("allocated")).isEqualTo(AttributeValue.of(128L));
         assertThat(sample.attributeUnits()).containsExactly(Map.entry("allocated", "By"));
 
@@ -536,7 +538,7 @@ class ProfilesRoundTripTest {
     @DisplayName("an application-built all-zero link encodes as the null reference")
     @Test
     void anApplicationBuiltZeroLinkEncodesAsTheNullReference() {
-        var zero = new Profile.Link("0".repeat(32), "0".repeat(16));
+        var zero = new Profile.Link(TraceId.of("0".repeat(32)), SpanId.of("0".repeat(16)));
         var batch = TransportFixtures.profiles(Profile.builder()
                 .addSample(Profile.Sample.builder().link(zero).addValue(1L).build())
                 .build());
@@ -576,7 +578,7 @@ class ProfilesRoundTripTest {
         var sample = PROFILES.toDomain(request(profile().setSamples(0, sample().setLinkIndex(2)), dictionary))
                 .profiles().getFirst().samples().getFirst();
 
-        assertThat(sample.link()).isEqualTo(new Profile.Link("0".repeat(32), "0102030405060708"));
+        assertThat(sample.link()).isEqualTo(new Profile.Link(TraceId.NONE, SpanId.of("0102030405060708")));
     }
 
     @DisplayName("a reference to the zero attribute is skipped")

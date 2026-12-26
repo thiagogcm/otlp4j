@@ -11,12 +11,14 @@ import java.util.function.UnaryOperator;
 ///
 /// `type` names the semantic convention that the span follows, such as `http.client.request`, and is empty when the
 /// instrumentation does not set it. It is still in development in OTLP, so it may change.
+///
+/// The lowest eight of the 32 `flags` are the W3C trace flags.
 public record Span(
-        String traceId,
-        String spanId,
-        String parentSpanId,
+        TraceId traceId,
+        SpanId spanId,
+        SpanId parentSpanId,
         String traceState,
-        long flags,
+        int flags,
         String name,
         String type,
         Kind kind,
@@ -31,10 +33,9 @@ public record Span(
         Status status) {
 
     public Span {
-        traceId = Ids.traceId(traceId);
-        spanId = Ids.spanId(spanId);
-        parentSpanId = Ids.parentSpanId(parentSpanId);
-        flags = Ids.flags(flags);
+        Objects.requireNonNull(traceId, "traceId");
+        Objects.requireNonNull(spanId, "spanId");
+        Objects.requireNonNull(parentSpanId, "parentSpanId");
         Objects.requireNonNull(traceState, "traceState");
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(type, "type");
@@ -132,17 +133,16 @@ public record Span(
 
     /// A reference to a related span, which may be in another trace.
     public record Link(
-            String traceId,
-            String spanId,
+            TraceId traceId,
+            SpanId spanId,
             String traceState,
             Attributes attributes,
             int droppedAttributesCount,
-            long flags) {
+            int flags) {
 
         public Link {
-            traceId = Ids.traceId(traceId);
-            spanId = Ids.spanId(spanId);
-            flags = Ids.flags(flags);
+            Objects.requireNonNull(traceId, "traceId");
+            Objects.requireNonNull(spanId, "spanId");
         }
     }
 
@@ -187,11 +187,11 @@ public record Span(
 
     public static final class Builder {
 
-        private String traceId = "";
-        private String spanId = "";
-        private String parentSpanId = "";
+        private TraceId traceId = TraceId.NONE;
+        private SpanId spanId = SpanId.NONE;
+        private SpanId parentSpanId = SpanId.NONE;
         private String traceState = "";
-        private long flags;
+        private int flags;
         private String name = "";
         private String type = "";
         private Kind kind = Kind.UNSPECIFIED;
@@ -207,19 +207,31 @@ public record Span(
 
         private Builder() {}
 
-        public Builder traceId(String traceId) {
+        public Builder traceId(TraceId traceId) {
             this.traceId = traceId;
             return this;
         }
 
-        public Builder spanId(String spanId) {
+        public Builder traceId(String hex) {
+            return traceId(TraceId.of(hex));
+        }
+
+        public Builder spanId(SpanId spanId) {
             this.spanId = spanId;
             return this;
         }
 
-        public Builder parentSpanId(String parentSpanId) {
+        public Builder spanId(String hex) {
+            return spanId(SpanId.of(hex));
+        }
+
+        public Builder parentSpanId(SpanId parentSpanId) {
             this.parentSpanId = parentSpanId;
             return this;
+        }
+
+        public Builder parentSpanId(String hex) {
+            return parentSpanId(SpanId.of(hex));
         }
 
         public Builder traceState(String traceState) {
@@ -227,7 +239,7 @@ public record Span(
             return this;
         }
 
-        public Builder flags(long flags) {
+        public Builder flags(int flags) {
             this.flags = flags;
             return this;
         }

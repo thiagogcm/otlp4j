@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -79,7 +80,7 @@ class ProbabilitySamplerTest {
                 .toArray(Span[]::new));
     }
 
-    private static Set<String> traceIds(TracesData data) {
+    private static Set<TraceId> traceIds(TracesData data) {
         return data.spans().stream().map(Span::traceId).collect(Collectors.toSet());
     }
 }

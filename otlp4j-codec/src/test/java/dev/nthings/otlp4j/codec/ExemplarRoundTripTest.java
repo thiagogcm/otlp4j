@@ -10,6 +10,8 @@ import dev.nthings.otlp4j.model.HistogramPoint;
 import dev.nthings.otlp4j.model.Metric;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.NumberPoint;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.testing.Fixtures;
 import java.util.List;
 import java.util.OptionalDouble;
@@ -19,8 +21,8 @@ import org.junit.jupiter.api.Test;
 @DisplayName("MetricsMapper exemplar round-trips")
 class ExemplarRoundTripTest {
 
-    private static final String SPAN_ID = "00f067aa0ba902b7";
-    private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+    private static final SpanId SPAN_ID = SpanId.of("00f067aa0ba902b7");
+    private static final TraceId TRACE_ID = TraceId.of("4bf92f3577b34da6a3ce929d0e0e4736");
 
     private static Exemplar longExemplar() {
         return new Exemplar(
@@ -32,7 +34,7 @@ class ExemplarRoundTripTest {
     }
 
     private static Exemplar doubleExemplar() {
-        return new Exemplar(Attributes.empty(), 1_800L, NumberPoint.doubleValue(1.5), "", "");
+        return new Exemplar(Attributes.empty(), 1_800L, NumberPoint.doubleValue(1.5), SpanId.NONE, TraceId.NONE);
     }
 
     private static Metric gaugeWithExemplars() {
@@ -41,7 +43,7 @@ class ExemplarRoundTripTest {
                 1_000L,
                 2_000L,
                 NumberPoint.longValue(7L),
-                0L,
+                0,
                 List.of(longExemplar(), doubleExemplar()));
         return Metric.builder()
                 .name("gauge.exemplars")
@@ -60,7 +62,7 @@ class ExemplarRoundTripTest {
                 List.of(1.0, 10.0),
                 OptionalDouble.of(0.5),
                 OptionalDouble.of(99.9),
-                0L,
+                0,
                 List.of(longExemplar()));
         return Metric.builder()
                 .name("histogram.exemplars")
@@ -83,7 +85,7 @@ class ExemplarRoundTripTest {
                 OptionalDouble.of(0.0),
                 OptionalDouble.of(1.5),
                 0.0,
-                0L,
+                0,
                 List.of(doubleExemplar()));
         return Metric.builder()
                 .name("exp.histogram.exemplars")
@@ -108,9 +110,9 @@ class ExemplarRoundTripTest {
     @DisplayName("A value-less (VALUE_NOT_SET) exemplar round-trips to a null value")
     @Test
     void nullValueExemplarRoundTrips() {
-        var exemplar = new Exemplar(Attributes.empty(), 1_700L, null, "", "");
+        var exemplar = new Exemplar(Attributes.empty(), 1_700L, null, SpanId.NONE, TraceId.NONE);
         var point = new NumberPoint(
-                Attributes.empty(), 1_000L, 2_000L, NumberPoint.longValue(1L), 0L, List.of(exemplar));
+                Attributes.empty(), 1_000L, 2_000L, NumberPoint.longValue(1L), 0, List.of(exemplar));
         var sent = Fixtures.metricsData(Metric.builder()
                 .name("gauge.nullexemplar")
                 .data(new Metric.Gauge(List.of(point)))

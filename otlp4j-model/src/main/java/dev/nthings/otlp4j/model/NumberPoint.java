@@ -13,11 +13,10 @@ public record NumberPoint(
         long startEpochNanos,
         long epochNanos,
         @Nullable Value value,
-        long flags,
+        int flags,
         List<Exemplar> exemplars) {
 
     public NumberPoint {
-        flags = Ids.flags(flags);
         exemplars = List.copyOf(exemplars);
     }
 
@@ -41,7 +40,7 @@ public record NumberPoint(
     }
 
     public static NumberPoint of(Attributes attributes, long startEpochNanos, long epochNanos, Value value) {
-        return new NumberPoint(attributes, startEpochNanos, epochNanos, value, 0L, List.of());
+        return new NumberPoint(attributes, startEpochNanos, epochNanos, value, 0, List.of());
     }
 
     public Instant startTime() {
@@ -75,7 +74,7 @@ public record NumberPoint(
         private long startEpochNanos;
         private long epochNanos;
         private @Nullable Value value;
-        private long flags;
+        private int flags;
         private final List<Exemplar> exemplars = new ArrayList<>();
 
         private Builder() {}
@@ -118,7 +117,7 @@ public record NumberPoint(
             return this;
         }
 
-        public Builder flags(long flags) {
+        public Builder flags(int flags) {
             this.flags = flags;
             return this;
         }

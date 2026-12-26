@@ -13,6 +13,7 @@ import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.service.Gateway;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -149,8 +150,8 @@ class TraceSamplingTest {
         return Fixtures.span(name, Span.Kind.SERVER).toBuilder().traceId(traceId(trace)).parentSpanId(parent).build();
     }
 
-    private static String traceId(int trace) {
-        return "%032x".formatted(trace);
+    private static TraceId traceId(int trace) {
+        return new TraceId(0, trace);
     }
 
     private static OtlpExporter toward(OtlpProtocol protocol, int port) {
@@ -161,7 +162,7 @@ class TraceSamplingTest {
         var random = new Random(42);
         List<Span> spans = IntStream.range(0, count)
                 .mapToObj(_ -> Fixtures.span("GET /cart", Span.Kind.SERVER).toBuilder()
-                        .traceId("%016x%016x".formatted(random.nextLong(), random.nextLong()))
+                        .traceId(new TraceId(random.nextLong(), random.nextLong()))
                         .build())
                 .toList();
         return TracesData.of(Fixtures.checkoutResource(), Fixtures.testScope(), spans);

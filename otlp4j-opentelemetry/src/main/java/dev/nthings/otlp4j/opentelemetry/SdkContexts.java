@@ -1,5 +1,7 @@
 package dev.nthings.otlp4j.opentelemetry;
 
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import io.opentelemetry.api.trace.SpanContext;
 import java.util.StringJoiner;
 
@@ -8,17 +10,17 @@ final class SdkContexts {
 
     // OTLP keeps the W3C trace flags in the low byte of the span flags. The next two bits say whether it is known
     // that a context is remote, and whether it is.
-    private static final long HAS_IS_REMOTE = 0x100;
-    private static final long IS_REMOTE = 0x200;
+    private static final int HAS_IS_REMOTE = 0x100;
+    private static final int IS_REMOTE = 0x200;
 
     private SdkContexts() {}
 
-    static String traceId(SpanContext context) {
-        return context.isValid() ? context.getTraceId() : "";
+    static TraceId traceId(SpanContext context) {
+        return context.isValid() ? TraceId.of(context.getTraceId()) : TraceId.NONE;
     }
 
-    static String spanId(SpanContext context) {
-        return context.isValid() ? context.getSpanId() : "";
+    static SpanId spanId(SpanContext context) {
+        return context.isValid() ? SpanId.of(context.getSpanId()) : SpanId.NONE;
     }
 
     static String traceState(SpanContext context) {
@@ -30,21 +32,21 @@ final class SdkContexts {
         return text.toString();
     }
 
-    static long traceFlags(SpanContext context) {
-        return Byte.toUnsignedLong(context.getTraceFlags().asByte());
+    static int traceFlags(SpanContext context) {
+        return Byte.toUnsignedInt(context.getTraceFlags().asByte());
     }
 
     /// The flags of a link to `context`.
-    static long linkFlags(SpanContext context) {
+    static int linkFlags(SpanContext context) {
         return traceFlags(context) | remoteFlags(context);
     }
 
     /// The flags of a span. Their remote bits describe its parent.
-    static long spanFlags(SpanContext span, SpanContext parent) {
+    static int spanFlags(SpanContext span, SpanContext parent) {
         return traceFlags(span) | remoteFlags(parent);
     }
 
-    private static long remoteFlags(SpanContext context) {
+    private static int remoteFlags(SpanContext context) {
         return HAS_IS_REMOTE | (context.isRemote() ? IS_REMOTE : 0);
     }
 }

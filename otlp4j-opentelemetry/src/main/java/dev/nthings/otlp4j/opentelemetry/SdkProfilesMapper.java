@@ -6,7 +6,10 @@ import static dev.nthings.otlp4j.opentelemetry.SdkValues.nullToEmpty;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Profile;
+import dev.nthings.otlp4j.model.ProfileId;
 import dev.nthings.otlp4j.model.ProfilesData;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import io.opentelemetry.sdk.profiles.data.ProfileData;
 import io.opentelemetry.sdk.profiles.data.ProfilesDictionaryData;
 import io.opentelemetry.sdk.profiles.data.SampleData;
@@ -54,7 +57,7 @@ final class SdkProfilesMapper {
     private Profile profile(ProfileData profile) {
         var attributes = attributes(profile.getAttributeIndices());
         return new Profile(
-                profile.getProfileId(),
+                ProfileId.of(profile.getProfileId()),
                 profile.getTimeNanos(),
                 profile.getDurationNanos(),
                 valueType(profile.getSampleType()),
@@ -147,7 +150,7 @@ final class SdkProfilesMapper {
 
     private Profile.Link readLink(int index) {
         var link = dictionary.getLinkTable().get(index);
-        return new Profile.Link(link.getTraceId(), link.getSpanId());
+        return new Profile.Link(TraceId.of(link.getTraceId()), SpanId.of(link.getSpanId()));
     }
 
     private String string(int index) {

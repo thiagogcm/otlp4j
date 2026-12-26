@@ -68,9 +68,9 @@ final class LogsMapper implements RequestMapper<LogsData, ExportLogsServiceReque
                 CommonMapper.attributeValue(record.getBody()),
                 CommonMapper.attributes(record.getAttributesList()),
                 record.getDroppedAttributesCount(),
-                Integer.toUnsignedLong(record.getFlags()),
-                CommonMapper.hex(record.getTraceId()),
-                CommonMapper.hex(record.getSpanId()),
+                record.getFlags(),
+                CommonMapper.traceId(record.getTraceId()),
+                CommonMapper.spanId(record.getSpanId()),
                 record.getEventName());
     }
 
@@ -112,7 +112,7 @@ final class LogsMapper implements RequestMapper<LogsData, ExportLogsServiceReque
                 .setBody(CommonMapper.toAnyValue(record.body()))
                 .addAllAttributes(CommonMapper.toKeyValues(record.attributes()))
                 .setDroppedAttributesCount(record.droppedAttributesCount())
-                .setFlags((int) record.flags())
+                .setFlags(record.flags())
                 .setTraceId(CommonMapper.bytes(record.traceId()))
                 .setSpanId(CommonMapper.bytes(record.spanId()))
                 .setEventName(record.eventName())

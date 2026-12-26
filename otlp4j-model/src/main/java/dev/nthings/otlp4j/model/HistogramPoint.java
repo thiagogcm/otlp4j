@@ -17,11 +17,10 @@ public record HistogramPoint(
         List<Double> explicitBounds,
         OptionalDouble min,
         OptionalDouble max,
-        long flags,
+        int flags,
         List<Exemplar> exemplars) {
 
     public HistogramPoint {
-        flags = Ids.flags(flags);
         bucketCounts = List.copyOf(bucketCounts);
         explicitBounds = List.copyOf(explicitBounds);
         exemplars = List.copyOf(exemplars);
@@ -64,7 +63,7 @@ public record HistogramPoint(
         private final List<Double> explicitBounds = new ArrayList<>();
         private OptionalDouble min = OptionalDouble.empty();
         private OptionalDouble max = OptionalDouble.empty();
-        private long flags;
+        private int flags;
         private final List<Exemplar> exemplars = new ArrayList<>();
 
         private Builder() {}
@@ -128,7 +127,7 @@ public record HistogramPoint(
             return this;
         }
 
-        public Builder flags(long flags) {
+        public Builder flags(int flags) {
             this.flags = flags;
             return this;
         }

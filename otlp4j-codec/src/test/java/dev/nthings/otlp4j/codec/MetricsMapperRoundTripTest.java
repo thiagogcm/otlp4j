@@ -27,13 +27,13 @@ class MetricsMapperRoundTripTest {
                 1_000L,
                 2_000L,
                 NumberPoint.longValue(125L),
-                0L,
+                0,
                 List.of());
     }
 
     private static NumberPoint doublePoint() {
         return new NumberPoint(
-                Attributes.empty(), 1_000L, 2_000L, NumberPoint.doubleValue(0.73), 0L, List.of());
+                Attributes.empty(), 1_000L, 2_000L, NumberPoint.doubleValue(0.73), 0, List.of());
     }
 
     private static HistogramPoint histogramPoint(boolean optionalsPresent) {
@@ -47,7 +47,7 @@ class MetricsMapperRoundTripTest {
                 List.of(1.0, 10.0),
                 optionalsPresent ? OptionalDouble.of(0.5) : OptionalDouble.empty(),
                 optionalsPresent ? OptionalDouble.of(99.9) : OptionalDouble.empty(),
-                0L,
+                0,
                 List.of());
     }
 
@@ -65,7 +65,7 @@ class MetricsMapperRoundTripTest {
                 optionalsPresent ? OptionalDouble.of(0.0) : OptionalDouble.empty(),
                 optionalsPresent ? OptionalDouble.of(1.5) : OptionalDouble.empty(),
                 0.0,
-                0L,
+                0,
                 List.of());
     }
 
@@ -121,7 +121,7 @@ class MetricsMapperRoundTripTest {
                                 List.of(
                                         new SummaryPoint.Quantile(0.5, 10.0),
                                         new SummaryPoint.Quantile(0.99, 99.0)),
-                                0L))))
+                                0))))
                         .build());
     }
 
@@ -138,7 +138,7 @@ class MetricsMapperRoundTripTest {
     @DisplayName("NumberPoint with unset value oneof round-trips as null")
     @Test
     void roundTripsANumberPointWithNoValue() {
-        var point = new NumberPoint(Attributes.empty(), 1_000L, 2_000L, null, 0L, List.of());
+        var point = new NumberPoint(Attributes.empty(), 1_000L, 2_000L, null, 0, List.of());
         var sent = Fixtures.metricsData(Metric.builder()
                 .name("gauge.no-value")
                 .data(new Metric.Gauge(List.of(point)))

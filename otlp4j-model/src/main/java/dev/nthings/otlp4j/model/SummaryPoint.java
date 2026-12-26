@@ -11,10 +11,9 @@ public record SummaryPoint(
         long count,
         double sum,
         List<Quantile> quantileValues,
-        long flags) {
+        int flags) {
 
     public SummaryPoint {
-        flags = Ids.flags(flags);
         quantileValues = List.copyOf(quantileValues);
     }
 
@@ -25,7 +24,7 @@ public record SummaryPoint(
             long count,
             double sum,
             List<Quantile> quantileValues) {
-        return new SummaryPoint(attributes, startEpochNanos, epochNanos, count, sum, quantileValues, 0L);
+        return new SummaryPoint(attributes, startEpochNanos, epochNanos, count, sum, quantileValues, 0);
     }
 
     public static Builder builder() {
@@ -51,7 +50,7 @@ public record SummaryPoint(
         private long count;
         private double sum;
         private final List<Quantile> quantileValues = new ArrayList<>();
-        private long flags;
+        private int flags;
 
         private Builder() {}
 
@@ -92,7 +91,7 @@ public record SummaryPoint(
             return this;
         }
 
-        public Builder flags(long flags) {
+        public Builder flags(int flags) {
             this.flags = flags;
             return this;
         }

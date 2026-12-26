@@ -37,7 +37,7 @@ class MapperEdgeCaseTest {
                 OptionalDouble.empty(),
                 OptionalDouble.empty(),
                 0.0,
-                0L,
+                0,
                 List.of());
         var sent = Fixtures.metricsData(Metric.builder()
                 .name("exp.histogram")

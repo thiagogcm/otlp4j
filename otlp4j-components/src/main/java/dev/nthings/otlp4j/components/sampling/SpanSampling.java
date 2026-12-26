@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.components.sampling;
 
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
-import java.util.HexFormat;
 import java.util.NoSuchElementException;
 import org.jspecify.annotations.Nullable;
 
@@ -11,6 +10,9 @@ final class SpanSampling {
 
     /// Is kept by every threshold.
     private static final long ALWAYS_KEPT = Long.MAX_VALUE;
+
+    /// The bits of a trace id that are random: the last 56.
+    private static final long RANDOM_BITS = (1L << 56) - 1;
 
     private SpanSampling() {}
 
@@ -36,10 +38,7 @@ final class SpanSampling {
         if (state.randomness() != OtelTraceState.NONE) {
             return state.randomness();
         }
-        var trace = span.traceId();
-        return trace.isEmpty()
-                ? ALWAYS_KEPT
-                : HexFormat.fromHexDigitsToLong(trace, trace.length() - OtelTraceState.MAX_DIGITS, trace.length());
+        return span.traceId().isEmpty() ? ALWAYS_KEPT : span.traceId().low() & RANDOM_BITS;
     }
 
     /// The span as [#mark] returns it if `threshold` keeps it, otherwise null.

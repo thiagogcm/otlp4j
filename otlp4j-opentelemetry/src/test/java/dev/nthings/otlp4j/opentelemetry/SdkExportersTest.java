@@ -12,6 +12,7 @@ import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Metric;
 import dev.nthings.otlp4j.model.SignalData;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
@@ -160,10 +161,10 @@ final class SdkExportersTest {
         assertThat(scopes.scope().name()).isEqualTo("orders-lib");
         assertThat(scopes.scope().version()).isEqualTo("2.1");
         assertThat(scopes.scope().attributes().getString("scope.key")).isEqualTo("scope.value");
-        assertThat(span.traceId()).isEqualTo(TRACE_ID);
-        assertThat(span.parentSpanId()).isEqualTo(PARENT_ID);
+        assertThat(span.traceId()).hasToString(TRACE_ID);
+        assertThat(span.parentSpanId()).hasToString(PARENT_ID);
         assertThat(span.traceState()).isEqualTo("vendor=value");
-        assertThat(span.flags()).isEqualTo(0x301L);
+        assertThat(span.flags()).isEqualTo(0x301);
         assertThat(span.attributes().get("span.body")).isEqualTo(AttributeValue.of(
                 Map.of("ok", new AttributeValue.BoolValue(true))));
         assertThat(span.status().code()).isEqualTo(dev.nthings.otlp4j.model.Span.Status.Code.ERROR);
@@ -172,7 +173,7 @@ final class SdkExportersTest {
         assertThat(span.droppedLinksCount()).isEqualTo(1);
         assertThat(span.events().getFirst().droppedAttributesCount()).isEqualTo(3);
         assertThat(span.links().getFirst().droppedAttributesCount()).isEqualTo(2);
-        assertThat(span.links().getFirst().flags()).isEqualTo(0x301L);
+        assertThat(span.links().getFirst().flags()).isEqualTo(0x301);
     }
 
     @Test
@@ -295,7 +296,7 @@ final class SdkExportersTest {
         assertThat(histogram.points().getFirst().sum()).hasValue(3.5D);
         assertThat(exponential.points().getFirst().positive().offset()).isEqualTo(-2);
         assertThat(exponential.points().getFirst().negative().bucketCounts()).containsExactly(4L);
-        assertThat(exponential.points().getFirst().exemplars().getFirst().traceId()).isEqualTo(TRACE_ID);
+        assertThat(exponential.points().getFirst().exemplars().getFirst().traceId()).hasToString(TRACE_ID);
         assertThat(summary.points().getFirst().quantileValues().getFirst().quantile()).isEqualTo(0.5D);
         assertThat(mapped.get(0).data()).isInstanceOf(Metric.Gauge.class);
         assertThat(mapped.get(1).data()).isInstanceOf(Metric.Gauge.class);
@@ -540,7 +541,7 @@ final class SdkExportersTest {
         assertThat(record.severity()).isEqualTo(dev.nthings.otlp4j.model.LogRecord.Severity.UNSPECIFIED);
         assertThat(record.severityText()).isEmpty();
         assertThat(record.eventName()).isEmpty();
-        assertThat(record.traceId()).isEmpty();
+        assertThat(record.traceId()).isEqualTo(TraceId.NONE);
         assertThat(record.body()).isInstanceOf(AttributeValue.ArrayValue.class);
         assertThat(record.attributes().get("long"))
                 .isEqualTo(new AttributeValue.LongValue(7L));

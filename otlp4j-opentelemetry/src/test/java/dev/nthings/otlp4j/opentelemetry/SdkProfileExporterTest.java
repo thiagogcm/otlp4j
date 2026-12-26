@@ -6,6 +6,8 @@ import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Profile;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.opentelemetry.SdkExportersTest.RecordingInput;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
@@ -69,7 +71,7 @@ final class SdkProfileExporterTest {
         SdkProfileExporters.profiles(input).export(List.of(profile("handle"))).join(5, TimeUnit.SECONDS);
 
         var profile = input.batches.getFirst().profiles().getFirst();
-        assertThat(profile.profileId()).isEqualTo(PROFILE_ID);
+        assertThat(profile.profileId()).hasToString(PROFILE_ID);
         assertThat(profile.epochNanos()).isEqualTo(100L);
         assertThat(profile.durationNanos()).isEqualTo(50L);
         assertThat(profile.sampleType()).isEqualTo(new Profile.ValueType("cpu", "nanoseconds"));
@@ -84,7 +86,7 @@ final class SdkProfileExporterTest {
         var sample = profile.samples().getFirst();
         assertThat(sample.values()).containsExactly(30L);
         assertThat(sample.timestamps()).containsExactly(7L);
-        assertThat(sample.link()).isEqualTo(new Profile.Link(PROFILE_ID, SPAN_ID));
+        assertThat(sample.link()).isEqualTo(new Profile.Link(TraceId.of(PROFILE_ID), SpanId.of(SPAN_ID)));
         assertThat(sample.attributeUnits()).containsExactly(Map.entry("allocated", "By"));
 
         var location = sample.stack().locations().getFirst();

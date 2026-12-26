@@ -15,7 +15,9 @@ import dev.nthings.otlp4j.model.NumberPoint;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.SpanId;
 import dev.nthings.otlp4j.model.SummaryPoint;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
@@ -273,7 +275,7 @@ final class ModelGen {
                 .spanId(hexId(rng, SPAN_ID_HEX_LEN))
                 .parentSpanId(hexId(rng, SPAN_ID_HEX_LEN))
                 .traceState("test=sample")
-                .flags(uint32(rng))
+                .flags((int) uint32(rng))
                 .name(asciiString(rng, 16))
                 .type(asciiString(rng, 16))
                 .kind(SPAN_KINDS[rng.nextInt(SPAN_KINDS.length)])
@@ -293,12 +295,12 @@ final class ModelGen {
         var linkCount = rng.nextInt(3);
         for (var i = 0; i < linkCount; i++) {
             builder.addLink(new Span.Link(
-                    hexId(rng, TRACE_ID_HEX_LEN),
-                    hexId(rng, SPAN_ID_HEX_LEN),
+                    TraceId.of(hexId(rng, TRACE_ID_HEX_LEN)),
+                    SpanId.of(hexId(rng, SPAN_ID_HEX_LEN)),
                     "test=sample",
                     attributes(rng),
                     rng.nextInt(10),
-                    uint32(rng)));
+                    (int) uint32(rng)));
         }
         return builder.build();
     }
@@ -397,8 +399,8 @@ final class ModelGen {
                 attributes(rng),
                 timestamp,
                 numberValue(rng),
-                hexId(rng, SPAN_ID_HEX_LEN),
-                hexId(rng, TRACE_ID_HEX_LEN));
+                SpanId.of(hexId(rng, SPAN_ID_HEX_LEN)),
+                TraceId.of(hexId(rng, TRACE_ID_HEX_LEN)));
     }
 
     private static List<Exemplar> exemplars(RandomGenerator rng, long timestamp) {
@@ -414,7 +416,7 @@ final class ModelGen {
         var start = positiveLong(rng);
         var end = start + rng.nextLong(1, 1_000_000);
         return new NumberPoint(
-                attributes(rng), start, end, numberValue(rng), uint32(rng),
+                attributes(rng), start, end, numberValue(rng), (int) uint32(rng),
                 exemplars(rng, end));
     }
 
@@ -450,7 +452,7 @@ final class ModelGen {
                 explicitBounds,
                 OptionalDouble.empty(),
                 OptionalDouble.empty(),
-                uint32(rng),
+                (int) uint32(rng),
                 exemplars(rng, end));
     }
 
@@ -487,7 +489,7 @@ final class ModelGen {
                 OptionalDouble.empty(),
                 OptionalDouble.empty(),
                 0.0,
-                uint32(rng),
+                (int) uint32(rng),
                 exemplars(rng, end));
     }
 
@@ -510,7 +512,7 @@ final class ModelGen {
                 n,
                 total,
                 quantiles,
-                uint32(rng));
+                (int) uint32(rng));
     }
 
     private static Metric.AggregationTemporality randomTemporality(RandomGenerator rng) {
@@ -785,7 +787,7 @@ final class ModelGen {
                 .body(attributeValue(rng, 0))
                 .attributes(attributes(rng))
                 .droppedAttributesCount(rng.nextInt(20))
-                .flags(uint32(rng))
+                .flags((int) uint32(rng))
                 .traceId(hexId(rng, TRACE_ID_HEX_LEN))
                 .spanId(hexId(rng, SPAN_ID_HEX_LEN))
                 .eventName(asciiString(rng, 12))
@@ -898,7 +900,8 @@ final class ModelGen {
                 .stack(stacks.get(rng.nextInt(stacks.size())))
                 .attributes(attributes(rng));
         if (rng.nextBoolean()) {
-            builder.link(new Profile.Link(hexId(rng, TRACE_ID_HEX_LEN), hexId(rng, SPAN_ID_HEX_LEN)));
+            builder.link(new Profile.Link(
+                    TraceId.of(hexId(rng, TRACE_ID_HEX_LEN)), SpanId.of(hexId(rng, SPAN_ID_HEX_LEN))));
         }
         var observations = 1 + rng.nextInt(3);
         var shape = rng.nextInt(3);

@@ -25,59 +25,15 @@ class ConstructionValidationTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("traceId");
     }
 
-    @DisplayName("Span and Span.Link reject flags outside the unsigned 32-bit range at construction")
+    @DisplayName("LogRecord and Exemplar reject malformed ids too")
     @Test
-    void spanFlagsRejectedOutsideUnsignedIntRange() {
-        assertThatThrownBy(() -> Span.builder().flags(0x1_0000_0001L).build())
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("flags");
-        assertThatThrownBy(() -> Span.builder().flags(-1L).build())
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("flags");
-        // The maximum unsigned 32-bit value is accepted.
-        assertThat(Span.builder().flags(0xFFFFFFFFL).build().flags()).isEqualTo(0xFFFFFFFFL);
-    }
-
-    @DisplayName("Metric point records reject flags outside the unsigned 32-bit range at construction")
-    @Test
-    void metricPointFlagsRejectedOutsideUnsignedIntRange() {
-        assertThatThrownBy(() -> new NumberPoint(Attributes.empty(), 0L, 0L, null, 0x1_0000_0001L, List.of()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("flags");
-        assertThatThrownBy(() -> new HistogramPoint(
-                Attributes.empty(), 0L, 0L, 0L, OptionalDouble.empty(), List.of(), List.of(),
-                OptionalDouble.empty(), OptionalDouble.empty(), -1L, List.of()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("flags");
-        assertThatThrownBy(() -> new ExponentialHistogramPoint(
-                Attributes.empty(), 0L, 0L, 0L, OptionalDouble.empty(), 0, 0L,
-                ExponentialHistogramPoint.Buckets.EMPTY, ExponentialHistogramPoint.Buckets.EMPTY,
-                OptionalDouble.empty(), OptionalDouble.empty(), 0.0, 0x1_0000_0001L, List.of()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("flags");
-        assertThatThrownBy(() -> new SummaryPoint(Attributes.empty(), 0L, 0L, 0L, 0.0, List.of(), -1L))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("flags");
-        // Maximum unsigned 32-bit value is accepted.
-        assertThat(new NumberPoint(Attributes.empty(), 0L, 0L, null, 0xFFFFFFFFL, List.of()).flags())
-                .isEqualTo(0xFFFFFFFFL);
-    }
-
-    @DisplayName("Span.Link and LogRecord validate their identifiers at construction")
-    @Test
-    void linkAndLogRecordValidateIdentifiers() {
-        assertThatThrownBy(() ->
-                new Span.Link("tooshort", "0102030405060708", "", Attributes.empty(), 0, 0L))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("traceId");
-        assertThatThrownBy(() -> LogRecord.builder().spanId("nothex-garbage!!").build())
+    void otherBuildersValidateIdentifiers() {
+        assertThatThrownBy(() -> LogRecord.builder().spanId("nothex-garbage!!"))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("spanId");
-    }
-
-    @DisplayName("Exemplar validates its identifiers at construction")
-    @Test
-    void exemplarValidatesIdentifiers() {
-        assertThatThrownBy(() -> new Exemplar(
-                        Attributes.empty(), 5_000L, null, "not-hex", ""))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("spanId");
-        assertThatThrownBy(() -> new Exemplar(
-                        Attributes.empty(), 5_000L, null, "", "not-hex"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("traceId");
+        assertThatThrownBy(() -> Exemplar.builder().spanId("not-hex"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("spanId");
+        assertThatThrownBy(() -> Exemplar.builder().traceId("not-hex"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("traceId");
     }
 
     @DisplayName("HistogramPoint accepts a valid off-by-one and a both-empty point")
@@ -121,7 +77,7 @@ class ConstructionValidationTest {
                         List.of(0.5, 5.0),
                         OptionalDouble.empty(),
                         OptionalDouble.empty(),
-                        0L,
+                        0,
                         List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
     }

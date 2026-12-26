@@ -73,7 +73,7 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
         }
         var attributes = dictionary.attributes(profile.getAttributeIndicesList());
         return new Profile(
-                CommonMapper.hex(profile.getProfileId()),
+                CommonMapper.profileId(profile.getProfileId()),
                 profile.getTimeUnixNano(),
                 profile.getDurationNano(),
                 dictionary.valueType(profile.getSampleType()),

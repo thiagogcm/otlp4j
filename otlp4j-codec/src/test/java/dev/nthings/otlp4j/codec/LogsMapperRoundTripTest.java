@@ -27,7 +27,7 @@ class LogsMapperRoundTripTest {
                         .body("a string body")
                         .attributes(Attributes.builder().put("k", 1L).build())
                         .droppedAttributesCount(2)
-                        .flags(1L)
+                        .flags(1)
                         .traceId("0102030405060708090a0b0c0d0e0f10")
                         .spanId("0102030405060708")
                         .eventName("evt")

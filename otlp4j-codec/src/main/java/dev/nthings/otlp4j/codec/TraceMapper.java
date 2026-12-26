@@ -73,19 +73,19 @@ final class TraceMapper implements RequestMapper<TracesData, ExportTraceServiceR
         var links = new ArrayList<Span.Link>(span.getLinksCount());
         for (var link : span.getLinksList()) {
             links.add(new Span.Link(
-                    CommonMapper.hex(link.getTraceId()),
-                    CommonMapper.hex(link.getSpanId()),
+                    CommonMapper.traceId(link.getTraceId()),
+                    CommonMapper.spanId(link.getSpanId()),
                     link.getTraceState(),
                     CommonMapper.attributes(link.getAttributesList()),
                     link.getDroppedAttributesCount(),
-                    Integer.toUnsignedLong(link.getFlags())));
+                    link.getFlags()));
         }
         return new Span(
-                CommonMapper.hex(span.getTraceId()),
-                CommonMapper.hex(span.getSpanId()),
-                CommonMapper.hex(span.getParentSpanId()),
+                CommonMapper.traceId(span.getTraceId()),
+                CommonMapper.spanId(span.getSpanId()),
+                CommonMapper.spanId(span.getParentSpanId()),
                 span.getTraceState(),
-                Integer.toUnsignedLong(span.getFlags()),
+                span.getFlags(),
                 span.getName(),
                 span.getType(),
                 Span.Kind.fromNumber(span.getKindValue()),
@@ -141,7 +141,7 @@ final class TraceMapper implements RequestMapper<TracesData, ExportTraceServiceR
                 .setSpanId(CommonMapper.bytes(span.spanId()))
                 .setParentSpanId(CommonMapper.bytes(span.parentSpanId()))
                 .setTraceState(span.traceState())
-                .setFlags((int) span.flags())
+                .setFlags(span.flags())
                 .setName(span.name())
                 .setType(span.type())
                 .setKind(SpanKind.forNumber(
@@ -170,7 +170,7 @@ final class TraceMapper implements RequestMapper<TracesData, ExportTraceServiceR
                     .setTraceState(link.traceState())
                     .addAllAttributes(CommonMapper.toKeyValues(link.attributes()))
                     .setDroppedAttributesCount(link.droppedAttributesCount())
-                    .setFlags((int) link.flags()));
+                    .setFlags(link.flags()));
         }
         return builder.build();
     }

@@ -10,6 +10,8 @@ import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.policy.RetryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.opentelemetry.OpenTelemetryGatewayTracing;
 import dev.nthings.otlp4j.opentelemetry.SdkExporters;
 import dev.nthings.otlp4j.service.Gateway;
@@ -50,8 +52,8 @@ class GatewayTracingTest {
         relay(protocol, OtlpExporter::withoutQueue, SPAN_OF_SENDER_A);
 
         var received = gatewaySpans("receive traces").getFirst();
-        assertThat(received.traceId()).isEqualTo("a".repeat(32));
-        assertThat(received.parentSpanId()).isEqualTo("a".repeat(16));
+        assertThat(received.traceId()).hasToString("a".repeat(32));
+        assertThat(received.parentSpanId()).hasToString("a".repeat(16));
         assertThat(received.kind()).isEqualTo(Span.Kind.SERVER);
         assertThat(received.attributes().getString("otlp4j.component")).isEqualTo("otlp/in");
         assertThat(received.attributes().getString("otlp4j.outcome")).isEqualTo("accepted");
@@ -74,10 +76,11 @@ class GatewayTracingTest {
         relay(protocol, exporter -> exporter.withQueue(queue), SPAN_OF_SENDER_A, SPAN_OF_SENDER_B);
 
         var received = gatewaySpans("receive traces");
-        assertThat(received).extracting(Span::traceId).containsExactly("a".repeat(32), "b".repeat(32));
+        assertThat(received).extracting(Span::traceId)
+                .containsExactly(TraceId.of("a".repeat(32)), TraceId.of("b".repeat(32)));
 
         assertThat(gatewaySpans("export traces")).singleElement().satisfies(exported -> {
-            assertThat(exported.parentSpanId()).isEmpty();
+            assertThat(exported.parentSpanId()).isEqualTo(SpanId.NONE);
             assertThat(exported.links()).extracting(Span.Link::spanId)
                     .containsExactly(received.get(0).spanId(), received.get(1).spanId());
             assertThat(arrivedWith).containsOnly(traceparent(exported));

@@ -7,6 +7,8 @@ import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import java.util.List;
@@ -35,7 +37,7 @@ class TraceMapperRoundTripTest {
                 .spanId("0102030405060708")
                 .parentSpanId("1112131415161718")
                 .traceState("vendor=abc")
-                .flags(1L)
+                .flags(1)
                 .name("full")
                 .type("http.server.request")
                 .kind(Span.Kind.SERVER)
@@ -47,12 +49,12 @@ class TraceMapperRoundTripTest {
                         1_500L, "evt", Attributes.builder().put("k", "v").build(), 1))
                 .droppedEventsCount(2)
                 .addLink(new Span.Link(
-                        "aabbccddeeff00112233445566778899",
-                        "aabbccddeeff0011",
+                        TraceId.of("aabbccddeeff00112233445566778899"),
+                        SpanId.of("aabbccddeeff0011"),
                         "vendor=xyz",
                         Attributes.builder().put("link.attr", true).build(),
                         4,
-                        2L))
+                        2))
                 .droppedLinksCount(5)
                 .status(new Span.Status(Span.Status.Code.ERROR, "boom"))
                 .build();

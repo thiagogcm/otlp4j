@@ -153,7 +153,7 @@ final class SeriesTable {
             calls.add(NumberPoint.of(attributes, series.start, end, NumberPoint.longValue(count)));
             durations.add(new HistogramPoint(
                     attributes, series.start, end, count, OptionalDouble.of(series.durations.sumSeconds()),
-                    buckets, bounds, OptionalDouble.empty(), OptionalDouble.empty(), 0L, List.of()));
+                    buckets, bounds, OptionalDouble.empty(), OptionalDouble.empty(), 0, List.of()));
         }
 
         List<Metric> metrics(AggregationTemporality temporality) {

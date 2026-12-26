@@ -34,7 +34,7 @@ import java.util.function.Function;
 final class SdkMetricsMapper {
 
     // OTLP fields that the SDK does not expose.
-    private static final long NO_FLAGS = 0;
+    private static final int NO_FLAGS = 0;
     private static final double NO_ZERO_THRESHOLD = 0;
 
     private SdkMetricsMapper() {}

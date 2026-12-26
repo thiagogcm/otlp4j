@@ -35,7 +35,7 @@ class ModelImmutabilityTest {
 
         events.add(new Span.Event(1L, "late", Attributes.empty(), 0));
         links.add(new Span.Link(
-                "0102030405060708090a0b0c0d0e0f10", "0102030405060708", "", Attributes.empty(), 0, 0L));
+                TraceId.of("0102030405060708090a0b0c0d0e0f10"), SpanId.of("0102030405060708"), "", Attributes.empty(), 0, 0));
 
         assertThat(span.events()).isEmpty();
         assertThat(span.links()).isEmpty();

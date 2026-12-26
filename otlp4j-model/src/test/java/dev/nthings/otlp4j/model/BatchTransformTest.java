@@ -213,7 +213,7 @@ class BatchTransformTest {
         }
 
         private static Metric metric(String name, int points) {
-            var point = new NumberPoint(Attributes.empty(), 0L, 1L, NumberPoint.longValue(1L), 0L, List.of());
+            var point = new NumberPoint(Attributes.empty(), 0L, 1L, NumberPoint.longValue(1L), 0, List.of());
             return Metric.builder()
                     .name(name)
                     .data(new Metric.Gauge(Collections.nCopies(points, point)))
@@ -339,8 +339,8 @@ class BatchTransformTest {
             return Profile.builder().profileId(id(digit)).build();
         }
 
-        private static String id(String digit) {
-            return digit.repeat(32);
+        private static ProfileId id(String digit) {
+            return ProfileId.of(digit.repeat(32));
         }
     }
 

@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.codec;
 
-import com.google.protobuf.ByteString;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Profile;
@@ -208,21 +207,8 @@ final class ProfilesDictionaryReader {
 
     private Profile.Link readLink(int index) {
         var link = dictionary.getLinkTable(index);
-        var traceId = link.getTraceId();
-        var spanId = link.getSpanId();
-        // The proto recommends all-zero ids for link_table[0], so another entry can spell "no link" too.
-        return isZero(traceId) && isZero(spanId)
-                ? Profile.Link.NONE
-                : new Profile.Link(CommonMapper.hex(traceId), CommonMapper.hex(spanId));
-    }
-
-    private static boolean isZero(ByteString id) {
-        for (var i = 0; i < id.size(); i++) {
-            if (id.byteAt(i) != 0) {
-                return false;
-            }
-        }
-        return true;
+        // An entry with ids of zeros equals the one that stands for no link, as the proto recommends for link_table[0].
+        return new Profile.Link(CommonMapper.traceId(link.getTraceId()), CommonMapper.spanId(link.getSpanId()));
     }
 
     private static <V> V resolve(V[] table, int index, String name, V zero, IntFunction<V> read) {

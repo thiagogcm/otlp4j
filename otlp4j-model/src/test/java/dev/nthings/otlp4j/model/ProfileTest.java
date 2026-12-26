@@ -92,8 +92,8 @@ class ProfileTest {
     @Test
     void idsAreValidated() {
         assertThatIllegalArgumentException().isThrownBy(() -> Profile.builder().profileId("0a0b").build());
-        assertThatIllegalArgumentException().isThrownBy(() -> new Profile.Link("zz", "0102030405060708"));
-        assertThatIllegalArgumentException().isThrownBy(() -> new Profile.Link(ID, "0102"));
+        assertThatIllegalArgumentException().isThrownBy(() -> new Profile.Link(TraceId.of("zz"), SpanId.of("0102030405060708")));
+        assertThatIllegalArgumentException().isThrownBy(() -> new Profile.Link(TraceId.of(ID), SpanId.of("0102")));
     }
 
     @DisplayName("the original payload is copied on construction and on access")
@@ -136,7 +136,7 @@ class ProfileTest {
         var sample = Profile.Sample.builder()
                 .stack(new Profile.Stack(List.of(location)))
                 .attributes(Attributes.builder().put("thread.name", "worker").build())
-                .link(new Profile.Link(ID, "0102030405060708"))
+                .link(new Profile.Link(TraceId.of(ID), SpanId.of("0102030405060708")))
                 .addValue(7L)
                 .addTimestamp(1L)
                 .build();

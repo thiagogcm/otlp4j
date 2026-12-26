@@ -30,10 +30,10 @@ final class SpanCompactor {
         }
     }
 
-    private static final int SPAN_BYTES = 208;
+    private static final int SPAN_BYTES = 200;
     private static final int GROUP_BYTES = 64;
     private static final int EVENT_BYTES = 40;
-    private static final int LINK_BYTES = 160;
+    private static final int LINK_BYTES = 104;
     private static final int ATTRIBUTES_BYTES = 40;
     private static final int ENTRY_BYTES = 8;
     /// More attributes than this have an index.
@@ -85,15 +85,20 @@ final class SpanCompactor {
     Span compact(Span span, Weight trace) {
         trace.add(SPAN_BYTES);
         return span.toBuilder()
-                .traceId(share(span.traceId(), trace))
                 .traceState(share(span.traceState(), trace))
                 .name(share(span.name(), trace))
                 .type(share(span.type(), trace))
                 .attributes(compact(span.attributes(), trace))
                 .events(span.events().stream().map(event -> compact(event, trace)).toList())
                 .links(span.links().stream().map(link -> compact(link, trace)).toList())
-                .status(new Span.Status(span.status().code(), share(span.status().message(), trace)))
+                .status(compact(span.status(), trace))
                 .build();
+    }
+
+    private Span.Status compact(Span.Status status, Weight trace) {
+        return status.message().isEmpty()
+                ? status
+                : new Span.Status(status.code(), share(status.message(), trace));
     }
 
     private Span.Event compact(Span.Event event, Weight trace) {

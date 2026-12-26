@@ -10,6 +10,7 @@ import dev.nthings.otlp4j.model.Metric;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.NumberPoint;
 import dev.nthings.otlp4j.model.Profile;
+import dev.nthings.otlp4j.model.ProfileId;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.SignalData;
@@ -159,10 +160,10 @@ class SignalSplitTest {
     @Test
     @DisplayName("profiles split keeps every profile with its resource and scope")
     void profilesSplit() {
-        var ids = new ArrayList<String>();
+        var ids = new ArrayList<ProfileId>();
         var profiles = new ArrayList<Profile>();
         for (var i = 0; i < 5; i++) {
-            var id = Integer.toString(i).repeat(32);
+            var id = new ProfileId(0, i);
             ids.add(id);
             profiles.add(Profile.builder().profileId(id).build());
         }

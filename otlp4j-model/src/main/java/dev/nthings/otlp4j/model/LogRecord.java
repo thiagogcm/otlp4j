@@ -12,9 +12,9 @@ public record LogRecord(
         AttributeValue body,
         Attributes attributes,
         int droppedAttributesCount,
-        long flags,
-        String traceId,
-        String spanId,
+        int flags,
+        TraceId traceId,
+        SpanId spanId,
         String eventName) {
 
     public LogRecord {
@@ -23,9 +23,8 @@ public record LogRecord(
         Objects.requireNonNull(body, "body");
         Objects.requireNonNull(attributes, "attributes");
         Objects.requireNonNull(eventName, "eventName");
-        traceId = Ids.traceId(traceId);
-        spanId = Ids.spanId(spanId);
-        flags = Ids.flags(flags);
+        Objects.requireNonNull(traceId, "traceId");
+        Objects.requireNonNull(spanId, "spanId");
     }
 
     /// When the event happened, or the epoch when the sender does not know.
@@ -123,9 +122,9 @@ public record LogRecord(
         private AttributeValue body = AttributeValue.empty();
         private Attributes attributes = Attributes.empty();
         private int droppedAttributesCount;
-        private long flags;
-        private String traceId = "";
-        private String spanId = "";
+        private int flags;
+        private TraceId traceId = TraceId.NONE;
+        private SpanId spanId = SpanId.NONE;
         private String eventName = "";
 
         private Builder() {}
@@ -178,19 +177,27 @@ public record LogRecord(
             return this;
         }
 
-        public Builder flags(long flags) {
+        public Builder flags(int flags) {
             this.flags = flags;
             return this;
         }
 
-        public Builder traceId(String traceId) {
+        public Builder traceId(TraceId traceId) {
             this.traceId = traceId;
             return this;
         }
 
-        public Builder spanId(String spanId) {
+        public Builder traceId(String hex) {
+            return traceId(TraceId.of(hex));
+        }
+
+        public Builder spanId(SpanId spanId) {
             this.spanId = spanId;
             return this;
+        }
+
+        public Builder spanId(String hex) {
+            return spanId(SpanId.of(hex));
         }
 
         public Builder eventName(String eventName) {

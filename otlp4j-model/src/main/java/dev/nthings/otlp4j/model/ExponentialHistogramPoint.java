@@ -19,11 +19,10 @@ public record ExponentialHistogramPoint(
         OptionalDouble min,
         OptionalDouble max,
         double zeroThreshold,
-        long flags,
+        int flags,
         List<Exemplar> exemplars) {
 
     public ExponentialHistogramPoint {
-        flags = Ids.flags(flags);
         exemplars = List.copyOf(exemplars);
     }
 
@@ -74,7 +73,7 @@ public record ExponentialHistogramPoint(
         private OptionalDouble min = OptionalDouble.empty();
         private OptionalDouble max = OptionalDouble.empty();
         private double zeroThreshold;
-        private long flags;
+        private int flags;
         private final List<Exemplar> exemplars = new ArrayList<>();
 
         private Builder() {}
@@ -139,7 +138,7 @@ public record ExponentialHistogramPoint(
             return this;
         }
 
-        public Builder flags(long flags) {
+        public Builder flags(int flags) {
             this.flags = flags;
             return this;
         }

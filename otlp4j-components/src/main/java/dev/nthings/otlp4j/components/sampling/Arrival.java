@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.components.sampling;
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.TraceContext;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,7 +26,7 @@ record Arrival(Request request, List<Fragment> fragments) {
     ///
     /// @param hasRoot whether the root span of the trace is among them
     /// @param bytes   the heap that only they take
-    record Fragment(Request request, TraceKey trace, boolean hasRoot, TracesData spans, long bytes) {
+    record Fragment(Request request, TraceId trace, boolean hasRoot, TracesData spans, long bytes) {
 
         int spanCount() {
             return spans.spanCount();
@@ -51,13 +52,13 @@ record Arrival(Request request, List<Fragment> fragments) {
 
     static Arrival of(ConsumeContext context, TracesData data) {
         var compactor = new SpanCompactor();
-        var parts = new LinkedHashMap<TraceKey, Part>();
+        var parts = new LinkedHashMap<TraceId, Part>();
         for (var resourceSpans : data.resourceSpans()) {
             var resource = compactor.describe(resourceSpans);
             for (var scopeSpans : resourceSpans.scopeSpans()) {
                 var scope = compactor.describe(scopeSpans);
                 for (var span : scopeSpans.spans()) {
-                    var part = parts.computeIfAbsent(TraceKey.of(span), _ -> new Part());
+                    var part = parts.computeIfAbsent(span.traceId(), _ -> new Part());
                     part.groups.like(resource, scope).add(compactor.compact(span, part.weight));
                     part.hasRoot |= span.parentSpanId().isEmpty();
                 }

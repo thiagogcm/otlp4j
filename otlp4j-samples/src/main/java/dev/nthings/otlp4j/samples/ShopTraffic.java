@@ -10,12 +10,14 @@ import dev.nthings.otlp4j.model.Metric.AggregationTemporality;
 import dev.nthings.otlp4j.model.MetricsData;
 import dev.nthings.otlp4j.model.NumberPoint;
 import dev.nthings.otlp4j.model.Profile;
+import dev.nthings.otlp4j.model.ProfileId;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.random.RandomGenerator;
@@ -51,7 +53,7 @@ final class ShopTraffic {
 
     /// Generates one order that ends now: four spans over two services, and one log record.
     Order order() {
-        var traceId = HexFormat.of().toHexDigits(random.nextLong()) + spanId();
+        var traceId = traceId();
         var declined = random.nextDouble() < FAILURE_RATE;
         var status = declined ? DECLINED : Span.Status.UNSET;
 
@@ -62,7 +64,7 @@ final class ShopTraffic {
         var checkout = call + millis(5, 30);
         var end = now();
 
-        var root = span(traceId, "", "POST /checkout", Span.Kind.SERVER, end - checkout, checkout)
+        var root = span(traceId, SpanId.NONE, "POST /checkout", Span.Kind.SERVER, end - checkout, checkout)
                 .attributes(Attributes.builder()
                         .put("http.request.method", "POST")
                         .put("http.route", "/checkout")
@@ -102,7 +104,7 @@ final class ShopTraffic {
     /// Generates one probe of the monitor.
     TracesData probe() {
         var duration = millis(1, 3);
-        var span = span(HexFormat.of().toHexDigits(random.nextLong()) + spanId(), "", "GET /health",
+        var span = span(traceId(), SpanId.NONE, "GET /health",
                 Span.Kind.SERVER, now() - duration, duration).build();
         return new TracesData(List.of(spans(MONITOR_SERVICE, List.of(span))));
     }
@@ -135,7 +137,7 @@ final class ShopTraffic {
                 sample(line("dev.shop.Checkout.total", "Checkout.java", 77), handler),
                 sample(line("dev.shop.PaymentClient.charge", "PaymentClient.java", 31), handler));
         var profile = Profile.builder()
-                .profileId(HexFormat.of().toHexDigits(random.nextLong()) + spanId())
+                .profileId(new ProfileId(random.nextLong(), nonZero()))
                 .epochNanos(now() - duration)
                 .durationNanos(duration)
                 .sampleType(new Profile.ValueType("cpu", "nanoseconds"))
@@ -163,7 +165,7 @@ final class ShopTraffic {
     }
 
     private Span.Builder span(
-            String traceId, String parentSpanId, String name, Span.Kind kind, long start, long duration) {
+            TraceId traceId, SpanId parentSpanId, String name, Span.Kind kind, long start, long duration) {
         return Span.builder()
                 .traceId(traceId)
                 .spanId(spanId())
@@ -179,9 +181,17 @@ final class ShopTraffic {
                 Resource.ofService(serviceName), "", List.of(new TracesData.ScopeSpans(SCOPE, "", spans)));
     }
 
-    /// A span id must have a bit set, and so must the trace ids that end in one.
-    private String spanId() {
-        return HexFormat.of().toHexDigits(random.nextLong() | 1);
+    private TraceId traceId() {
+        return new TraceId(random.nextLong(), nonZero());
+    }
+
+    private SpanId spanId() {
+        return new SpanId(nonZero());
+    }
+
+    /// A random number for an id, which must have a bit set.
+    private long nonZero() {
+        return random.nextLong() | 1;
     }
 
     private long millis(int from, int to) {

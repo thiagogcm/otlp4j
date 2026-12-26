@@ -6,7 +6,10 @@ import com.google.protobuf.ByteString;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.InstrumentationScope;
+import dev.nthings.otlp4j.model.ProfileId;
 import dev.nthings.otlp4j.model.Resource;
+import dev.nthings.otlp4j.model.SpanId;
+import dev.nthings.otlp4j.model.TraceId;
 import io.opentelemetry.proto.common.v1.AnyValue;
 import java.util.List;
 import java.util.Map;
@@ -79,21 +82,25 @@ class CommonMapperRoundTripTest {
                 .isEqualTo(attributes);
     }
 
-    @DisplayName("Empty id round-trips through the hex and bytes helpers")
+    @DisplayName("Ids have the bytes that their digits show, and none when they are missing")
     @Test
-    void hexAndBytesRoundTripAnEmptyId() {
-        assertThat(CommonMapper.hex(ByteString.EMPTY)).isEmpty();
-        assertThat(CommonMapper.bytes("")).isEqualTo(ByteString.EMPTY);
-        assertThat(CommonMapper.hex(CommonMapper.bytes(""))).isEmpty();
-    }
+    void ids() {
+        var trace = TraceId.of("0102030405060708090a0b0c0d0e0f10");
+        var span = SpanId.of("f102030405060708");
+        var profile = ProfileId.of("f102030405060708090a0b0c0d0e0f10");
 
-    @DisplayName("Lowercase-hex id round-trips through the hex and bytes helpers")
-    @Test
-    void hexAndBytesRoundTripALowercaseHexId() {
-        var id = "0102030405060708090a0b0c0d0e0f10";
-        assertThat(CommonMapper.hex(CommonMapper.bytes(id)))
-                .as("a lowercase-hex id must survive the bytes/hex round-trip")
-                .isEqualTo(id);
+        assertThat(CommonMapper.bytes(trace)).isEqualTo(ByteString.fromHex("0102030405060708090a0b0c0d0e0f10"));
+        assertThat(CommonMapper.bytes(span)).isEqualTo(ByteString.fromHex("f102030405060708"));
+        assertThat(CommonMapper.traceId(CommonMapper.bytes(trace))).isEqualTo(trace);
+        assertThat(CommonMapper.spanId(CommonMapper.bytes(span))).isEqualTo(span);
+        assertThat(CommonMapper.profileId(CommonMapper.bytes(profile))).isEqualTo(profile);
+
+        assertThat(CommonMapper.bytes(TraceId.NONE)).isEmpty();
+        assertThat(CommonMapper.bytes(SpanId.NONE)).isEmpty();
+        assertThat(CommonMapper.bytes(ProfileId.NONE)).isEmpty();
+        assertThat(CommonMapper.traceId(ByteString.EMPTY)).isEqualTo(TraceId.NONE);
+        assertThat(CommonMapper.spanId(ByteString.EMPTY)).isEqualTo(SpanId.NONE);
+        assertThat(CommonMapper.profileId(ByteString.EMPTY)).isEqualTo(ProfileId.NONE);
     }
 
     @DisplayName("Populated Resource round-trips through CommonMapper")

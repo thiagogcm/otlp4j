@@ -13,7 +13,9 @@ import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.SpanId;
 import dev.nthings.otlp4j.model.SummaryPoint;
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +36,7 @@ public final class TransportFixtures {
                 .spanId("0102030405060708")
                 .parentSpanId("1112131415161718")
                 .traceState("vendor=abc")
-                .flags(1L)
+                .flags(1)
                 .name("GET /cart")
                 .type("http.server.request")
                 .kind(Span.Kind.SERVER)
@@ -49,12 +51,12 @@ public final class TransportFixtures {
                         1_500L, "cache.miss", Attributes.builder().put("key", "cart:42").build(), 1))
                 .droppedEventsCount(4)
                 .addLink(new Span.Link(
-                        "aabbccddeeff00112233445566778899",
-                        "aabbccddeeff0011",
+                        TraceId.of("aabbccddeeff00112233445566778899"),
+                        SpanId.of("aabbccddeeff0011"),
                         "vendor=xyz",
                         Attributes.builder().put("link.kind", "follows-from").build(),
                         5,
-                        2L))
+                        2))
                 .droppedLinksCount(6)
                 .status(new Span.Status(Span.Status.Code.ERROR, "boom"))
                 .build();
@@ -81,7 +83,7 @@ public final class TransportFixtures {
                         1_000L,
                         2_000L,
                         NumberPoint.doubleValue(0.73),
-                        0L,
+                        0,
                         List.of()))))
                 .build();
         var sum = Metric.builder()
@@ -94,7 +96,7 @@ public final class TransportFixtures {
                                 1_000L,
                                 2_000L,
                                 NumberPoint.longValue(125L),
-                                0L,
+                                0,
                                 List.of())),
                         Metric.AggregationTemporality.CUMULATIVE,
                         true))
@@ -114,7 +116,7 @@ public final class TransportFixtures {
                                 List.of(1.0, 10.0),
                                 OptionalDouble.of(0.5),
                                 OptionalDouble.of(99.9),
-                                0L,
+                                0,
                                 List.of())),
                         Metric.AggregationTemporality.CUMULATIVE))
                 .build();
@@ -134,7 +136,7 @@ public final class TransportFixtures {
                                 OptionalDouble.empty(),
                                 OptionalDouble.empty(),
                                 0.0,
-                                0L,
+                                0,
                                 List.of())),
                         Metric.AggregationTemporality.DELTA))
                 .build();
@@ -149,7 +151,7 @@ public final class TransportFixtures {
                         List.of(
                                 new SummaryPoint.Quantile(0.5, 10.0),
                                 new SummaryPoint.Quantile(0.99, 99.0)),
-                        0L))))
+                        0))))
                 .build();
         return Fixtures.metricsData(gauge, sum, histogram, exponential, summary);
     }
@@ -163,7 +165,7 @@ public final class TransportFixtures {
                 .body("payment gateway timeout")
                 .attributes(Attributes.builder().put("error.code", 504L).build())
                 .droppedAttributesCount(2)
-                .flags(1L)
+                .flags(1)
                 .traceId("0102030405060708090a0b0c0d0e0f10")
                 .spanId("0102030405060708")
                 .eventName("payment.failed")
@@ -191,7 +193,7 @@ public final class TransportFixtures {
                 .build();
         var root = Profile.Location.builder().mapping(mapping).address(0x2000L).build();
         var stack = new Profile.Stack(List.of(leaf, root));
-        var link = new Profile.Link("0102030405060708090a0b0c0d0e0f10", "0102030405060708");
+        var link = new Profile.Link(TraceId.of("0102030405060708090a0b0c0d0e0f10"), SpanId.of("0102030405060708"));
         var heap = Attributes.builder().put("allocation_size", 128L).put("thread.name", "worker").build();
         return profiles(Profile.builder()
                 .profileId("0102030405060708090a0b0c0d0e0f10")

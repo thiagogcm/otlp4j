@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.components.sampling;
 
+import dev.nthings.otlp4j.model.TraceId;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -10,8 +11,8 @@ import java.util.Map;
 import java.util.SequencedSet;
 import org.jspecify.annotations.Nullable;
 
-/// The traces that wait for their decision, and the decisions made last. Spans of a trace that is decided go straight to
-/// the outbox or are dropped.
+/// The traces that wait for their decision, and the decisions made last. Spans of a trace that is decided go straight
+/// to the outbox or are dropped.
 ///
 /// Thread-safe.
 final class TraceBuffer {
@@ -20,7 +21,7 @@ final class TraceBuffer {
     ///
     /// @param parts the spans that have arrived. More may arrive until it is settled
     /// @param bytes the heap that they take
-    record Candidate(TraceKey trace, List<TracesData> parts, long bytes) {}
+    record Candidate(TraceId trace, List<TracesData> parts, long bytes) {}
 
     private static final class Held {
 
@@ -39,10 +40,10 @@ final class TraceBuffer {
     private final Outbox outbox;
 
     // In the order in which they are due.
-    private final LinkedHashMap<TraceKey, Held> waiting = new LinkedHashMap<>();
-    private final SequencedSet<TraceKey> waitingWithRoot = new LinkedHashSet<>();
+    private final LinkedHashMap<TraceId, Held> waiting = new LinkedHashMap<>();
+    private final SequencedSet<TraceId> waitingWithRoot = new LinkedHashSet<>();
 
-    private final Map<TraceKey, Threshold> decided;
+    private final Map<TraceId, Threshold> decided;
     private boolean closed;
 
     TraceBuffer(TailSampler settings, SamplerMetrics metrics, HeldMemory memory, Outbox outbox) {
@@ -52,7 +53,7 @@ final class TraceBuffer {
         this.outbox = outbox;
         this.decided = new LinkedHashMap<>() {
             @Override
-            protected boolean removeEldestEntry(Map.Entry<TraceKey, Threshold> eldest) {
+            protected boolean removeEldestEntry(Map.Entry<TraceId, Threshold> eldest) {
                 return size() > settings.rememberedDecisions();
             }
         };
@@ -67,7 +68,7 @@ final class TraceBuffer {
         }
         for (var fragment : arrival.fragments()) {
             var decision = decided.get(fragment.trace());
-            if (fragment.trace().equals(TraceKey.NONE)) {
+            if (fragment.trace().isEmpty()) {
                 // Nothing tells which trace the spans belong to.
                 outbox.add(fragment, Threshold.NONE);
             } else if (decision == null) {
@@ -118,7 +119,7 @@ final class TraceBuffer {
         return oldest == null ? null : candidate(oldest.getKey(), oldest.getValue());
     }
 
-    private static Candidate candidate(TraceKey trace, Held held) {
+    private static Candidate candidate(TraceId trace, Held held) {
         return new Candidate(
                 trace,
                 held.fragments.stream().map(Arrival.Fragment::spans).toList(),
@@ -126,7 +127,7 @@ final class TraceBuffer {
     }
 
     /// Applies a decision to all spans of a trace, those that arrived in the meantime and those still to come included.
-    synchronized void settle(TraceKey trace, Threshold decision) {
+    synchronized void settle(TraceId trace, Threshold decision) {
         decided.put(trace, decision);
         waitingWithRoot.remove(trace);
         waiting.remove(trace).fragments.forEach(fragment -> follow(decision, fragment));

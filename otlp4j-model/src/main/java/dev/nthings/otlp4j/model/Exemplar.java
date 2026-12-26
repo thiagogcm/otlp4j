@@ -11,18 +11,18 @@ public record Exemplar(
         Attributes filteredAttributes,
         long epochNanos,
         NumberPoint.@Nullable Value value,
-        String spanId,
-        String traceId) {
+        SpanId spanId,
+        TraceId traceId) {
 
     public Exemplar {
         Objects.requireNonNull(filteredAttributes, "filteredAttributes");
-        spanId = Ids.spanId(spanId);
-        traceId = Ids.traceId(traceId);
+        Objects.requireNonNull(spanId, "spanId");
+        Objects.requireNonNull(traceId, "traceId");
     }
 
     /// An exemplar without a span.
     public static Exemplar of(Attributes filteredAttributes, long epochNanos, NumberPoint.@Nullable Value value) {
-        return new Exemplar(filteredAttributes, epochNanos, value, "", "");
+        return new Exemplar(filteredAttributes, epochNanos, value, SpanId.NONE, TraceId.NONE);
     }
 
     public static Builder builder() {
@@ -43,8 +43,8 @@ public record Exemplar(
         private Attributes filteredAttributes = Attributes.empty();
         private long epochNanos;
         private NumberPoint.@Nullable Value value;
-        private String spanId = "";
-        private String traceId = "";
+        private SpanId spanId = SpanId.NONE;
+        private TraceId traceId = TraceId.NONE;
 
         private Builder() {}
 
@@ -73,14 +73,22 @@ public record Exemplar(
             return this;
         }
 
-        public Builder spanId(String spanId) {
+        public Builder spanId(SpanId spanId) {
             this.spanId = spanId;
             return this;
         }
 
-        public Builder traceId(String traceId) {
+        public Builder spanId(String hex) {
+            return spanId(SpanId.of(hex));
+        }
+
+        public Builder traceId(TraceId traceId) {
             this.traceId = traceId;
             return this;
+        }
+
+        public Builder traceId(String hex) {
+            return traceId(TraceId.of(hex));
         }
 
         public Exemplar build() {

@@ -18,7 +18,7 @@ import java.util.Objects;
 ///
 /// Experimental: profiles are still `v1development` in OTLP, so this type may change in any release.
 public record Profile(
-        String profileId,
+        ProfileId profileId,
         long epochNanos,
         long durationNanos,
         ValueType sampleType,
@@ -34,7 +34,7 @@ public record Profile(
     private static final int MAX_SHARED_UNITS = 64;
 
     public Profile {
-        profileId = Ids.profileId(profileId);
+        Objects.requireNonNull(profileId, "profileId");
         Objects.requireNonNull(sampleType, "sampleType");
         Objects.requireNonNull(periodType, "periodType");
         samples = List.copyOf(samples);
@@ -448,19 +448,19 @@ public record Profile(
     }
 
     /// The span in which a [Sample] was recorded.
-    public record Link(String traceId, String spanId) {
+    public record Link(TraceId traceId, SpanId spanId) {
 
-        public static final Link NONE = new Link("", "");
+        public static final Link NONE = new Link(TraceId.NONE, SpanId.NONE);
 
         public Link {
-            traceId = Ids.traceId(traceId);
-            spanId = Ids.spanId(spanId);
+            Objects.requireNonNull(traceId, "traceId");
+            Objects.requireNonNull(spanId, "spanId");
         }
     }
 
     public static final class Builder {
 
-        private String profileId = "";
+        private ProfileId profileId = ProfileId.NONE;
         private long epochNanos;
         private long durationNanos;
         private ValueType sampleType = ValueType.EMPTY;
@@ -475,9 +475,13 @@ public record Profile(
 
         private Builder() {}
 
-        public Builder profileId(String profileId) {
+        public Builder profileId(ProfileId profileId) {
             this.profileId = profileId;
             return this;
+        }
+
+        public Builder profileId(String hex) {
+            return profileId(ProfileId.of(hex));
         }
 
         public Builder epochNanos(long epochNanos) {
