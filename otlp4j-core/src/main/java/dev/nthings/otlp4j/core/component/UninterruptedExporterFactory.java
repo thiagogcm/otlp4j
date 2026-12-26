@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /// The factory behind [ExporterFactory#uninterrupted].
 record UninterruptedExporterFactory(ExporterFactory delegate) implements ExporterFactory {
@@ -45,15 +46,29 @@ record UninterruptedExporterFactory(ExporterFactory delegate) implements Exporte
         @Override
         public DeliveryResult consume(ConsumeContext context, Payload<T> payload) throws Exception {
             var ended = new CountDownLatch(1);
+            var began = new AtomicBoolean();
             deliveries.add(ended);
-            return SignalConsumer.<T>uninterrupted((_, _) -> {
-                try {
-                    return exporter.consume(context, payload);
-                } finally {
-                    deliveries.remove(ended);
-                    ended.countDown();
+            try {
+                return SignalConsumer.<T>uninterrupted((_, _) -> {
+                    began.set(true);
+                    try {
+                        return exporter.consume(context, payload);
+                    } finally {
+                        end(ended);
+                    }
+                }).consume(context, payload);
+            } catch (Error failure) {
+                // There may have been no memory for the thread, and a flush would wait for it in vain.
+                if (!began.get()) {
+                    end(ended);
                 }
-            }).consume(context, payload);
+                throw failure;
+            }
+        }
+
+        private void end(CountDownLatch delivery) {
+            deliveries.remove(delivery);
+            delivery.countDown();
         }
 
         @Override
