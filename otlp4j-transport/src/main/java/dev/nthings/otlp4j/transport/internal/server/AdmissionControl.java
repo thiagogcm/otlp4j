@@ -2,9 +2,6 @@ package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
-import java.io.FilterInputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -18,6 +15,8 @@ import org.jspecify.annotations.Nullable;
 ///
 /// A request that is alone in flight always gets room, so one larger than the byte cap gets through.
 final class AdmissionControl implements AutoCloseable {
+
+    private static final long STEP_BYTES = 64 * 1024;
 
     private final int maxRequests;
     private final long maxBytes;
@@ -91,46 +90,35 @@ final class AdmissionControl implements AutoCloseable {
         /// @throws AtCapacityException when there is none, which closes this permit. Of several requests that
         ///                             compete for the last room, one therefore always gets it
         void reserve(long total) throws AtCapacityException {
+            reserve(total, total);
+        }
+
+        /// As [#reserve(long)], for a body that is still arriving in parts. For a large one it reserves some room
+        /// ahead while there is any, so that not every part of every request competes for the lock.
+        ///
+        /// @param most the largest that the body may become
+        void reserveAhead(long total, long most) throws AtCapacityException {
+            var ahead = total < STEP_BYTES ? total : Math.min(most, Math.ceilDiv(total, STEP_BYTES) * STEP_BYTES);
+            reserve(total, Math.max(total, ahead));
+        }
+
+        private void reserve(long total, long ahead) throws AtCapacityException {
+            // One thread at a time reads the body, so what it reserved before it sees without the lock.
+            if (total <= size) {
+                return;
+            }
             synchronized (AdmissionControl.this) {
-                var more = total - size;
-                if (closed || more <= 0) {
+                if (closed) {
                     return;
                 }
-                if (maxBytes > 0 && bytes + more > maxBytes && requests > 1) {
+                if (maxBytes > 0 && bytes + total - size > maxBytes && requests > 1) {
                     close();
                     throw refusal();
                 }
-                size = total;
-                bytes += more;
+                var reserved = maxBytes > 0 && bytes + ahead - size > maxBytes ? total : ahead;
+                bytes += reserved - size;
+                size = reserved;
             }
-        }
-
-        /// `body`, which has arrived, as a stream that reserves room for what is read from it beyond the bytes
-        /// that arrived. It fails with an [AtCapacityException] when there is none.
-        InputStream reserving(InputStream body) {
-            return new FilterInputStream(body) {
-
-                private long total;
-
-                @Override
-                public int read() throws IOException {
-                    var next = super.read();
-                    if (next != -1) {
-                        reserve(++total);
-                    }
-                    return next;
-                }
-
-                @Override
-                public int read(byte[] into, int offset, int length) throws IOException {
-                    var count = super.read(into, offset, length);
-                    if (count > 0) {
-                        total += count;
-                        reserve(total);
-                    }
-                    return count;
-                }
-            };
         }
 
         @Override

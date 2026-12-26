@@ -7,6 +7,7 @@ import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import java.io.ByteArrayInputStream;
+import java.util.Random;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -88,11 +89,10 @@ class AdmissionControlTest {
         var admission = admission(0, 100);
         var permit = admission.admit();
         permit.reserve(30);
-        var body = permit.reserving(new ByteArrayInputStream(new byte[70]));
 
-        body.readNBytes(30);
+        assertThat(BodyReader.read(new ByteArrayInputStream(new byte[30]), permit, 30, 1000)).hasSize(30);
         assertThat(admission.inFlightBytes()).isEqualTo(30);
-        body.readAllBytes();
+        assertThat(BodyReader.read(new ByteArrayInputStream(new byte[70]), permit, 0, 1000)).hasSize(70);
         assertThat(admission.inFlightBytes()).isEqualTo(70);
         permit.close();
         permit.reserve(80);
@@ -107,9 +107,51 @@ class AdmissionControlTest {
         held.reserve(50_000);
         var body = new ByteArrayInputStream(new byte[10_000_000]);
 
-        assertRefused(() -> admission.admit().reserving(body).readAllBytes());
+        assertRefused(() -> BodyReader.read(body, admission.admit(), 0, 20_000_000));
 
         assertThat(body.available()).isGreaterThan(9_900_000);
         assertThat(admission.inFlightBytes()).isEqualTo(50_000);
+        assertRefused(() -> BodyReader.read(body, admission.admit(), 60_000, 20_000_000));
+        assertThat(admission.inFlightBytes()).isEqualTo(50_000);
+    }
+
+    @DisplayName("a body of any size is read whole, whatever size was expected, up to the largest allowed")
+    @Test
+    void readsWholeBodies() throws Exception {
+        for (var size : new int[] {0, 1, 100, 16 * 1024, 300_000}) {
+            var body = new byte[size];
+            new Random(size).nextBytes(body);
+            for (var expected : new long[] {0, 1, size, size + 5}) {
+                try (var permit = admission(0, 0).admit()) {
+                    assertThat(BodyReader.read(new ByteArrayInputStream(body), permit, expected, 300_000))
+                            .isEqualTo(body);
+                }
+            }
+        }
+        var permit = admission(0, 0).admit();
+        assertThatExceptionOfType(BodyReader.TooLargeException.class)
+                .isThrownBy(() -> BodyReader.read(new ByteArrayInputStream(new byte[101]), permit, 101, 100));
+    }
+
+    @DisplayName("a large body that is arriving reserves some room ahead, but none that another request could need")
+    @Test
+    void arrivingBodiesReserveAhead() throws Exception {
+        var step = 64 * 1024;
+        var admission = admission(0, 4 * step);
+        var large = admission.admit();
+        large.reserveAhead(1000, 10 * step);
+        assertThat(admission.inFlightBytes()).isEqualTo(1000);
+        large.reserveAhead(step + 1, 10 * step);
+        assertThat(admission.inFlightBytes()).isEqualTo(2 * step);
+        large.reserveAhead(2 * step + 1, 2 * step + 100);
+        assertThat(admission.inFlightBytes()).isEqualTo(2 * step + 100);
+
+        var other = admission.admit();
+        other.reserveAhead(step + 1, Long.MAX_VALUE);
+        assertThat(admission.inFlightBytes()).isEqualTo(3 * step + 101);
+        assertRefused(() -> other.reserveAhead(2 * step, Long.MAX_VALUE));
+        assertThat(admission.inFlightBytes()).isEqualTo(2 * step + 100);
+        large.close();
+        assertThat(admission.inFlightBytes()).isZero();
     }
 }

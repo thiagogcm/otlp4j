@@ -6,6 +6,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.handler.codec.http.HttpDecoderConfig;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.timeout.IdleStateEvent;
@@ -30,6 +31,9 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
     /// How long a connection may stay open without traffic. Longer than the exporter keeps one, so that an
     /// otlp4j client never sends on a connection that is being closed.
     private static final int IDLE_SECONDS = 60;
+
+    /// Passes a body on in parts as large as they arrive, instead of cutting them into parts of 8 KiB.
+    private static final HttpDecoderConfig DECODING = new HttpDecoderConfig().setMaxChunkSize(64 * 1024);
 
     /// Tells a connection that the server is draining.
     private enum Drain { INSTANCE }
@@ -80,7 +84,7 @@ final class HttpConnection extends ChannelInboundHandlerAdapter {
     static void open(Channel channel, HttpExports exports, ReceiverSettings settings, BooleanSupplier draining) {
         var arrivals = new HttpArrivals(exports, settings);
         channel.pipeline().addLast(
-                new HttpServerCodec(),
+                new HttpServerCodec(DECODING),
                 arrivals,
                 new IdleStateHandler(0, 0, IDLE_SECONDS),
                 new HttpConnection(arrivals, exports, settings.requestTimeout(), draining));

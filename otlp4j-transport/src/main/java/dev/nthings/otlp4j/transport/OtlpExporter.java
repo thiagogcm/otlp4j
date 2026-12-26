@@ -110,6 +110,14 @@ public final class OtlpExporter implements ExporterFactory {
         return with(draft -> draft.compression = compression);
     }
 
+    /// Sets how much time gzip takes to make requests small. It applies once [#withCompression] turns gzip on. The default
+    /// is 1, because more takes up to three times as long and saves about a tenth of the bytes.
+    ///
+    /// @param level from 1 for the fastest to 9 for the smallest requests
+    public OtlpExporter withCompressionLevel(int level) {
+        return with(draft -> draft.compressionLevel = level);
+    }
+
     /// Adds a header to every request, in place of one with the same name.
     public OtlpExporter withHeader(String name, String value) {
         return withHeaders(Map.of(name, value));

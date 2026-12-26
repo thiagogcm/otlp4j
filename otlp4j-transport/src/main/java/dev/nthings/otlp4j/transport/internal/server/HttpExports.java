@@ -1,13 +1,13 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
 import dev.nthings.otlp4j.codec.WireEncoding;
+import dev.nthings.otlp4j.transport.internal.protocol.GzipDecoder;
 import dev.nthings.otlp4j.transport.internal.protocol.OtlpHttpPaths;
 import io.netty.handler.codec.http.HttpMessage;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpRequest;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
-import io.netty.handler.codec.http.QueryStringDecoder;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.zip.GZIPInputStream;
 import org.jspecify.annotations.Nullable;
 
 /// Reads OTLP/HTTP requests: which endpoint serves one, or why none does, and what is in its body.
@@ -45,8 +44,10 @@ final class HttpExports {
     }
 
     /// Finds the endpoint for a request whose body is yet to arrive, and has it admit the request.
-    Opened open(HttpRequest request) {
-        var path = new QueryStringDecoder(request.uri()).rawPath();
+    ///
+    /// @param encoding what [#encoding] found in the request
+    Opened open(HttpRequest request, @Nullable WireEncoding encoding) {
+        var path = path(request.uri());
         var endpoint = byPath.get(path);
         if (endpoint == null) {
             return refused(HttpResponseStatus.NOT_FOUND, "no OTLP signal at " + path);
@@ -54,7 +55,7 @@ final class HttpExports {
         if (!HttpMethod.POST.equals(request.method())) {
             return refused(HttpResponseStatus.METHOD_NOT_ALLOWED, "OTLP/HTTP requests use POST");
         }
-        if (encoding(request) == null) {
+        if (encoding == null) {
             return refused(HttpResponseStatus.UNSUPPORTED_MEDIA_TYPE,
                     "unsupported Content-Type '" + HttpUtil.getMimeType(request) + "'; this receiver accepts "
                             + OtlpHttpPaths.contentType(WireEncoding.PROTOBUF) + " and "
@@ -82,20 +83,13 @@ final class HttpExports {
     HttpAnswer run(Opened.Export export, byte[] received, WireEncoding encoding, CompletionStage<?> abandoned) {
         var endpoint = export.endpoint();
         try (var permit = export.permit()) {
-            var body = received;
-            if (isGzip(export.headers())) {
-                var max = settings.maxRequestBytes();
-                try (var inflated = permit.reserving(new GZIPInputStream(new ByteArrayInputStream(body)))) {
-                    body = inflated.readNBytes(max);
-                    if (inflated.read() != -1) {
-                        return tooLarge();
-                    }
-                }
-            }
+            var body = isGzip(export.headers()) ? decompressed(received, permit) : received;
             return HttpAnswer.of(
                     endpoint.serve(export.headers(), body, encoding, settings.requestTimeout(), abandoned));
         } catch (AtCapacityException e) {
             return HttpAnswer.of(endpoint.atCapacity());
+        } catch (BodyReader.TooLargeException e) {
+            return tooLarge();
         } catch (IOException e) {
             return HttpAnswer.error(
                     HttpResponseStatus.BAD_REQUEST, "could not read the request body: " + e.getMessage());
@@ -104,26 +98,41 @@ final class HttpExports {
         }
     }
 
+    private byte[] decompressed(byte[] received, AdmissionControl.Permit permit) throws IOException {
+        try (var decoder = new GzipDecoder(new ByteArrayInputStream(received))) {
+            return BodyReader.read(decoder, permit, GzipDecoder.statedSize(received), settings.maxRequestBytes());
+        }
+    }
+
     HttpAnswer tooLarge() {
         return HttpAnswer.error(HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE,
                 "the request body exceeds " + settings.maxRequestBytes() + " bytes");
     }
 
-    /// The encoding to answer the request in, also when it is refused for its own.
-    static WireEncoding answerEncoding(HttpMessage request) {
-        return encoding(request) == WireEncoding.JSON ? WireEncoding.JSON : WireEncoding.PROTOBUF;
-    }
-
     /// The encoding of the request's body, or null when it is none that OTLP/HTTP has. Some clients leave
     /// the content type of binary protobuf out.
-    private static @Nullable WireEncoding encoding(HttpMessage request) {
+    static @Nullable WireEncoding encoding(HttpMessage request) {
         var contentType = HttpUtil.getMimeType(request);
         return contentType == null ? WireEncoding.PROTOBUF : OtlpHttpPaths.encoding(contentType);
     }
 
     private static boolean isGzip(Map<String, List<String>> headers) {
-        return headers.getOrDefault("content-encoding", List.of()).stream()
-                .anyMatch(encoding -> encoding.toLowerCase(Locale.ROOT).contains("gzip"));
+        for (var encoding : headers.getOrDefault("content-encoding", List.of())) {
+            if (encoding.toLowerCase(Locale.ROOT).contains("gzip")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The target of the request without its query.
+    private static String path(String uri) {
+        for (var i = 0; i < uri.length(); i++) {
+            if (uri.charAt(i) == '?' || uri.charAt(i) == '#') {
+                return uri.substring(0, i);
+            }
+        }
+        return uri;
     }
 
     private static Map<String, List<String>> headers(HttpRequest request) {

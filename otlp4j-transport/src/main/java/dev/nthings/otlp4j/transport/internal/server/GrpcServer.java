@@ -3,9 +3,14 @@ package dev.nthings.otlp4j.transport.internal.server;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcMethods;
 import dev.nthings.otlp4j.transport.internal.protocol.GrpcPushback;
+import dev.nthings.otlp4j.transport.internal.protocol.GzipDecoder;
 import dev.nthings.otlp4j.transport.internal.protocol.NettyTls;
 import dev.nthings.otlp4j.transport.internal.server.ExportEndpoint.Reply;
+import io.grpc.Codec;
 import io.grpc.Context;
+import io.grpc.Decompressor;
+import io.grpc.DecompressorRegistry;
+import io.grpc.KnownLength;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.Server;
@@ -75,11 +80,26 @@ final class GrpcServer implements WireServer {
         }
     };
 
+    private static final Decompressor GZIP = new Decompressor() {
+        @Override
+        public String getMessageEncoding() {
+            return "gzip";
+        }
+
+        @Override
+        public InputStream decompress(InputStream message) {
+            return new GzipDecoder(message);
+        }
+    };
+
     private final Server server;
 
     GrpcServer(ReceiverSettings settings, List<ExportEndpoint<?>> endpoints) {
         var builder = NettyServerBuilder.forAddress(WireServer.bindAddress(settings))
                 .maxInboundMessageSize(settings.maxRequestBytes())
+                .decompressorRegistry(DecompressorRegistry.emptyInstance()
+                        .with(GZIP, true)
+                        .with(Codec.Identity.NONE, false))
                 .addStreamTracerFactory(GrpcArrival.FACTORY)
                 .executor(Executors.newThreadPerTaskExecutor(
                         Thread.ofVirtual().name("otlp-grpc-request").factory()));
@@ -90,7 +110,7 @@ final class GrpcServer implements WireServer {
         for (var endpoint : endpoints) {
             var method = GrpcMethods.export(endpoint.signal(), REQUEST, RESPONSE);
             builder.addService(ServerServiceDefinition.builder(method.getServiceName())
-                    .addMethod(method, new Exports(endpoint, settings.requestTimeout()))
+                    .addMethod(method, new Exports(endpoint, settings.requestTimeout(), settings.maxRequestBytes()))
                     .build());
         }
         server = builder.build();
@@ -152,7 +172,7 @@ final class GrpcServer implements WireServer {
     }
 
     /// Runs the export calls of one signal.
-    private record Exports(ExportEndpoint<?> endpoint, Duration maxTimeout)
+    private record Exports(ExportEndpoint<?> endpoint, Duration maxTimeout, int maxRequestBytes)
             implements ServerCallHandler<InputStream, byte[]> {
 
         @Override
@@ -192,7 +212,7 @@ final class GrpcServer implements WireServer {
             }
             GrpcArrival.current().onBytes(received -> {
                 try {
-                    permit.reserve(received);
+                    permit.reserveAhead(received, Long.MAX_VALUE);
                 } catch (AtCapacityException e) {
                     answer.complete(Answer.of(endpoint.atCapacity()));
                 }
@@ -235,8 +255,10 @@ final class GrpcServer implements WireServer {
                 Duration budget, CompletionStage<?> abandoned) {
             try (permit) {
                 byte[] body;
-                try (var decompressed = permit.reserving(message)) {
-                    body = decompressed.readAllBytes();
+                try (message) {
+                    // Only a message that is not compressed knows its length.
+                    body = BodyReader.read(
+                            message, permit, message instanceof KnownLength ? message.available() : 0, maxRequestBytes);
                 }
                 return Answer.of(endpoint.serve(headers, body, WireEncoding.PROTOBUF, budget, abandoned));
             } catch (AtCapacityException e) {

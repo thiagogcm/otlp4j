@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.zip.Deflater;
 import org.jspecify.annotations.Nullable;
 
 /// What an [dev.nthings.otlp4j.transport.OtlpExporter] is set to.
@@ -22,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 /// @param headers          the headers sent with every request, by lower-case name
 /// @param headerSupplier   called on every export for headers that win over `headers`, or null
 /// @param forwardedHeaders the lower-case names of the client's headers that are passed on
+/// @param compressionLevel from 1 for the fastest gzip to 9 for the smallest
 /// @param attemptTimeout   the time one attempt may take
 /// @param totalTimeout     the time an export may take with its retries
 /// @param maxRequestBytes  the largest request, before and after compression
@@ -37,6 +39,7 @@ public record ExporterSettings(
         @Nullable Supplier<Map<String, String>> headerSupplier,
         Set<String> forwardedHeaders,
         Compression compression,
+        int compressionLevel,
         Duration attemptTimeout,
         Duration totalTimeout,
         RetryPolicy retry,
@@ -62,6 +65,9 @@ public record ExporterSettings(
                 .collect(Collectors.toUnmodifiableSet());
         path = withoutTrailingSlash(path);
         Ports.requireValid(port);
+        if (compressionLevel < Deflater.BEST_SPEED || compressionLevel > Deflater.BEST_COMPRESSION) {
+            throw new IllegalArgumentException("the compression level must be from 1 to 9: " + compressionLevel);
+        }
         if (!attemptTimeout.isPositive()) {
             throw new IllegalArgumentException("the timeout must be positive: " + attemptTimeout);
         }
@@ -77,8 +83,8 @@ public record ExporterSettings(
     public static ExporterSettings defaults(OtlpProtocol protocol) {
         return new ExporterSettings(
                 protocol, "localhost", protocol.defaultPort(), "", Tls.disabled(), Map.of(), null, Set.of(),
-                Compression.NONE, DEFAULT_TIMEOUT, DEFAULT_TIMEOUT, RetryPolicy.defaults(), 64L * 1024 * 1024,
-                4L * 1024 * 1024, QueuePolicy.defaults());
+                Compression.NONE, Deflater.BEST_SPEED, DEFAULT_TIMEOUT, DEFAULT_TIMEOUT, RetryPolicy.defaults(),
+                64L * 1024 * 1024, 4L * 1024 * 1024, QueuePolicy.defaults());
     }
 
     /// These settings with `change` applied to them.
@@ -124,6 +130,7 @@ public record ExporterSettings(
         public @Nullable Supplier<Map<String, String>> headerSupplier;
         public Set<String> forwardedHeaders;
         public Compression compression;
+        public int compressionLevel;
         public Duration attemptTimeout;
         public Duration totalTimeout;
         public RetryPolicy retry;
@@ -141,6 +148,7 @@ public record ExporterSettings(
             headerSupplier = from.headerSupplier;
             forwardedHeaders = from.forwardedHeaders;
             compression = from.compression;
+            compressionLevel = from.compressionLevel;
             attemptTimeout = from.attemptTimeout;
             totalTimeout = from.totalTimeout;
             retry = from.retry;
@@ -152,7 +160,7 @@ public record ExporterSettings(
         private ExporterSettings toSettings() {
             return new ExporterSettings(
                     protocol, host, port, path, tls, headers, headerSupplier, forwardedHeaders, compression,
-                    attemptTimeout, totalTimeout, retry, maxRequestBytes, maxResponseBytes, queue);
+                    compressionLevel, attemptTimeout, totalTimeout, retry, maxRequestBytes, maxResponseBytes, queue);
         }
     }
 }

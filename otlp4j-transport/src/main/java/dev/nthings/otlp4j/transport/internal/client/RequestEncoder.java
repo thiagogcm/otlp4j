@@ -2,40 +2,34 @@ package dev.nthings.otlp4j.transport.internal.client;
 
 import dev.nthings.otlp4j.codec.WireBytes;
 import dev.nthings.otlp4j.transport.Compression;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.util.zip.GZIPOutputStream;
+import dev.nthings.otlp4j.transport.internal.protocol.GzipEncoder;
+import org.jspecify.annotations.Nullable;
 
 /// Turns an encoded export request into the bytes a wire request carries. It runs on the exporting thread
 /// and not on a connection's event loop, where compressing would hold up the other requests, and once per
 /// export: every retry sends the same bytes.
 final class RequestEncoder {
 
-    private static final int GZIP_BUFFER_BYTES = 8 * 1024;
-
     private final long maxRequestBytes;
-    private final boolean gzip;
+    /// Null for no compression.
+    private final @Nullable GzipEncoder gzip;
 
     RequestEncoder(ExporterSettings settings) {
         this.maxRequestBytes = settings.maxRequestBytes();
-        this.gzip = settings.compression() == Compression.GZIP;
+        this.gzip = settings.compression() == Compression.GZIP
+                ? new GzipEncoder(settings.compressionLevel())
+                : null;
     }
 
     /// @throws IllegalArgumentException if the request exceeds the cap before or after compression
     WireBytes encode(WireBytes request) {
         requireWithinCap(request.size());
-        if (!gzip) {
+        if (gzip == null) {
             return request;
         }
-        var out = new ByteArrayOutputStream(GZIP_BUFFER_BYTES);
-        try (var compressed = new GZIPOutputStream(out, GZIP_BUFFER_BYTES)) {
-            compressed.write(request.array(), request.offset(), request.size());
-        } catch (IOException e) {
-            throw new UncheckedIOException("failed to compress the OTLP request", e);
-        }
-        requireWithinCap(out.size());
-        return WireBytes.of(out.toByteArray());
+        var compressed = gzip.encode(request);
+        requireWithinCap(compressed.size());
+        return compressed;
     }
 
     private void requireWithinCap(int size) {

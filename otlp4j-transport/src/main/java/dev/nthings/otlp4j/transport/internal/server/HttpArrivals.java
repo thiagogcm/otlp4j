@@ -15,7 +15,6 @@ import io.netty.handler.codec.http.HttpUtil;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http.LastHttpContent;
 import io.netty.util.concurrent.Future;
-import java.time.Duration;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
@@ -72,7 +71,7 @@ final class HttpArrivals extends SimpleChannelInboundHandler<HttpObject> {
         void add(ByteBuf part) throws AtCapacityException {
             var length = part.readableBytes();
             var total = size + length;
-            export.permit().reserve(total);
+            export.permit().reserveAhead(total, expected);
             if (total > body.length) {
                 body = Arrays.copyOf(body, (int) Math.min(expected, Math.max(total, 2L * body.length)));
             }
@@ -121,14 +120,16 @@ final class HttpArrivals extends SimpleChannelInboundHandler<HttpObject> {
     }
 
     private void begin(ChannelHandlerContext ctx, HttpRequest head) {
-        var encoding = HttpExports.answerEncoding(head);
+        var bodyEncoding = HttpExports.encoding(head);
+        // Also when the request is refused for its encoding.
+        var encoding = bodyEncoding == null ? WireEncoding.PROTOBUF : bodyEncoding;
         if (head.decoderResult().isFailure()) {
             refuse(ctx, new Arrived.Refused(false, encoding, HttpAnswer.malformed(head.decoderResult().cause())));
             return;
         }
         var keepAlive = HttpUtil.isKeepAlive(head);
         var awaitsContinue = HttpUtil.is100ContinueExpected(head);
-        switch (exports.open(head)) {
+        switch (exports.open(head, bodyEncoding)) {
             // A client that awaits the go-ahead may send the body or not, so nobody could tell what comes next.
             case Opened.Refused(var answer) ->
                 refuse(ctx, new Arrived.Refused(keepAlive && !awaitsContinue, encoding, answer));
