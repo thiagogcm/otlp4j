@@ -28,6 +28,11 @@ public sealed interface AttributeValue {
             return value.clone();
         }
 
+        /// The number of bytes, without copying them.
+        public int length() {
+            return value.length;
+        }
+
         @Override
         public boolean equals(Object o) {
             return o instanceof BytesValue other && Arrays.equals(value, other.value);

@@ -2,7 +2,10 @@ package dev.nthings.otlp4j.components.sampling;
 
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
+import dev.nthings.otlp4j.model.InstrumentationScope;
+import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.Span;
+import dev.nthings.otlp4j.model.TracesData;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +32,7 @@ final class SpanCompactor {
     }
 
     private static final int SPAN_BYTES = 208;
+    private static final int GROUP_BYTES = 64;
     private static final int EVENT_BYTES = 40;
     private static final int LINK_BYTES = 160;
     private static final int ATTRIBUTES_BYTES = 128;
@@ -54,6 +58,25 @@ final class SpanCompactor {
     /// What the whole request takes, beside what its traces take alone.
     Weight request() {
         return request;
+    }
+
+    /// The resource of a group and what else describes it, without its scopes. All traces of the request share it.
+    TracesData.ResourceSpans describe(TracesData.ResourceSpans group) {
+        request.add(GROUP_BYTES);
+        var resource = group.resource();
+        return new TracesData.ResourceSpans(
+                new Resource(compact(resource.attributes(), request), resource.droppedAttributesCount()),
+                share(group.schemaUrl(), request), List.of());
+    }
+
+    /// The scope of a group and what else describes it, without its spans. All traces of the request share it.
+    TracesData.ScopeSpans describe(TracesData.ScopeSpans group) {
+        request.add(GROUP_BYTES);
+        var scope = group.scope();
+        return new TracesData.ScopeSpans(
+                new InstrumentationScope(share(scope.name(), request), share(scope.version(), request),
+                        compact(scope.attributes(), request), scope.droppedAttributesCount()),
+                share(group.schemaUrl(), request), List.of());
     }
 
     Span compact(Span span, Weight trace) {
@@ -82,7 +105,7 @@ final class SpanCompactor {
                 compact(link.attributes(), trace), link.droppedAttributesCount(), link.flags());
     }
 
-    Attributes compact(Attributes attributes, Weight weight) {
+    private Attributes compact(Attributes attributes, Weight weight) {
         return attributes.isEmpty() ? attributes : Attributes.of(compact(attributes.asMap(), weight));
     }
 
@@ -104,7 +127,7 @@ final class SpanCompactor {
                     AttributeValue.of(values.stream().map(each -> compact(each, weight)).toList());
             case AttributeValue.KeyValueListValue(var values) -> AttributeValue.of(compact(values, weight));
             case AttributeValue.BytesValue bytes -> {
-                weight.add(bytes.value().length);
+                weight.add(bytes.length());
                 yield bytes;
             }
             case AttributeValue.BoolValue _, AttributeValue.LongValue _, AttributeValue.DoubleValue _,

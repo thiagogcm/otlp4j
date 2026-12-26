@@ -21,6 +21,7 @@ final class SpanGroups {
 
     private TracesData.@Nullable ScopeSpans lastSource;
     private List<Span> last = List.of();
+    private int count;
 
     /// The spans collected for the resource and scope of `source`, to add more to.
     List<Span> like(TracesData.ResourceSpans resource, TracesData.ScopeSpans source) {
@@ -28,10 +29,18 @@ final class SpanGroups {
         if (source != lastSource) {
             last = groups.computeIfAbsent(new ResourceKey(resource.resource(), resource.schemaUrl()),
                             _ -> new LinkedHashMap<>())
-                    .computeIfAbsent(new ScopeKey(source.scope(), source.schemaUrl()), _ -> new ArrayList<>());
+                    .computeIfAbsent(new ScopeKey(source.scope(), source.schemaUrl()), _ -> {
+                        count++;
+                        return new ArrayList<>();
+                    });
             lastSource = source;
         }
         return last;
+    }
+
+    /// The number of groups so far, each with a resource and a scope of its own.
+    int count() {
+        return count;
     }
 
     TracesData toData() {

@@ -36,21 +36,27 @@ record Arrival(Request request, List<Fragment> fragments) {
     private static final Set<String> HEADERS_OF_ONE_REQUEST =
             Set.of("content-length", "grpc-timeout", "traceparent", "tracestate");
 
-    private static final int FRAGMENT_BYTES = 400;
+    private static final int FRAGMENT_BYTES = 240;
+    private static final int GROUP_BYTES = 160;
 
     private static final class Part {
         final SpanGroups groups = new SpanGroups();
         final SpanCompactor.Weight weight = new SpanCompactor.Weight();
         boolean hasRoot;
+
+        long bytes() {
+            return FRAGMENT_BYTES + GROUP_BYTES * (long) groups.count() + weight.bytes();
+        }
     }
 
     static Arrival of(ConsumeContext context, TracesData data) {
         var compactor = new SpanCompactor();
         var parts = new LinkedHashMap<TraceKey, Part>();
-        for (var resource : data.resourceSpans()) {
-            compactor.compact(resource.resource().attributes(), compactor.request());
-            for (var scope : resource.scopeSpans()) {
-                for (var span : scope.spans()) {
+        for (var resourceSpans : data.resourceSpans()) {
+            var resource = compactor.describe(resourceSpans);
+            for (var scopeSpans : resourceSpans.scopeSpans()) {
+                var scope = compactor.describe(scopeSpans);
+                for (var span : scopeSpans.spans()) {
                     var part = parts.computeIfAbsent(TraceKey.of(span), _ -> new Part());
                     part.groups.like(resource, scope).add(compactor.compact(span, part.weight));
                     part.hasRoot |= span.parentSpanId().isEmpty();
@@ -65,7 +71,7 @@ record Arrival(Request request, List<Fragment> fragments) {
                 new ClientMetadata(headers), context.origins(), compactor.request().bytes());
         var fragments = new ArrayList<Fragment>(parts.size());
         parts.forEach((trace, part) -> fragments.add(new Fragment(
-                request, trace, part.hasRoot, part.groups.toData(), FRAGMENT_BYTES + part.weight.bytes())));
+                request, trace, part.hasRoot, part.groups.toData(), part.bytes())));
         return new Arrival(request, fragments);
     }
 
