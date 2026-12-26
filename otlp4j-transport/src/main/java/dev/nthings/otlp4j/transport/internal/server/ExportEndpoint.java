@@ -1,8 +1,8 @@
 package dev.nthings.otlp4j.transport.internal.server;
 
-import com.google.protobuf.InvalidProtocolBufferException;
 import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.codec.ExportResponses;
+import dev.nthings.otlp4j.codec.InvalidRequestException;
 import dev.nthings.otlp4j.codec.WireEncoding;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.ComponentId;
@@ -128,7 +128,7 @@ final class ExportEndpoint<T extends SignalData> {
             span.carries(payload, body.length);
             result = dispatch(new ConsumeContext(new ClientMetadata(headers), Deadline.after(budget, clock),
                     span.context().stream().toList()), payload, abandoned);
-        } catch (InvalidProtocolBufferException e) {
+        } catch (InvalidRequestException e) {
             malformedRequests.add(1);
             malformed.warn(log).log("receiver {} could not decode a {} request: {}",
                     receiver, signal, e.getMessage());

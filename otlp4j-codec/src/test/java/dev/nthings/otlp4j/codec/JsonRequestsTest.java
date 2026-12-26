@@ -174,7 +174,7 @@ class JsonRequestsTest {
     })
     void refused(String json, String problem) {
         assertThatThrownBy(() -> protobuf(json, io.opentelemetry.proto.trace.v1.ScopeSpans.getDescriptor()))
-                .isInstanceOf(InvalidProtocolBufferException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessage(problem);
     }
 
@@ -183,14 +183,14 @@ class JsonRequestsTest {
     @ValueSource(strings = {"{\"arrayValue\":{\"values\":[", "{\"unknown\":["})
     void endlessNesting(String level) {
         assertThatThrownBy(() -> protobuf(level.repeat(100_000), AnyValue.getDescriptor()))
-                .isInstanceOf(InvalidProtocolBufferException.class);
+                .isInstanceOf(InvalidRequestException.class);
     }
 
-    private static byte[] protobuf(String json, Descriptor type) throws InvalidProtocolBufferException {
-        return JsonRequests.toProtobuf(json.getBytes(StandardCharsets.UTF_8), type).toByteArray();
+    private static byte[] protobuf(String json, Descriptor type) throws InvalidRequestException {
+        return JsonRequests.toProtobuf(json.getBytes(StandardCharsets.UTF_8), MessageTypes.of(type)).toByteArray();
     }
 
-    private static DynamicMessage translate(String json, Descriptor type) throws InvalidProtocolBufferException {
+    private static DynamicMessage translate(String json, Descriptor type) throws Exception {
         return DynamicMessage.parseFrom(type, protobuf(json, type));
     }
 

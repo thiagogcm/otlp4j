@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.codec;
 
-import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.MessageLite;
 import com.google.protobuf.Parser;
 import dev.nthings.otlp4j.core.signal.Signal;
@@ -30,7 +29,7 @@ interface RequestMapper<T extends SignalData, REQ extends MessageLite> {
 
     Parser<REQ> parser();
 
-    Descriptor type();
+    MessageType type();
 
     T toDomain(REQ request);
 

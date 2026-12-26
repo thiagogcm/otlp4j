@@ -1,17 +1,12 @@
 package dev.nthings.otlp4j.codec;
 
-import com.google.protobuf.CodedOutputStream;
-import com.google.protobuf.Descriptors.Descriptor;
-import com.google.protobuf.Descriptors.FieldDescriptor;
-import com.google.protobuf.InvalidProtocolBufferException;
-import com.google.protobuf.WireFormat;
+import dev.nthings.otlp4j.codec.MessageType.Field;
 import java.math.BigDecimal;
 import java.util.Base64;
-import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
@@ -29,14 +24,9 @@ import tools.jackson.core.util.Named;
 /// profile ids are hexadecimal instead of base64, enum values are numbers and never names, fields go by
 /// their lowerCamelCase name only, and unknown fields are ignored.
 ///
-/// The message descriptor drives the translation, so it covers every field of the bundled schemas. The
-/// result is binary because protobuf sets a field that is only known by its descriptor through
-/// reflection, which would have to be declared to a native image for every message.
+/// The [MessageType] drives the translation, so it covers every field that this version knows. The result is
+/// what the same request in binary would have been, so everything behind this has one format to deal with.
 final class JsonRequests {
-
-    /// The `bytes` fields that OTLP/JSON writes in hexadecimal. The specification names the trace and span
-    /// ids. The OpenTelemetry Collector treats the profile id alike.
-    private static final Set<String> HEX_FIELDS = Set.of("traceId", "spanId", "parentSpanId", "profileId");
 
     /// Longer than any way to write a 64-bit integer that a client has a reason to use.
     private static final int MAX_INTEGER_LENGTH = 64;
@@ -51,12 +41,12 @@ final class JsonRequests {
             .recyclerPool(JsonRecyclerPools.sharedStripedArrayPool())
             .build();
 
-    private static final Map<Descriptor, Fields> FIELDS = new ConcurrentHashMap<>();
+    private static final Map<MessageType, Fields> FIELDS = new ConcurrentHashMap<>();
 
     private final JsonParser in;
     private final ProtobufWriter out;
     /// How many bytes the length of the last message in each field took.
-    private final Map<FieldDescriptor, Integer> lengthBytes = new HashMap<>();
+    private final Map<Field, Integer> lengthBytes = new IdentityHashMap<>();
 
     private JsonRequests(JsonParser in, ProtobufWriter out) {
         this.in = in;
@@ -68,8 +58,8 @@ final class JsonRequests {
     /// @param json the message as UTF-8 JSON
     /// @param type the type of the message
     /// @return the message in binary protobuf
-    /// @throws InvalidProtocolBufferException when `json` is not such a message
-    static WireBytes toProtobuf(byte[] json, Descriptor type) throws InvalidProtocolBufferException {
+    /// @throws InvalidRequestException when `json` is not such a message
+    static WireBytes toProtobuf(byte[] json, MessageType type) throws InvalidRequestException {
         // Protobuf takes about half as many bytes as the same message in JSON.
         var out = new ProtobufWriter(json.length / 2);
         try (var in = JSON.createParser(ObjectReadContext.empty(), json)) {
@@ -81,12 +71,12 @@ final class JsonRequests {
                 }
             } catch (JacksonException e) {
                 var location = in.currentLocation();
-                throw new InvalidProtocolBufferException("invalid JSON at line %d, column %d"
+                throw new InvalidRequestException("invalid JSON at line %d, column %d"
                         .formatted(location.getLineNr(), location.getColumnNr()), e);
             } catch (IllegalArgumentException e) {
                 // The path is a JSON Pointer (RFC 6901), which is empty for the document itself.
                 var path = in.streamReadContext().pathAsPointer().toString();
-                throw new InvalidProtocolBufferException(
+                throw new InvalidRequestException(
                         path.isEmpty() ? e.getMessage() : e.getMessage() + " at " + path, e);
             }
         }
@@ -94,7 +84,7 @@ final class JsonRequests {
     }
 
     /// Translates the message that starts at the current token.
-    private void message(Descriptor type) {
+    private void message(MessageType type) {
         expect(JsonToken.START_OBJECT, "an object");
         var fields = FIELDS.computeIfAbsent(type, Fields::of);
         while (true) {
@@ -107,18 +97,18 @@ final class JsonRequests {
                     in.nextToken();
                     in.skipChildren();
                 }
-                default -> field(fields.descriptors().get(match));
+                default -> field(fields.byMatch().get(match));
             }
         }
     }
 
-    private void field(FieldDescriptor field) {
+    private void field(Field field) {
         if (in.currentToken() == JsonToken.VALUE_NULL) {
             // Stands for a field that is not set.
             return;
         }
-        if (!field.isRepeated()) {
-            tag(field, field.getLiteType().getWireType());
+        if (!field.repeated()) {
+            out.varint(field.tag());
             value(field);
             return;
         }
@@ -127,7 +117,7 @@ final class JsonRequests {
             return;
         }
         if (field.isPacked()) {
-            tag(field, WireFormat.WIRETYPE_LENGTH_DELIMITED);
+            out.varint(field.tag());
             withLength(field, () -> {
                 do {
                     value(field);
@@ -135,18 +125,14 @@ final class JsonRequests {
             });
         } else {
             do {
-                tag(field, field.getLiteType().getWireType());
+                out.varint(field.tag());
                 value(field);
             } while (in.nextToken() != JsonToken.END_ARRAY);
         }
     }
 
-    private void tag(FieldDescriptor field, int wireType) {
-        out.varint((long) field.getNumber() << 3 | wireType);
-    }
-
     /// Writes what `content` writes, with its length in front.
-    private void withLength(FieldDescriptor field, Runnable content) {
+    private void withLength(Field field, Runnable content) {
         var expected = lengthBytes.getOrDefault(field, 1);
         var start = out.startMessage(expected);
         content.run();
@@ -156,28 +142,28 @@ final class JsonRequests {
         }
     }
 
-    private void value(FieldDescriptor field) {
-        switch (field.getType()) {
-            case MESSAGE -> withLength(field, () -> message(field.getMessageType()));
+    private void value(Field field) {
+        switch (field.kind()) {
+            case MESSAGE -> withLength(field, () -> message(field.message()));
             case STRING -> {
                 expect(JsonToken.VALUE_STRING, "a string");
                 out.string(in.getStringCharacters(), in.getStringOffset(), in.getStringLength());
             }
-            case BYTES -> out.bytes(HEX_FIELDS.contains(field.getJsonName()) ? hex() : base64());
+            case BYTES -> out.bytes(base64());
+            case ID -> out.bytes(hex());
             case BOOL -> out.varint(bool() ? 1 : 0);
             case DOUBLE -> out.fixed64(Double.doubleToRawLongBits(decimal()));
-            case FLOAT -> out.fixed32(Float.floatToRawIntBits((float) decimal()));
             case ENUM, INT32 -> out.varint(integer(true, 32));
             case INT64 -> out.varint(integer(true, 64));
             case UINT32 -> out.varint(integer(false, 32));
             case UINT64 -> out.varint(integer(false, 64));
-            case SINT32 -> out.varint(CodedOutputStream.encodeZigZag64(integer(true, 32)));
-            case SINT64 -> out.varint(CodedOutputStream.encodeZigZag64(integer(true, 64)));
+            case SINT32 -> {
+                var value = integer(true, 32);
+                out.varint(value << 1 ^ value >> 63);
+            }
             case FIXED32 -> out.fixed32((int) integer(false, 32));
-            case SFIXED32 -> out.fixed32((int) integer(true, 32));
             case FIXED64 -> out.fixed64(integer(false, 64));
             case SFIXED64 -> out.fixed64(integer(true, 64));
-            case GROUP -> throw new IllegalStateException("proto3 has no groups");
         }
     }
 
@@ -271,14 +257,13 @@ final class JsonRequests {
 
     /// The fields of a message type.
     ///
-    /// @param names       matches the JSON name of a field against the bytes of a document, and gives its
-    ///                    index in `descriptors`
-    private record Fields(PropertyNameMatcher names, List<FieldDescriptor> descriptors) {
+    /// @param names   matches the JSON name of a field against the bytes of a document, and gives its index
+    ///                in `byMatch`
+    private record Fields(PropertyNameMatcher names, List<Field> byMatch) {
 
-        static Fields of(Descriptor type) {
-            var descriptors = type.getFields();
-            var names = descriptors.stream().map(FieldDescriptor::getJsonName).map(Named::fromString).toList();
-            return new Fields(JSON.constructNameMatcher(names, false), descriptors);
+        static Fields of(MessageType type) {
+            var names = type.fields().stream().map(Field::name).map(Named::fromString).toList();
+            return new Fields(JSON.constructNameMatcher(names, false), type.fields());
         }
     }
 }

@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.codec;
 
-import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Parser;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
@@ -26,8 +25,8 @@ final class LogsMapper implements RequestMapper<LogsData, ExportLogsServiceReque
     }
 
     @Override
-    public Descriptor type() {
-        return ExportLogsServiceRequest.getDescriptor();
+    public MessageType type() {
+        return OtlpMessages.LOGS;
     }
 
     @Override

@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.codec;
 
-import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Parser;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
@@ -32,8 +31,8 @@ final class MetricsMapper implements RequestMapper<MetricsData, ExportMetricsSer
     }
 
     @Override
-    public Descriptor type() {
-        return ExportMetricsServiceRequest.getDescriptor();
+    public MessageType type() {
+        return OtlpMessages.METRICS;
     }
 
     @Override

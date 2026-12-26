@@ -16,20 +16,24 @@ public final class ExportRequests {
     /// Reads a received request. Its payload is sent on with every field the sender wrote, unless a component
     /// changes its data.
     ///
-    /// @throws InvalidProtocolBufferException when `request` is not an export request of `signal` in `encoding`
+    /// @throws InvalidRequestException when `request` is not an export request of `signal` in `encoding`
     public static <T extends SignalData> Payload<T> decode(Signal<T> signal, byte[] request, WireEncoding encoding)
-            throws InvalidProtocolBufferException {
+            throws InvalidRequestException {
         return decode(RequestMapper.of(signal), request, encoding);
     }
 
     private static <T extends SignalData, REQ extends MessageLite> Payload<T> decode(
-            RequestMapper<T, REQ> mapper, byte[] request, WireEncoding encoding) throws InvalidProtocolBufferException {
+            RequestMapper<T, REQ> mapper, byte[] request, WireEncoding encoding) throws InvalidRequestException {
         var protobuf = switch (encoding) {
             case PROTOBUF -> WireBytes.of(request);
             case JSON -> JsonRequests.toProtobuf(request, mapper.type());
         };
-        return new ProtoRequestPayload<>(
-                mapper, mapper.parser().parseFrom(protobuf.array(), protobuf.offset(), protobuf.size()));
+        try {
+            return new ProtoRequestPayload<>(
+                    mapper, mapper.parser().parseFrom(protobuf.array(), protobuf.offset(), protobuf.size()));
+        } catch (InvalidProtocolBufferException e) {
+            throw new InvalidRequestException(e.getMessage(), e);
+        }
     }
 
     /// The payload held as its encoded request alone, so that sending it again costs no encoding.

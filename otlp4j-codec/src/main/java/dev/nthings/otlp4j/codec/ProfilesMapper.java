@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.codec;
 
-import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Parser;
 import com.google.protobuf.UnsafeByteOperations;
 import dev.nthings.otlp4j.core.signal.Signal;
@@ -31,8 +30,8 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
     }
 
     @Override
-    public Descriptor type() {
-        return ExportProfilesServiceRequest.getDescriptor();
+    public MessageType type() {
+        return OtlpMessages.PROFILES;
     }
 
     @Override
