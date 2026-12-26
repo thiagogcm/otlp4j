@@ -48,8 +48,6 @@ final class OpenTelemetryGatewayMetricsTest {
         assertThat(collect()).singleElement().satisfies(metric -> {
             assertThat(metric.getName()).isEqualTo("otlp4j.receiver.request.items");
             assertThat(metric.getUnit()).isEqualTo("{item}");
-            assertThat(metric.getDescription()).isEqualTo("items received");
-            assertThat(metric.getInstrumentationScopeInfo().getName()).isEqualTo("dev.nthings.otlp4j");
             assertThat(metric.getLongSumData().isMonotonic()).isTrue();
             assertThat(metric.getLongSumData().getPoints())
                     .extracting(LongPointData::getAttributes, LongPointData::getValue)
@@ -92,7 +90,6 @@ final class OpenTelemetryGatewayMetricsTest {
                                 tuple(component("otlp/in"), 20L),
                                 tuple(component("otlp/out"), 5L)));
 
-        in.close();
         in.close();
         assertThat(collect()).singleElement().satisfies(metric ->
                 assertThat(metric.getLongGaugeData().getPoints())

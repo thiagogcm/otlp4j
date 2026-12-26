@@ -23,68 +23,66 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /// The merged result of a fan-out tells the sender the worst any peer did with its payload.
 class FanOutConsumerTest {
 
-    private static final Payload<TracesData> BATCH = Payload.of(TracesData.of(Resource.EMPTY, InstrumentationScope.of("lib"), List.of(Span.builder().name("s").build())));
+    private static final Payload<TracesData> BATCH = Payload.of(TracesData.of(
+            Resource.EMPTY, InstrumentationScope.of("lib"), List.of(Span.builder().name("s").build())));
 
-    @Test
-    @DisplayName("a merge of all-accepted peers is accepted")
-    void allAccepted() {
-        var merged = FanOutConsumer.merge(List.of(
-                DeliveryResult.accepted(), DeliveryResult.accepted()));
-        assertThat(merged).isInstanceOf(Accepted.class);
+    /// What the sender hears when each peer gives one of `answers`.
+    private static DeliveryResult merged(DeliveryResult... answers) throws InterruptedException {
+        var peers = Stream.of(answers).<Downstream<TracesData>>map(answer -> (_, _) -> answer).toList();
+        return new FanOutConsumer<>(peers).consume(ConsumeContext.defaults(), BATCH);
     }
 
     @Test
-    @DisplayName("a merge reports the worst-case partial count and concatenates messages")
-    void partials() {
-        var merged = (Partial) FanOutConsumer.merge(List.of(
+    @DisplayName("a merge reports the worst-case partial count and what every peer said")
+    void partials() throws InterruptedException {
+        var merged = (Partial) merged(
                 DeliveryResult.accepted(),
-                DeliveryResult.partial(2, "a"),
-                DeliveryResult.partial(5, "b")));
+                DeliveryResult.partial(2, "disk full"),
+                DeliveryResult.partial(5, "bad span"));
         assertThat(merged.rejectedItems()).isEqualTo(5);
-        assertThat(merged.message()).isEqualTo("a; b");
+        assertThat(merged.message()).contains("disk full", "bad span");
     }
 
     @Test
     @DisplayName("a retryable merge carries the longest retryAfter")
-    void retryable() {
+    void retryable() throws InterruptedException {
         var shortHint = DeliveryResult.throttled(Duration.ofSeconds(1), "one");
         var longHint = DeliveryResult.throttled(Duration.ofSeconds(3), "two");
-        var merged = (Rejected) FanOutConsumer.merge(List.of(shortHint, longHint));
+        var merged = (Rejected) merged(shortHint, longHint);
         assertThat(merged.disposition()).isEqualTo(Disposition.RETRYABLE);
         assertThat(merged.retryAfter()).isEqualTo(Duration.ofSeconds(3));
-        assertThat(merged.message()).isEqualTo("one; two");
     }
 
     @Test
     @DisplayName("a permanent peer makes the merge permanent, and drops the hint")
-    void permanentDominates() {
+    void permanentDominates() throws InterruptedException {
         var cause = new RuntimeException("perm cause");
         var retryable = DeliveryResult.throttled(Duration.ofSeconds(5), "retry");
         var permanent = DeliveryResult.permanent("nope", cause);
-        var merged = (Rejected) FanOutConsumer.merge(List.of(retryable, permanent));
+        var merged = (Rejected) merged(retryable, permanent);
         assertThat(merged.disposition()).isEqualTo(Disposition.PERMANENT);
         assertThat(merged.retryAfter()).isNull();
+        // The permanent peer forced the disposition, so its cause is the one carried, even though a retryable peer
+        // came first in the list.
         assertThat(merged.cause()).isSameAs(cause);
-        // The permanent peer forced the disposition, so its reason and cause are the ones carried, even though a
-        // retryable peer came first in the list.
-        assertThat(merged.reason()).isEqualTo(permanent.reason());
     }
 
     @Test
     @DisplayName("a merge invites the sender to divide the payload only when no peer has accepted it")
-    void tooLarge() {
+    void tooLarge() throws InterruptedException {
         var tooLarge = DeliveryResult.tooLarge("too large");
-        var refused = (Rejected) FanOutConsumer.merge(List.of(tooLarge, DeliveryResult.retryable("full")));
+        var refused = (Rejected) merged(tooLarge, DeliveryResult.retryable("full"));
         assertThat(refused.disposition()).isEqualTo(Disposition.PERMANENT);
         assertThat(refused.reason()).isEqualTo(DeliveryReason.TOO_LARGE);
 
-        var acceptedByOne = (Rejected) FanOutConsumer.merge(List.of(tooLarge, DeliveryResult.accepted()));
+        var acceptedByOne = (Rejected) merged(tooLarge, DeliveryResult.accepted());
         assertThat(acceptedByOne.disposition()).isEqualTo(Disposition.PERMANENT);
         assertThat(acceptedByOne.reason()).isEqualTo(DeliveryReason.LOCAL_FAILURE);
     }

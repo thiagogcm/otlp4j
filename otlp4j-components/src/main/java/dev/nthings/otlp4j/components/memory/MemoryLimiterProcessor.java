@@ -28,7 +28,7 @@ final class MemoryLimiterProcessor<T extends SignalData> implements Processor<T>
     private final ComponentId id;
     private final Signal<T> signal;
     private final MemoryLimiter settings;
-    private final LongSupplier usedBytes;
+    private final LongSupplier usedBytes = HeapGauge.retainedBytes();
     private final Downstream<T> next;
     private final ScheduledExecutorService timer;
 
@@ -37,12 +37,11 @@ final class MemoryLimiterProcessor<T extends SignalData> implements Processor<T>
     private volatile boolean exceeded;
     private volatile boolean closed;
 
-    MemoryLimiterProcessor(ComponentContext ctx, Signal<T> signal, MemoryLimiter settings,
-            LongSupplier usedBytes, Downstream<T> next) {
+    MemoryLimiterProcessor(
+            ComponentContext ctx, Signal<T> signal, MemoryLimiter settings, Downstream<T> next) {
         this.id = ctx.id();
         this.signal = signal;
         this.settings = settings;
-        this.usedBytes = usedBytes;
         this.next = next;
         this.refused = ctx.metrics().counter("otlp4j.processor.refused.items", "{item}",
                 "items a processor refused to its sender", GatewayMetrics.attributes(id, signal));
@@ -66,7 +65,7 @@ final class MemoryLimiterProcessor<T extends SignalData> implements Processor<T>
         }
     }
 
-    void measure() {
+    private void measure() {
         var used = usedBytes.getAsLong();
         var exceeds = used >= settings.limitBytes();
         if (exceeds != exceeded) {

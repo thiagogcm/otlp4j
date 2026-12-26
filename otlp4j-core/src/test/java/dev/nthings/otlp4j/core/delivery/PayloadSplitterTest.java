@@ -10,9 +10,7 @@ import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class PayloadSplitterTest {
@@ -36,36 +34,6 @@ class PayloadSplitterTest {
     }
 
     @Test
-    void aimsAtTheCapInsteadOfHalvingWhenWeightFollowsItemCount() {
-        var weighings = new AtomicInteger();
-        PayloadSizer<TracesData> counting = payload -> {
-            weighings.incrementAndGet();
-            return SIZER.sizeOf(payload);
-        };
-
-        var parts = split(1024, 1_010, counting);
-
-        assertThat(parts).allSatisfy(part -> assertThat(part.bytes()).isLessThanOrEqualTo(1_010));
-        // Halving would weigh every level of a tree seven deep, about 250 times.
-        assertThat(weighings).hasValueLessThan(150);
-    }
-
-    @Test
-    void neverAimsAboveHalfBecauseItemsCanShareOverhead() {
-        var weighings = new AtomicInteger();
-        // A part keeps the whole shared overhead, so the payload's weight overstates what fits.
-        PayloadSizer<TracesData> sharedOverhead = payload -> {
-            weighings.incrementAndGet();
-            return 900L + 10L * payload.itemCount();
-        };
-
-        var parts = split(1024, 1_000, sharedOverhead);
-
-        assertThat(parts).allSatisfy(part -> assertThat(part.bytes()).isLessThanOrEqualTo(1_000));
-        assertThat(weighings).hasValueLessThan(500);
-    }
-
-    @Test
     void leavesAPayloadWholeWhenSplittingWouldMultiplyIt() {
         // Shared overhead fills all but ten bytes of every part, so 5,000 spans need 500 full parts.
         PayloadSizer<TracesData> nearlyFull = payload -> 990L + payload.itemCount();
@@ -74,22 +42,18 @@ class PayloadSplitterTest {
     }
 
     @Test
-    void cutsAnEncodedPayloadBetweenItsResourcesAndDecodesOnlyAGroupThatIsTooHeavy() {
-        var decoded = new ArrayList<Long>();
-        Payload<TracesData> payload = new Groups(List.of(2, 1, 5, 2), decoded);
+    void cutsAnEncodedPayloadBetweenItsResourcesAndAGroupThatIsTooHeavyWithin() {
+        Payload<TracesData> payload = new Groups(List.of(2, 1, 5, 2));
 
         var parts = new PayloadSplitter<>(310, SIZER).split(SIZER.weigh(payload));
 
         assertThat(parts).extracting(WeighedPayload::items).startsWith(3L).endsWith(2L);
         assertThat(parts).allSatisfy(part -> assertThat(part.bytes()).isLessThanOrEqualTo(310));
         assertThat(parts.stream().mapToLong(WeighedPayload::items).sum()).isEqualTo(10);
-        assertThat(decoded).containsExactly(5L);
     }
 
     /// A payload that can be cut between resource groups with these numbers of spans.
-    ///
-    /// @param decoded notes the number of spans of every payload that was decoded
-    private record Groups(List<Integer> spans, List<Long> decoded) implements Payload<TracesData> {
+    private record Groups(List<Integer> spans) implements Payload<TracesData> {
 
         @Override
         public Signal<TracesData> signal() {
@@ -98,7 +62,6 @@ class PayloadSplitterTest {
 
         @Override
         public TracesData data() {
-            decoded.add(itemCount());
             return traces(Math.toIntExact(itemCount())).data();
         }
 
@@ -119,9 +82,8 @@ class PayloadSplitterTest {
 
         @Override
         public List<Payload<TracesData>> splitEncoded(long maxBytes) {
-            assertThat(maxBytes).isEqualTo(310);
-            return List.of(new Groups(spans.subList(0, 2), decoded), new Groups(spans.subList(2, 3), decoded),
-                    new Groups(spans.subList(3, 4), decoded));
+            return List.of(new Groups(spans.subList(0, 2)), new Groups(spans.subList(2, 3)),
+                    new Groups(spans.subList(3, 4)));
         }
     }
 

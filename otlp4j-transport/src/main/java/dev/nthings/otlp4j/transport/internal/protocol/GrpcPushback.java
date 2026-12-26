@@ -16,10 +16,10 @@ import org.jspecify.annotations.Nullable;
 /// - `grpc-retry-pushback-ms` carries milliseconds. A negative value means "do not retry".
 public final class GrpcPushback {
 
-    public static final Metadata.Key<String> PUSHBACK_MS =
+    private static final Metadata.Key<String> PUSHBACK_MS =
             Metadata.Key.of("grpc-retry-pushback-ms", Metadata.ASCII_STRING_MARSHALLER);
 
-    public static final Metadata.Key<byte[]> STATUS_DETAILS =
+    private static final Metadata.Key<byte[]> STATUS_DETAILS =
             Metadata.Key.of("grpc-status-details-bin", Metadata.BINARY_BYTE_MARSHALLER);
 
     private GrpcPushback() {}

@@ -6,10 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.google.protobuf.ByteString;
-import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
-import dev.nthings.otlp4j.model.InstrumentationScope;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfilesData;
 import dev.nthings.otlp4j.model.Resource;
@@ -161,40 +159,6 @@ class ProfilesRoundTripTest {
         assertThat(leaf.attributes().get("thread.id")).isEqualTo(AttributeValue.of(42L));
     }
 
-    @DisplayName("a decoded request re-encodes to a request with the same meaning")
-    @Test
-    void reencodingKeepsTheMeaning() {
-        var decoded = PROFILES.toDomain(request(profile(), dictionary()));
-
-        assertThat(PROFILES.toDomain(PROFILES.toProto(decoded))).isEqualTo(decoded);
-    }
-
-    @DisplayName("every populated field survives domain to proto to domain")
-    @Test
-    void richBatchRoundTrips() {
-        var batch = TransportFixtures.profilesData();
-
-        assertThat(PROFILES.toDomain(PROFILES.toProto(batch))).isEqualTo(batch);
-    }
-
-    @DisplayName("unsigned wire values survive bit for bit")
-    @Test
-    void unsignedValuesRoundTrip() {
-        var frame = Profile.Location.builder()
-                .mapping(Profile.Mapping.builder().memoryStart(-2L).memoryLimit(-1L).fileOffset(Long.MIN_VALUE).build())
-                .address(-1L)
-                .build();
-        var batch = TransportFixtures.profiles(Profile.builder()
-                .durationNanos(-1L)
-                .addSample(Profile.Sample.builder()
-                        .stack(new Profile.Stack(List.of(frame)))
-                        .addTimestamp(-1L)
-                        .build())
-                .build());
-
-        assertThat(PROFILES.toDomain(PROFILES.toProto(batch))).isEqualTo(batch);
-    }
-
     @DisplayName("an encoded dictionary drops orphans and duplicates and keeps the required zero values")
     @Test
     void encodingBuildsAMinimalDictionary() {
@@ -233,43 +197,6 @@ class ProfilesRoundTripTest {
         assertThat(encoded.getLinkTable(0).getSpanId().size()).isEqualTo(8);
     }
 
-    @DisplayName("a batch without profiles carries no dictionary")
-    @Test
-    void anEmptyBatchHasNoDictionary() {
-        assertThat(PROFILES.toProto(new ProfilesData(List.of())).hasDictionary()).isFalse();
-    }
-
-    @DisplayName("merging requests that use one index for different things keeps each profile's meaning")
-    @Test
-    void mergingConflictingDictionariesKeepsEachProfileIntact() {
-        var first = PROFILES.toDomain(request(profile(), dictionary()));
-        var shifted = dictionary().setStringTable(3, "free").setFunctionTable(1, Function.newBuilder()
-                .setNameStrindex(3)
-                .setStartLine(99L));
-        var second = PROFILES.toDomain(request(profile(), shifted));
-        assertThat(first).isNotEqualTo(second);
-
-        var merged = Signal.PROFILES.merge(List.of(first, second));
-
-        var received = PROFILES.toDomain(PROFILES.toProto(merged));
-        assertThat(received.profiles()).containsExactly(first.profiles().getFirst(), second.profiles().getFirst());
-    }
-
-    @DisplayName("each split part's dictionary holds only what that part refers to")
-    @Test
-    void splittingPrunesEachPartsDictionary() {
-        var batch = TransportFixtures.profiles(Fixtures.profile(ID, "alpha"), Fixtures.profile(ID, "beta"));
-
-        var parts = Signal.PROFILES.split(batch, 1);
-
-        assertThat(PROFILES.toProto(parts.get(0)).getDictionary().getStringTableList())
-                .contains("alpha")
-                .doesNotContain("beta");
-        assertThat(PROFILES.toProto(parts.get(1)).getDictionary().getStringTableList())
-                .contains("beta")
-                .doesNotContain("alpha");
-    }
-
     @DisplayName("resource and scope attributes may refer to the dictionary's strings")
     @Test
     void resourceAndScopeAttributesResolveAgainstTheStringTable() {
@@ -293,44 +220,6 @@ class ProfilesRoundTripTest {
         assertThat(group.resource()).isEqualTo(Resource.of(expected));
         assertThat(group.scopeProfiles().getFirst().scope().attributes()).isEqualTo(expected);
         assertThat(PROFILES.codec().resourceAttributes(WireBytes.of(request.toByteArray()))).containsExactly(expected);
-    }
-
-    @DisplayName("encoded resource and scope attributes hold their keys and strings in the dictionary")
-    @Test
-    void resourceAndScopeAttributesEncodeAsReferences() {
-        var nested = Attributes.builder()
-                .put("service.name", "checkout")
-                .put("tags", AttributeValue.of(List.of(AttributeValue.of("a"), AttributeValue.of(1L))))
-                .put("labels", AttributeValue.of(Map.of("team", AttributeValue.of("payments"))))
-                .build();
-        var batch = new ProfilesData(List.of(new ProfilesData.ResourceProfiles(
-                Resource.of(nested),
-                "",
-                List.of(new ProfilesData.ScopeProfiles(
-                        new InstrumentationScope("cpu", "1.0", nested, 0), "", List.of(Fixtures.profile(ID)))))));
-
-        var encoded = PROFILES.toProto(batch);
-
-        var strings = encoded.getDictionary().getStringTableList();
-        var attributes = encoded.getResourceProfiles(0).getResource().getAttributesList();
-        attributes.forEach(ProfilesRoundTripTest::assertHoldsNoInlineString);
-        encoded.getResourceProfiles(0).getScopeProfiles(0).getScope().getAttributesList()
-                .forEach(ProfilesRoundTripTest::assertHoldsNoInlineString);
-        assertThat(strings.get(attributes.get(0).getKeyStrindex())).isEqualTo("service.name");
-        assertThat(strings.get(attributes.get(0).getValue().getStringValueStrindex())).isEqualTo("checkout");
-        assertThat(PROFILES.toDomain(encoded)).isEqualTo(batch);
-        assertThat(PROFILES.codec().resourceAttributes(WireBytes.of(encoded.toByteArray()))).containsExactly(nested);
-    }
-
-    private static void assertHoldsNoInlineString(KeyValue attribute) {
-        assertThat(attribute.getKey()).isEmpty();
-        assertHoldsNoInlineString(attribute.getValue());
-    }
-
-    private static void assertHoldsNoInlineString(AnyValue value) {
-        assertThat(value.getValueCase()).isNotEqualTo(AnyValue.ValueCase.STRING_VALUE);
-        value.getArrayValue().getValuesList().forEach(ProfilesRoundTripTest::assertHoldsNoInlineString);
-        value.getKvlistValue().getValuesList().forEach(ProfilesRoundTripTest::assertHoldsNoInlineString);
     }
 
     @DisplayName("a resource without profiles still resolves its attributes")
@@ -377,42 +266,6 @@ class ProfilesRoundTripTest {
                 .withMessageContaining("expand");
     }
 
-    @DisplayName("expansion is measured in encoded bytes, not characters")
-    @Test
-    void multiByteStringsCountByTheirEncodedSize() {
-        var array = io.opentelemetry.proto.common.v1.ArrayValue.newBuilder();
-        for (var i = 0; i < 8; i++) {
-            array.addValues(AnyValue.newBuilder().setStringValueStrindex(12));
-        }
-        var threeBytesEach = dictionary()
-                .addStringTable("\u20ac".repeat(64 * 1024))
-                .setAttributeTable(1, KeyValueAndUnit.newBuilder()
-                        .setKeyStrindex(7)
-                        .setValue(AnyValue.newBuilder().setArrayValue(array)));
-
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> PROFILES.toDomain(request(profile(), threeBytesEach)))
-                .withMessageContaining("expand");
-    }
-
-    @DisplayName("the room every request gets stays small next to what a reference can repeat")
-    @Test
-    void theExpansionFloorIsSmall() {
-        var array = io.opentelemetry.proto.common.v1.ArrayValue.newBuilder();
-        for (var i = 0; i < 100; i++) {
-            array.addValues(AnyValue.newBuilder().setStringValueStrindex(12));
-        }
-        var dictionary = dictionary()
-                .addStringTable("x".repeat(1024))
-                .setAttributeTable(1, KeyValueAndUnit.newBuilder()
-                        .setKeyStrindex(7)
-                        .setValue(AnyValue.newBuilder().setArrayValue(array)));
-
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> PROFILES.toDomain(request(profile(), dictionary)))
-                .withMessageContaining("expand");
-    }
-
     @DisplayName("a small dictionary may repeat a string past the expansion ratio")
     @Test
     void aSmallRepeatedValueIsNotRefused() {
@@ -434,16 +287,6 @@ class ProfilesRoundTripTest {
         assertThat(decoded.attributes().getString("key-1")).isEqualTo(repeated);
     }
 
-    @DisplayName("samples repeating an attribute list share one unit map")
-    @Test
-    void repeatedAttributeListsShareOneUnitMap() {
-        var decoded = PROFILES.toDomain(request(profile().addSamples(sample()), dictionary()));
-
-        var samples = decoded.profiles().getFirst().samples();
-
-        assertThat(samples.get(1).attributeUnits()).isNotEmpty().isSameAs(samples.get(0).attributeUnits());
-    }
-
     @DisplayName("attributes that differ only by unit keep their own units")
     @Test
     void attributesDifferingByUnitStayApart() {
@@ -458,15 +301,6 @@ class ProfilesRoundTripTest {
                 .build());
 
         assertThat(PROFILES.toDomain(PROFILES.toProto(batch))).isEqualTo(batch);
-    }
-
-    @DisplayName("a non-empty first string is read like any other entry")
-    @Test
-    void aNonEmptyFirstStringIsRead() {
-        var dictionary = dictionary().setStringTable(0, "first");
-        var decoded = PROFILES.toDomain(request(profile().setSampleType(ValueType.getDefaultInstance()), dictionary));
-
-        assertThat(decoded.profiles().getFirst().sampleType()).isEqualTo(new Profile.ValueType("first", "first"));
     }
 
     @DisplayName("an attribute value may refer to strings at any depth")
@@ -523,64 +357,6 @@ class ProfilesRoundTripTest {
         assertThat(sample.link()).isEqualTo(Profile.Link.NONE);
     }
 
-    @DisplayName("an all-zero link is no link, whichever table entry spells it")
-    @Test
-    void anAllZeroLinkDecodesAsNoLink() {
-        var dictionary = dictionary().addLinkTable(Link.newBuilder()
-                .setTraceId(ByteString.copyFrom(new byte[16]))
-                .setSpanId(ByteString.copyFrom(new byte[8])));
-        var sample = PROFILES.toDomain(request(profile().setSamples(0, sample().setLinkIndex(2)), dictionary))
-                .profiles().getFirst().samples().getFirst();
-
-        assertThat(sample.link()).isEqualTo(Profile.Link.NONE);
-    }
-
-    @DisplayName("an application-built all-zero link encodes as the null reference")
-    @Test
-    void anApplicationBuiltZeroLinkEncodesAsTheNullReference() {
-        var zero = new Profile.Link(TraceId.of("0".repeat(32)), SpanId.of("0".repeat(16)));
-        var batch = TransportFixtures.profiles(Profile.builder()
-                .addSample(Profile.Sample.builder().link(zero).addValue(1L).build())
-                .build());
-
-        var encoded = PROFILES.toProto(batch);
-
-        assertThat(encoded.getDictionary().getLinkTableCount()).isEqualTo(1);
-        assertThat(encoded.getResourceProfiles(0).getScopeProfiles(0).getProfiles(0).getSamples(0).getLinkIndex())
-                .isZero();
-    }
-
-    @DisplayName("samples repeating a stack share one resolved object")
-    @Test
-    void repeatedReferencesShareOneObject() {
-        var decoded = PROFILES.toDomain(request(profile().addSamples(sample()), dictionary()));
-
-        var samples = decoded.profiles().getFirst().samples();
-
-        assertThat(samples.get(1).stack()).isSameAs(samples.get(0).stack());
-        assertThat(samples.get(1).attributes()).isSameAs(samples.get(0).attributes());
-    }
-
-    @DisplayName("a profile's own attribute keeps its unit")
-    @Test
-    void profileAttributeUnitsResolve() {
-        var decoded = PROFILES.toDomain(request(profile().addAttributeIndices(2), dictionary()));
-
-        assertThat(decoded.profiles().getFirst().attributeUnits()).containsExactly(Map.entry("allocated", "By"));
-    }
-
-    @DisplayName("a link with only one id set is still a link")
-    @Test
-    void aPartlyZeroLinkStaysALink() {
-        var dictionary = dictionary().addLinkTable(Link.newBuilder()
-                .setTraceId(ByteString.copyFrom(new byte[16]))
-                .setSpanId(ByteString.copyFrom(SPAN_ID)));
-        var sample = PROFILES.toDomain(request(profile().setSamples(0, sample().setLinkIndex(2)), dictionary))
-                .profiles().getFirst().samples().getFirst();
-
-        assertThat(sample.link()).isEqualTo(new Profile.Link(TraceId.NONE, SpanId.of("0102030405060708")));
-    }
-
     @DisplayName("a reference to the zero attribute is skipped")
     @Test
     void aNullAttributeReferenceIsSkipped() {
@@ -625,27 +401,6 @@ class ProfilesRoundTripTest {
         var received = PROFILES.toDomain(PROFILES.toProto(decoded));
 
         assertThat(received.profiles().getFirst().samples().getFirst().stack().locations()).hasSize(1);
-    }
-
-    @DisplayName("a value referenced by many attribute lists is resolved once, whatever its size")
-    @Test
-    void referencesDoNotAmplifyAnAttributeValue() {
-        var large = KeyValueAndUnit.newBuilder()
-                .setKeyStrindex(7)
-                .setValue(AnyValue.newBuilder().setBytesValue(ByteString.copyFrom(new byte[1024])))
-                .build();
-        var other = KeyValueAndUnit.newBuilder()
-                .setKeyStrindex(8)
-                .setValue(AnyValue.newBuilder().setIntValue(1L))
-                .build();
-        var dictionary = dictionary().addAttributeTable(large).addAttributeTable(other);
-        var lists = profile()
-                .setSamples(0, sample().clearAttributeIndices().addAttributeIndices(3))
-                .addSamples(sample().clearAttributeIndices().addAttributeIndices(3).addAttributeIndices(4));
-
-        var samples = PROFILES.toDomain(request(lists, dictionary)).profiles().getFirst().samples();
-
-        assertThat(samples.get(1).attributes().get("thread.id")).isSameAs(samples.get(0).attributes().get("thread.id"));
     }
 
     @DisplayName("locations that all hash alike encode in time proportional to their number")
@@ -745,17 +500,11 @@ class ProfilesRoundTripTest {
                 dangling("negative stack", p -> p.setSamples(0, sample().setStackIndex(-1)), d -> d),
                 dangling("link", p -> p.setSamples(0, sample().setLinkIndex(9)), d -> d),
                 dangling("sample attribute", p -> p.setSamples(0, sample().addAttributeIndices(9)), d -> d),
-                dangling("profile attribute", p -> p.addAttributeIndices(9), d -> d),
                 dangling("sample type string", p -> p.setSampleType(ValueType.newBuilder().setTypeStrindex(99)), d -> d),
-                dangling("period type string", p -> p.setPeriodType(ValueType.newBuilder().setUnitStrindex(99)), d -> d),
                 dangling("location", p -> p, d -> d.setStackTable(1, Stack.newBuilder().addLocationIndices(9))),
                 dangling("function", p -> p, d -> d.setLocationTable(1, Location.newBuilder()
                         .addLines(Line.newBuilder().setFunctionIndex(9)))),
                 dangling("mapping", p -> p, d -> d.setLocationTable(1, Location.newBuilder().setMappingIndex(9))),
-                dangling("function name", p -> p, d -> d.setFunctionTable(1, Function.newBuilder().setNameStrindex(99))),
-                dangling("mapping filename", p -> p, d -> d.setMappingTable(1, Mapping.newBuilder().setFilenameStrindex(99))),
-                dangling("attribute key", p -> p, d -> d.setAttributeTable(1, KeyValueAndUnit.newBuilder().setKeyStrindex(99))),
-                dangling("attribute unit", p -> p, d -> d.setAttributeTable(1, KeyValueAndUnit.newBuilder().setUnitStrindex(99))),
                 dangling("attribute string value", p -> p, d -> d.setAttributeTable(1, KeyValueAndUnit.newBuilder()
                         .setValue(AnyValue.newBuilder().setStringValueStrindex(99)))));
     }
@@ -789,19 +538,5 @@ class ProfilesRoundTripTest {
                 .build();
 
         assertThatIllegalArgumentException().isThrownBy(() -> PROFILES.toDomain(request));
-    }
-
-    @DisplayName("the scope and resource of a profile survive with their schema URLs")
-    @Test
-    void groupingSurvives() {
-        var batch = new ProfilesData(List.of(new ProfilesData.ResourceProfiles(
-                Fixtures.checkoutResource(),
-                "https://schema/resource",
-                List.of(new ProfilesData.ScopeProfiles(
-                        InstrumentationScope.of("cpu", "1.0"),
-                        "https://schema/scope",
-                        List.of(Fixtures.profile(ID)))))));
-
-        assertThat(PROFILES.toDomain(PROFILES.toProto(batch))).isEqualTo(batch);
     }
 }

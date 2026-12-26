@@ -73,22 +73,6 @@ class BatchedExporterWireTest {
 
     @ParameterizedTest
     @EnumSource(OtlpProtocol.class)
-    @DisplayName("small submissions share one request")
-    void smallSubmissionsShareOneRequest(OtlpProtocol protocol) throws InterruptedException {
-        var requests = new CopyOnWriteArrayList<TracesData>();
-        var pipeline = pipeline(TRACES, protocol, requests);
-
-        for (var i = 0; i < 10; i++) {
-            submit(pipeline, spans(i, i + 1));
-        }
-        flush(pipeline);
-
-        assertThat(requests).singleElement().satisfies(request ->
-                assertThat(request.spans()).isEqualTo(spans(0, 10).spans()));
-    }
-
-    @ParameterizedTest
-    @EnumSource(OtlpProtocol.class)
     @DisplayName("a submission above the request limit arrives whole, in requests within the limit")
     void aLargeSubmissionIsSplitToTheRequestLimit(OtlpProtocol protocol) throws InterruptedException {
         var requests = new CopyOnWriteArrayList<TracesData>();

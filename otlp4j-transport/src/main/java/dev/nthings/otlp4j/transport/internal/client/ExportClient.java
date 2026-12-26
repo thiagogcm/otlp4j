@@ -63,11 +63,6 @@ public final class ExportClient {
         }
     }
 
-    /// Whether the client has started and shutdown has not begun.
-    public synchronized boolean isStarted() {
-        return wire != null && !closing;
-    }
-
     /// Exports one payload and waits for the outcome, within the deadline of `context` or the total timeout, whichever
     /// is shorter. Every failure is a typed result, except the use of an exporter that was never started.
     ///

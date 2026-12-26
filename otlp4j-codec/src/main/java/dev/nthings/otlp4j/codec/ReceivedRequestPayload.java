@@ -59,8 +59,4 @@ final class ReceivedRequestPayload<T extends SignalData> implements Payload<T> {
     EncodedRequestPayload<T> encoded() {
         return encoded;
     }
-
-    boolean isDecoded() {
-        return data.isComputed();
-    }
 }

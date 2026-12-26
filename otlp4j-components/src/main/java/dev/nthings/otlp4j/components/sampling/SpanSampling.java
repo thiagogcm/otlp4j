@@ -18,7 +18,7 @@ final class SpanSampling {
 
     /// The number that decides about the trace of a span: the one its trace state carries for this, or else the last 56
     /// bits of the trace id. A span without a trace id is always kept, because nothing tells what belongs with it.
-    static long randomness(Span span) {
+    private static long randomness(Span span) {
         return randomness(span, OtelTraceState.parse(span.traceState()));
     }
 

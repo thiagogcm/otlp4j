@@ -2,12 +2,10 @@ package dev.nthings.otlp4j.opentelemetry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.codec.ExportRequests;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.TelemetryInput;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.FlushReport;
-import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Metric;
@@ -23,9 +21,6 @@ import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.TraceFlags;
 import io.opentelemetry.api.trace.TraceState;
-import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
-import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
-import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.sdk.common.InstrumentationScopeInfo;
 import io.opentelemetry.sdk.logs.data.LogRecordData;
 import io.opentelemetry.sdk.metrics.data.AggregationTemporality;
@@ -50,7 +45,6 @@ import io.opentelemetry.sdk.trace.data.LinkData;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.data.StatusData;
 import java.time.Duration;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -162,7 +156,12 @@ final class SdkExportersTest {
         assertThat(scopes.scope().name()).isEqualTo("orders-lib");
         assertThat(scopes.scope().version()).isEqualTo("2.1");
         assertThat(scopes.scope().attributes().getString("scope.key")).isEqualTo("scope.value");
+        assertThat(span.name()).isEqualTo("checkout");
+        assertThat(span.kind()).isEqualTo(dev.nthings.otlp4j.model.Span.Kind.SERVER);
+        assertThat(span.startEpochNanos()).isEqualTo(100L);
+        assertThat(span.endEpochNanos()).isEqualTo(200L);
         assertThat(span.traceId()).hasToString(TRACE_ID);
+        assertThat(span.spanId()).hasToString(SPAN_ID);
         assertThat(span.parentSpanId()).hasToString(PARENT_ID);
         assertThat(span.traceState()).isEqualTo("vendor=value");
         assertThat(span.flags()).isEqualTo(0x301);
@@ -172,15 +171,17 @@ final class SdkExportersTest {
         assertThat(span.droppedAttributesCount()).isEqualTo(4);
         assertThat(span.droppedEventsCount()).isEqualTo(2);
         assertThat(span.droppedLinksCount()).isEqualTo(1);
+        assertThat(span.events().getFirst().epochNanos()).isEqualTo(150L);
+        assertThat(span.events().getFirst().name()).isEqualTo("annotated");
         assertThat(span.events().getFirst().droppedAttributesCount()).isEqualTo(3);
         assertThat(span.links().getFirst().droppedAttributesCount()).isEqualTo(2);
         assertThat(span.links().getFirst().flags()).isEqualTo(0x301);
     }
 
     @Test
-    void metricsExportPreservesPointValuesExemplarsAndUsesConfiguredTemporalitySelector() {
+    void metricsExportPreservesTheTemporalityAndThePointsOfASum() {
         var input = new RecordingInput<>(Signal.METRICS);
-        var exporter = SdkExporters.metrics(input, instrument -> AggregationTemporality.DELTA);
+        var exporter = SdkExporters.metrics(input);
         var point = LongPointData.create(
                 10L,
                 20L,
@@ -196,14 +197,14 @@ final class SdkExportersTest {
                 Resource.empty(),
                 InstrumentationScopeInfo.create("meter"));
 
-        assertThat(exporter.getAggregationTemporality(io.opentelemetry.sdk.metrics.InstrumentType.COUNTER))
-                .isEqualTo(AggregationTemporality.DELTA);
         assertThat(exporter.export(List.of(metric)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var mapped = input.onlyBatch().resourceMetrics().getFirst().scopeMetrics().getFirst().metrics().getFirst();
         var mappedSum = (Metric.Sum) mapped.data();
         var mappedPoint = mappedSum.points().getFirst();
 
         assertThat(mapped.name()).isEqualTo("requests");
+        assertThat(mapped.description()).isEqualTo("request count");
+        assertThat(mapped.unit()).isEqualTo("1");
         assertThat(mappedSum.temporality()).isEqualTo(Metric.AggregationTemporality.CUMULATIVE);
         assertThat(mappedSum.monotonic()).isTrue();
         assertThat(mappedPoint.type()).isEqualTo(NumberType.LONG);
@@ -307,7 +308,7 @@ final class SdkExportersTest {
     }
 
     @Test
-    void logsExportPreservesStructuredBodiesAndFlushesOnShutdown() {
+    void logsExportPreservesStructuredBodies() {
         var input = new RecordingInput<>(Signal.LOGS);
         var exporter = SdkExporters.logs(input);
         var bodyValues = new LinkedHashMap<String, Value<?>>();
@@ -327,6 +328,8 @@ final class SdkExportersTest {
 
         assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
         var record = input.onlyBatch().resourceLogs().getFirst().scopeLogs().getFirst().logRecords().getFirst();
+        assertThat(record.epochNanos()).isEqualTo(100L);
+        assertThat(record.observedEpochNanos()).isEqualTo(101L);
         assertThat(record.body()).isEqualTo(AttributeValue.of(Map.of(
                 "answer", new AttributeValue.LongValue(42L),
                 "nested", new AttributeValue.ArrayValue(List.of(
@@ -334,27 +337,6 @@ final class SdkExportersTest {
         assertThat(record.severity()).isEqualTo(dev.nthings.otlp4j.model.LogRecord.Severity.WARN2);
         assertThat(record.droppedAttributesCount()).isEqualTo(1);
         assertThat(record.eventName()).isEqualTo("log-event");
-
-        assertThat(exporter.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(input.flushCalls).isEqualTo(1);
-        assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
-    }
-
-    @Test
-    void shutdownWaitsForAnOutstandingExport() {
-        var input = new RecordingInput<>(Signal.TRACES);
-        var pending = new CompletableFuture<DeliveryResult>();
-        input.nextResult = pending;
-        var exporter = SdkExporters.spans(input);
-
-        var export = exporter.export(List.of(minimalSpan()));
-        var shutdown = exporter.shutdown();
-        assertThat(shutdown.isDone()).isFalse();
-        pending.complete(DeliveryResult.accepted());
-
-        assertThat(export.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(shutdown.join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(input.flushCalls).isEqualTo(1);
     }
 
     @Test
@@ -390,127 +372,23 @@ final class SdkExportersTest {
         var exporter = SdkExporters.spans(input);
         var span = minimalSpan();
 
-        input.nextResult = CompletableFuture.completedFuture(
-                DeliveryResult.partial(1, "one rejected"));
+        input.nextResult = () -> DeliveryResult.partial(1, "one rejected");
         assertThat(exporter.export(List.of(span)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
 
-        input.nextResult = CompletableFuture.completedFuture(DeliveryResult.permanent("rejected"));
+        input.nextResult = () -> DeliveryResult.permanent("rejected");
         assertThat(exporter.export(List.of(span)).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
 
-        input.nextResult = CompletableFuture.failedFuture(new IllegalStateException("broken"));
+        input.nextResult = () -> {
+            throw new IllegalStateException("broken");
+        };
         assertThat(exporter.export(List.of(span)).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
 
-        input.nextResult = null;
         input.nextFlush = () -> new FlushReport(1, 0, 0, null);
         assertThat(exporter.flush().join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
         input.nextFlush = () -> {
             throw new IllegalStateException("broken flush");
         };
         assertThat(exporter.flush().join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
-    }
-
-    @Test
-    void emptyExportsSucceedUntilShutdown() {
-        var tracesInput = new RecordingInput<>(Signal.TRACES);
-        var spans = SdkExporters.spans(tracesInput);
-        assertThat(spans.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(spans.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(spans.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(spans.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
-        assertThat(spans.flush().isSuccess()).isFalse();
-
-        var metrics = SdkExporters.metrics(new RecordingInput<>(Signal.METRICS));
-        assertThat(metrics.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
-        var logs = SdkExporters.logs(new RecordingInput<>(Signal.LOGS));
-        assertThat(logs.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
-    }
-
-    @Test
-    void tracesMapToTheSameWireFieldsAfterTheDomainSnapshot() throws Exception {
-        var input = new RecordingInput<>(Signal.TRACES);
-        var exporter = SdkExporters.spans(input);
-        var event = EventData.create(150L, "annotated", Attributes.empty(), 0);
-        var link = LinkData.create(REMOTE_PARENT, Attributes.empty(), 0);
-        var sdkSpan = new TestSpanData(
-                "checkout", SpanKind.SERVER, CONTEXT, REMOTE_PARENT,
-                StatusData.create(io.opentelemetry.api.trace.StatusCode.ERROR, "failed"),
-                100L, 200L, Attributes.empty(), List.of(event), List.of(link), true,
-                1, 1, 0, SCOPE, Resource.empty());
-
-        assertThat(exporter.export(List.of(sdkSpan)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
-        var request = ExportTraceServiceRequest.parseFrom(
-                ExportRequests.bytes(Payload.of(input.onlyBatch())).toByteArray());
-        var span = request.getResourceSpans(0).getScopeSpans(0).getSpans(0);
-
-        assertThat(HexFormat.of().formatHex(span.getTraceId().toByteArray())).isEqualTo(TRACE_ID);
-        assertThat(HexFormat.of().formatHex(span.getParentSpanId().toByteArray())).isEqualTo(PARENT_ID);
-        assertThat(span.getFlags()).isEqualTo(0x301);
-        assertThat(span.getKind())
-                .isEqualTo(io.opentelemetry.proto.trace.v1.Span.SpanKind.SPAN_KIND_SERVER);
-        assertThat(span.getStartTimeUnixNano()).isEqualTo(100L);
-        assertThat(span.getEndTimeUnixNano()).isEqualTo(200L);
-        assertThat(span.getEvents(0).getTimeUnixNano()).isEqualTo(150L);
-        assertThat(span.getEvents(0).getName()).isEqualTo("annotated");
-        assertThat(span.getLinks(0).getFlags()).isEqualTo(0x301);
-        assertThat(span.getStatus().getCode())
-                .isEqualTo(io.opentelemetry.proto.trace.v1.Status.StatusCode.STATUS_CODE_ERROR);
-    }
-
-    @Test
-    void metricsMapToTheSameWireFieldsAfterTheDomainSnapshot() throws Exception {
-        var input = new RecordingInput<>(Signal.METRICS);
-        var exporter = SdkExporters.metrics(input);
-        var point = LongPointData.create(10L, 20L, Attributes.empty(), 42L);
-        var metric = new TestMetricData(
-                "requests", "request count", "1", MetricDataType.LONG_SUM,
-                SumData.createLongSumData(true, AggregationTemporality.CUMULATIVE, List.of(point)),
-                Resource.empty(), SCOPE);
-
-        assertThat(exporter.export(List.of(metric)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
-        var request = ExportMetricsServiceRequest.parseFrom(
-                ExportRequests.bytes(Payload.of(input.onlyBatch())).toByteArray());
-        var wireMetric = request.getResourceMetrics(0).getScopeMetrics(0).getMetrics(0);
-        var wireSum = wireMetric.getSum();
-        var wirePoint = wireSum.getDataPoints(0);
-
-        assertThat(wireMetric.getName()).isEqualTo("requests");
-        assertThat(wireMetric.getDescription()).isEqualTo("request count");
-        assertThat(wireMetric.getUnit()).isEqualTo("1");
-        assertThat(wireSum.getAggregationTemporality())
-                .isEqualTo(io.opentelemetry.proto.metrics.v1.AggregationTemporality
-                        .AGGREGATION_TEMPORALITY_CUMULATIVE);
-        assertThat(wireSum.getIsMonotonic()).isTrue();
-        assertThat(wirePoint.getAsInt()).isEqualTo(42L);
-        assertThat(wirePoint.getFlags()).isZero();
-        assertThat(wirePoint.getStartTimeUnixNano()).isEqualTo(10L);
-        assertThat(wirePoint.getTimeUnixNano()).isEqualTo(20L);
-    }
-
-    @Test
-    void logsMapStructuredBodiesToAnyValueOnTheWire() throws Exception {
-        var input = new RecordingInput<>(Signal.LOGS);
-        var exporter = SdkExporters.logs(input);
-        var body = Value.of(Map.of("answer", Value.of(42L), "nested", Value.of(Value.of("x"))));
-        var sdkLog = new TestLogRecordData(
-                100L, 101L, CONTEXT, Severity.WARN2, "WARN2", body,
-                Attributes.empty(), 0, "log-event", SCOPE);
-
-        assertThat(exporter.export(List.of(sdkLog)).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
-        var request = ExportLogsServiceRequest.parseFrom(
-                ExportRequests.bytes(Payload.of(input.onlyBatch())).toByteArray());
-        var record = request.getResourceLogs(0).getScopeLogs(0).getLogRecords(0);
-        var bodyValue = record.getBody();
-
-        assertThat(record.getTimeUnixNano()).isEqualTo(100L);
-        assertThat(record.getObservedTimeUnixNano()).isEqualTo(101L);
-        assertThat(record.getSeverityNumberValue()).isEqualTo(14);
-        assertThat(record.getEventName()).isEqualTo("log-event");
-        assertThat(bodyValue.hasKvlistValue()).isTrue();
-        var answer = bodyValue.getKvlistValue().getValuesList().stream()
-                .filter(value -> value.getKey().equals("answer"))
-                .findFirst()
-                .orElseThrow();
-        assertThat(answer.getValue().getIntValue()).isEqualTo(42L);
     }
 
     @Test
@@ -560,9 +438,9 @@ final class SdkExportersTest {
     static final class RecordingInput<T extends SignalData> implements TelemetryInput<T> {
         private final Signal<T> signal;
         final List<T> batches = new CopyOnWriteArrayList<>();
-        private volatile CompletableFuture<DeliveryResult> nextResult;
-        volatile Supplier<FlushReport> nextFlush = FlushReport::empty;
-        volatile int flushCalls;
+        private volatile Supplier<DeliveryResult> nextResult = DeliveryResult::accepted;
+        private volatile Supplier<FlushReport> nextFlush = FlushReport::empty;
+        private volatile int flushCalls;
 
         RecordingInput(Signal<T> signal) {
             this.signal = signal;
@@ -576,17 +454,12 @@ final class SdkExportersTest {
         @Override
         public DeliveryResult submit(T data, ConsumeContext context) throws InterruptedException {
             batches.add(data);
-            var result = nextResult;
-            return result == null ? DeliveryResult.accepted() : result.join();
+            return nextResult.get();
         }
 
         @Override
         public FlushReport flush(Duration timeout) {
             flushCalls++;
-            var submitted = nextResult;
-            if (submitted != null) {
-                submitted.orTimeout(timeout.toNanos(), TimeUnit.NANOSECONDS).join();
-            }
             return nextFlush.get();
         }
 

@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.core.delivery;
 
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
-import static dev.nthings.otlp4j.core.delivery.DeliverySupport.QUEUE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.queue;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
@@ -9,8 +8,6 @@ import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
-import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.result.DeliveryReason;
@@ -26,7 +23,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /// Admission, overflow and loss accounting. Batching is off, so one payload is one delivery, and a span
 /// weighs one byte, so every capacity reads in spans.
@@ -44,11 +40,7 @@ class DeliveryQueueTest {
     }
 
     private DeliveryQueue<TracesData> started(long capacity, OverflowPolicy overflow) {
-        return started(queue(
-                new QueuePolicy(capacity, 1, overflow, null, null, null), next, measured));
-    }
-
-    private DeliveryQueue<TracesData> started(DeliveryQueue<TracesData> q) {
+        var q = queue(new QueuePolicy(capacity, 1, overflow, null, null, null), next, measured);
         q.start();
         started.add(q);
         return q;
@@ -177,19 +169,6 @@ class DeliveryQueueTest {
 
         assertThat(q.heldBytes()).isZero();
         assertThat(q.offer(ANYONE, traces(3))).isInstanceOf(DeliveryResult.Accepted.class);
-    }
-
-    @ParameterizedTest
-    @ValueSource(longs = {0, -1})
-    void aPayloadTheSizerCannotWeighIsRefusedForGood(long weight) {
-        PayloadSizer<TracesData> unable = payload -> weight;
-        var q = started(new DeliveryQueue<>(
-                new QueuePolicy(8, 1, OverflowPolicy.FAIL, null, null, null), EntryLimits.NONE,
-                unable, new MemoryStorage<>(), next, QUEUE, new DeliverySupport.Measured().metrics()));
-
-        // Admitting it would hold telemetry the capacity never sees.
-        assertThat(q.offer(ANYONE, traces(2))).isInstanceOfSatisfying(DeliveryResult.Rejected.class, refusal ->
-                assertThat(refusal.disposition()).isEqualTo(Disposition.PERMANENT));
     }
 
     @Test

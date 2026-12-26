@@ -50,6 +50,7 @@ Do not write or keep tests of these kinds:
 - **Build or architecture invariants:** API shape, enum inventories, defaults, dependency layout, or build internals.
 - **Unrealistic scenarios:** states that no real caller or component can produce, such as a payload that contradicts its own metadata.
 - **Trivial behavior:** null checks, range checks on a single value, accessors, and factories that only copy fields.
+- **Production hooks:** members of production classes that exist only so that a test can call them. Test through the entry point that callers use.
 
 ## Generate protocol sources
 

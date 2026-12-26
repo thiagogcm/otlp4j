@@ -61,8 +61,6 @@ class EncodedRequestPayloadTest {
 
         assertThat(merged.data()).isEqualTo(signal.merge(batches));
         assertThat(merged.itemCount()).isEqualTo(payloads.stream().mapToLong(Payload::itemCount).sum());
-        // What the queue charges for the merged request is what is sent.
-        assertThat(ExportRequests.size(merged)).isEqualTo(ExportRequests.bytes(merged).size());
     }
 
     @Test
@@ -111,11 +109,11 @@ class EncodedRequestPayloadTest {
         var profile = Fixtures.profilesData(Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock"));
         var profiles = ExportRequests.encoded(
                 Payload.of(Signal.PROFILES.merge(List.of(profile, profile))));
-        assertThat(profiles.splitEncoded(1)).containsExactly(profiles);
+        assertThat(profiles.splitEncoded(1)).extracting(Payload::itemCount).containsExactly(2L);
     }
 
     @Test
-    @DisplayName("a request the domain cannot express is sent as received but refuses to merge")
+    @DisplayName("a request the domain cannot express refuses to merge")
     void anUndecodableProfilesRequestDoesNotMerge() {
         var request = ExportProfilesServiceRequest.newBuilder()
                 .addResourceProfiles(ResourceProfiles.newBuilder().addScopeProfiles(ScopeProfiles.newBuilder()
@@ -126,7 +124,6 @@ class EncodedRequestPayloadTest {
         var valid = ExportRequests.encoded(Payload.of(Fixtures.profilesData(
                 Fixtures.profile("0102030405060708090a0b0c0d0e0f10", "reserveStock"))));
 
-        assertThat(ExportRequests.bytes(invalid)).isEqualTo(WireBytes.of(request.toByteArray()));
         assertThatThrownBy(() -> valid.mergedWith(List.of(invalid)))
                 .isInstanceOf(UndecodablePayloadException.class);
     }

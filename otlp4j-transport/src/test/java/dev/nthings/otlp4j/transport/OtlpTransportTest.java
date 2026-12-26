@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
-import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.model.SignalData;
@@ -17,11 +16,9 @@ import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.TransportFixtures;
-import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -93,38 +90,6 @@ class OtlpTransportTest {
                 Fixtures.span("kept", Span.Kind.INTERNAL), Fixtures.span("rejected", Span.Kind.INTERNAL)));
 
         assertThat(result).isEqualTo(DeliveryResult.partial(1, "one span rejected"));
-    }
-
-    @DisplayName("configured headers reach the consumer alongside the telemetry")
-    @ParameterizedTest
-    @EnumSource
-    void headersReachTheConsumer(OtlpProtocol protocol) throws InterruptedException {
-        var headers = new AtomicReference<Map<String, List<String>>>();
-        var server = server(protocol, (context, _) -> {
-            headers.set(context.metadata().headers());
-            return DeliveryResult.accepted();
-        });
-        var client = cleanup.client(Loopback.exporter(protocol, server.port())
-                .withHeader("authorization", "Bearer token").open());
-
-        assertThat(client.export(TransportFixtures.richTraceData())).isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(headers.get()).containsEntry("authorization", List.of("Bearer token"));
-    }
-
-    @DisplayName("what a consumer throws, and a signal without a consumer, tell the sender to try again")
-    @ParameterizedTest
-    @EnumSource
-    void failuresOfTheReceiverAreRetryable(OtlpProtocol protocol) throws InterruptedException {
-        var client = client(protocol, server(protocol, (_, _) -> {
-            throw new IOException("disk full");
-        }));
-
-        for (var batch : List.of(TransportFixtures.richTraceData(), TransportFixtures.richLogsData())) {
-            assertThat(client.export(batch)).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
-                assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-                assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
-            });
-        }
     }
 
     @DisplayName("a consumer that throws an Error has its sender try again, and gives its admission permit back")

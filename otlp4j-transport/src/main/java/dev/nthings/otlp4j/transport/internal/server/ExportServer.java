@@ -100,11 +100,6 @@ public final class ExportServer {
         });
     }
 
-    /// Whether the server has started and shutdown has not begun.
-    public synchronized boolean isStarted() {
-        return server != null && !stopping;
-    }
-
     /// The port the server was bound to, also after shutdown, or `0` before it has started.
     public synchronized int port() {
         return port;

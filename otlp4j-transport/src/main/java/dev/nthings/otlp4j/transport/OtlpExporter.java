@@ -18,7 +18,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 
 /// An exporter that sends telemetry to one OTLP endpoint, over gRPC or HTTP.
 ///
@@ -81,11 +80,7 @@ public final class OtlpExporter implements ExporterFactory {
     ///
     /// @throws IllegalArgumentException when a variable is malformed
     public static OtlpExporter fromEnvironment() {
-        return fromEnvironment(System::getenv);
-    }
-
-    static OtlpExporter fromEnvironment(UnaryOperator<String> variables) {
-        return new OtlpExporter(OtlpEnv.read(variables).toSettings());
+        return new OtlpExporter(OtlpEnv.read(System::getenv).toSettings());
     }
 
     /// Sends to a `scheme://host[:port][/prefix]` URL. `https` trusts the certificates the JVM trusts; [#withTls] sets

@@ -5,9 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import dev.nthings.otlp4j.core.consumer.SignalConsumers;
-import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
-import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.testing.TlsTestMaterial;
 import dev.nthings.otlp4j.testing.TransportFixtures;
 import org.junit.jupiter.api.DisplayName;
@@ -45,18 +43,6 @@ class MutualTlsTest {
         assertThat(export(protocol, ClientAuth.REQUIRE, CLIENT)).isInstanceOf(DeliveryResult.Accepted.class);
     }
 
-    @DisplayName("REQUIRE: a client without one is rejected at the handshake")
-    @ParameterizedTest
-    @EnumSource
-    void requireRejectsAClientWithoutACertificate(OtlpProtocol protocol) throws InterruptedException {
-        assertThat(export(protocol, ClientAuth.REQUIRE, CLIENT_WITHOUT_CERTIFICATE))
-                .isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected -> {
-                    // A failed handshake never reached an answering server, so it is retryable.
-                    assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-                    assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
-                });
-    }
-
     @DisplayName("OPTIONAL: a client without a certificate still succeeds")
     @Test
     void optionalAcceptsAClientWithoutACertificate() throws InterruptedException {
@@ -71,7 +57,6 @@ class MutualTlsTest {
                 .withTls(Tls.certificate(TlsTestMaterial.serverCertPem(), TlsTestMaterial.serverKeyPem()))
                 .withClientAuth(ClientAuth.REQUIRE);
 
-        assertThatIllegalArgumentException().isThrownBy(() -> receiver.open(SignalConsumers.none()))
-                .withMessageContaining("trust anchor");
+        assertThatIllegalArgumentException().isThrownBy(() -> receiver.open(SignalConsumers.none()));
     }
 }

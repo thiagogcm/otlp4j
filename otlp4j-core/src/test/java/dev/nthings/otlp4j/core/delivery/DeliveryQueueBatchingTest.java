@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.core.delivery;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.QUEUE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.SPANS;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.UNTRACKED;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
@@ -59,7 +60,7 @@ class DeliveryQueueBatchingTest {
     private DeliveryQueue<TracesData> started(
             long capacity, BatchPolicy batch, PayloadSizer<TracesData> sizer, SignalConsumer<TracesData> next) {
         var q = new DeliveryQueue<>(
-                new QueuePolicy(capacity, 1, OverflowPolicy.FAIL, batch, null, null), EntryLimits.NONE,
+                new QueuePolicy(capacity, 1, OverflowPolicy.FAIL, batch, null, null), UNTRACKED,
                 sizer, new MemoryStorage<>(), next, QUEUE,
                 measured.metrics());
         q.start();

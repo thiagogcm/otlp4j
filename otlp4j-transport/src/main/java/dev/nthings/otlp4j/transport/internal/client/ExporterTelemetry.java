@@ -25,7 +25,7 @@ final class ExporterTelemetry {
         this.exporter = ctx.id();
         this.metrics = new ExporterMetrics(ctx.metrics(), exporter);
         this.tracing = ctx.tracing();
-        this.outages = new OutageLog(log, exporter, settings, System::nanoTime);
+        this.outages = new OutageLog(log, exporter, settings);
     }
 
     /// @param origins the spans the payload comes from

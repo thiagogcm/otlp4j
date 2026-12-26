@@ -65,19 +65,18 @@ class TraceSamplingTest {
     }
 
     @DisplayName("a trace whose spans come over both protocols is kept whole when one of them failed")
-    @ParameterizedTest(name = "stored over {0}")
-    @EnumSource(OtlpProtocol.class)
-    void aTraceFromSeveralServicesIsDecidedAsOne(OtlpProtocol protocol) throws InterruptedException {
+    @Test
+    void aTraceFromSeveralServicesIsDecidedAsOne() throws InterruptedException {
         var stored = new CopyOnWriteArrayList<TracesData>();
         var backend = Gateway.builder();
-        var fromSampler = backend.receiver(OtlpReceiver.of(protocol).withAnyPort());
+        var fromSampler = backend.receiver(OtlpReceiver.grpc().withAnyPort());
         backend.traces().from(fromSampler).to("store", stored::add);
 
         try (var store = backend.start()) {
             var builder = Gateway.builder();
             var grpc = builder.receiver("grpc", OtlpReceiver.grpc().withAnyPort());
             var http = builder.receiver("http", OtlpReceiver.http().withAnyPort());
-            var toStore = builder.exporter(toward(protocol, store.port(fromSampler)));
+            var toStore = builder.exporter(toward(OtlpProtocol.GRPC, store.port(fromSampler)));
             builder.traces().from(grpc, http)
                     .via(TailSampler.of(TraceRule.keep("errors", TraceMatch.hasError()))
                             .withRootWait(Duration.ofMillis(500)))

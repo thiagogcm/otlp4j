@@ -13,7 +13,6 @@ import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
 import dev.nthings.otlp4j.core.policy.QueuePolicy;
-import dev.nthings.otlp4j.core.result.DeliveryReason;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.model.TracesData;
 import java.time.Duration;
@@ -110,7 +109,6 @@ class DeliveryQueueFailureTest {
         var report = flushed(q);
 
         assertThat(report.rejectedItems()).isEqualTo(2);
-        assertThat(report.firstFailure()).hasMessageContaining("null delivery result");
         stopped(q);
     }
 

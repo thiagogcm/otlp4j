@@ -118,7 +118,7 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
     ///
     /// Too large is the answer only when no peer accepted anything, because it invites the sender to send the payload
     /// again in parts.
-    static DeliveryResult merge(List<DeliveryResult> results) {
+    private static DeliveryResult merge(List<DeliveryResult> results) {
         var messages = results.stream()
                 .map(result -> switch (result) {
                     case Rejected rejected -> rejected.message();

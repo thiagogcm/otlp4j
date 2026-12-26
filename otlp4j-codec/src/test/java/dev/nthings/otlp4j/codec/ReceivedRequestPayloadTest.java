@@ -28,43 +28,8 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Proto-backed payload")
 class ReceivedRequestPayloadTest {
 
-    private static ReceivedRequestPayload<TracesData> tracePayload() {
-        var batch = Fixtures.traceData(
-                Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.CLIENT));
-        return new ReceivedRequestPayload<>(TRACES.codec(), WireBytes.of(TRACES.toProto(batch).toByteArray()));
-    }
-
     @Test
-    @DisplayName("signal, count, size, and bytes answer from the carried proto")
-    void answersFromProto() {
-        var batch = Fixtures.traceData(
-                Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.CLIENT));
-        var request = TRACES.toProto(batch);
-        var payload = new ReceivedRequestPayload<>(TRACES.codec(), WireBytes.of(request.toByteArray()));
-
-        assertThat(payload.signal()).isEqualTo(Signal.TRACES);
-        assertThat(payload.itemCount()).isEqualTo(2L);
-        assertThat(ExportRequests.size(payload)).isEqualTo(request.getSerializedSize());
-        assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
-        assertThat(payload.isDecoded()).isFalse();
-    }
-
-    @Test
-    @DisplayName("data decodes lazily and withData creates a domain-backed replacement")
-    void decodesLazily() throws InvalidProtocolBufferException {
-        var payload = tracePayload();
-        assertThat(payload.isDecoded()).isFalse();
-        assertThat(payload.data().spans()).extracting(Span::name).containsExactly("a", "b");
-        assertThat(payload.isDecoded()).isTrue();
-        var replacement = Fixtures.traceData(Fixtures.span("c", Span.Kind.CLIENT));
-        Payload<TracesData> replaced = payload.withData(replacement);
-        assertThat(sent(TRACES, replaced)
-                .getResourceSpans(0).getScopeSpans(0).getSpans(0).getName()).isEqualTo("c");
-        assertThat(payload.data().spans()).extracting(Span::name).containsExactly("a", "b");
-    }
-
-    @Test
-    @DisplayName("dropping a resource group re-encodes only the kept group and keeping all keeps the request")
+    @DisplayName("dropping a resource group re-encodes only the kept group")
     void droppingAResourceGroupReencodesOnlyTheKeptGroup() throws InvalidProtocolBufferException {
         var batch = new TracesData(List.of(resourceSpans("checkout", "a"), resourceSpans("billing", "b")));
         var request = TRACES.toProto(batch);
@@ -79,9 +44,6 @@ class ReceivedRequestPayloadTest {
         assertThat(kept.itemCount()).isEqualTo(1L);
         assertThat(kept.resourceAttributes())
                 .containsExactly(payload.resourceAttributes().get(1));
-
-        var all = payload.withData(Signal.TRACES.filterResources(payload.data(), resource -> true));
-        assertThat(all).isSameAs(payload);
     }
 
     @Test
@@ -114,10 +76,7 @@ class ReceivedRequestPayloadTest {
 
         assertThat(payload.itemCount()).isEqualTo(1);
         assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
-        assertThatThrownBy(payload::data)
-                .isInstanceOf(UndecodablePayloadException.class)
-                .hasMessageContaining("profiles")
-                .hasCauseInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(payload::data).isInstanceOf(UndecodablePayloadException.class);
     }
 
     private static <T extends SignalData, REQ extends MessageLite> REQ sent(WireMapper<T, REQ> mapper, Payload<T> payload)

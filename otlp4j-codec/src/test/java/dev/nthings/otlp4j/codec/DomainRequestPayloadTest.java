@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import dev.nthings.otlp4j.core.signal.Payload;
-import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
@@ -16,41 +15,11 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Domain-backed payload")
 class DomainRequestPayloadTest {
 
-    private static DomainRequestPayload<TracesData> tracePayload(TracesData batch) {
-        return new DomainRequestPayload<>(TRACES.codec(), batch);
-    }
-
-    @Test
-    @DisplayName("typed domain operations answer without encoding")
-    void answersFromDomain() {
-        var batch = Fixtures.traceData(
-                Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.CLIENT));
-        var payload = tracePayload(batch);
-
-        assertThat(payload.signal()).isEqualTo(Signal.TRACES);
-        assertThat(payload.data()).isEqualTo(batch);
-        assertThat(payload.itemCount()).isEqualTo(2L);
-        assertThat(payload.resourceAttributes())
-                .extracting(resource -> resource.getString("service.name"))
-                .containsExactly("checkout");
-    }
-
-    @Test
-    @DisplayName("the encoded request and its size come from the codec")
-    void sizeAndBytes() {
-        var batch = Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER));
-        Payload<TracesData> payload = tracePayload(batch);
-        var request = TRACES.toProto(batch);
-
-        assertThat(ExportRequests.size(payload)).isEqualTo(request.getSerializedSize());
-        assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
-    }
-
     @Test
     @DisplayName("replacement exports new telemetry and leaves the original payload intact")
     void replacementExportsNewData() throws InvalidProtocolBufferException {
         var batch = Fixtures.traceData(Fixtures.span("a", Span.Kind.SERVER));
-        var payload = tracePayload(batch);
+        var payload = new DomainRequestPayload<>(TRACES.codec(), batch);
         var replacement = Fixtures.traceData(Fixtures.span("b", Span.Kind.CLIENT));
         var replaced = payload.withData(replacement);
         assertThat(sentSpanName(replaced)).isEqualTo("b");

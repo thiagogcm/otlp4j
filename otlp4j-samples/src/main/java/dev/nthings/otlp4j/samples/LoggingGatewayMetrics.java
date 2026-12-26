@@ -63,7 +63,7 @@ public final class LoggingGatewayMetrics implements GatewayMetrics {
 
     /// The current value of every series, under its name and attributes. A histogram has two: `.count`, and the
     /// total in `.nanos`.
-    public SortedMap<String, Long> snapshot() {
+    private SortedMap<String, Long> snapshot() {
         var values = new TreeMap<String, Long>();
         counters.forEach((series, total) -> values.put(series.key(), total.get()));
         histograms.forEach((series, durations) -> {

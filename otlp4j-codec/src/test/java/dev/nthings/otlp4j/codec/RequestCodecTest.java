@@ -14,7 +14,6 @@ import java.util.random.RandomGenerator;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -67,7 +66,8 @@ class RequestCodecTest {
     <T extends SignalData, REQ extends Message> void encode(Case<T, REQ> signal, long seed) throws Exception {
         var batch = signal.batch().apply(ModelGen.seeded(seed));
 
-        var bytes = signal.codec().encode(batch).toByteArray();
+        var encoded = signal.codec().encode(batch);
+        var bytes = encoded.toByteArray();
 
         assertThat(signal.read(bytes)).isEqualTo(batch);
         assertThat(signal.codec().decode(WireBytes.of(bytes))).isEqualTo(batch);
@@ -79,6 +79,10 @@ class RequestCodecTest {
             assertThat(signal.reference().parser().parseFrom(bytes).toByteArray()).isEqualTo(bytes);
             assertThat(bytes.length).isBetween(reference.length - reference.length / 50, reference.length + 50);
         }
+        // What is found out without decoding the request is what the batch says.
+        assertThat(signal.codec().itemCount(encoded)).isEqualTo(batch.itemCount());
+        assertThat(signal.codec().resourceAttributes(encoded))
+                .isEqualTo(signal.codec().signal().resourceAttributes(batch));
     }
 
     @DisplayName("reads what protobuf reads")
@@ -94,6 +98,10 @@ class RequestCodecTest {
         assertThat(decode(signal, bytes)).isEqualTo(expected);
         assertThat(decode(signal, WireMessages.inParts(bytes, type, rng))).isEqualTo(expected);
         assertThat(decode(signal, WireMessages.numbersApart(bytes, type, rng))).isEqualTo(expected);
+        if (signal.codec().concatenates()) {
+            // The batch lost nothing of the request. With a dictionary the same request can be written in many ways.
+            assertThat(signal.codec().encode(expected).toByteArray()).isEqualTo(bytes);
+        }
     }
 
     @DisplayName("reads a damaged request that is still a valid one as protobuf does")
@@ -176,17 +184,5 @@ class RequestCodecTest {
         assertThat(in.find(AttributeReader.ELEMENTS)).isTrue();
         assertThat(AttributeReader.value(in, StringTable.NONE)).isEqualTo(value);
         assertThat(in.hasMore()).isFalse();
-    }
-
-    @DisplayName("keeps the array for the next batch of the same size, however wrong the first guess was")
-    @Test
-    void sizeEstimate() {
-        var estimate = new SizeEstimate();
-        assertThat(estimate.of(0)).isPositive();
-        for (var size : List.of(10, 1_000, 100_000, 1_000_000_000)) {
-            estimate.learn(100, size);
-            assertThat(estimate.of(100)).isBetween(Math.min(size, 1 << 20), 1 << 20);
-        }
-        assertThat(estimate.of(Long.MAX_VALUE >> 24)).isEqualTo(1 << 20);
     }
 }

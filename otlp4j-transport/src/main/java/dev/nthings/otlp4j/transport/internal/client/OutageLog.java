@@ -8,7 +8,6 @@ import dev.nthings.otlp4j.core.telemetry.LogThrottle;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
-import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.event.Level;
@@ -22,15 +21,13 @@ final class OutageLog {
     private final Logger log;
     private final ComponentId exporter;
     private final String destination;
-    private final LongSupplier nanoTime;
     private final LogThrottle throttle = new LogThrottle();
     private final AtomicReference<@Nullable Outage> outage = new AtomicReference<>();
 
-    OutageLog(Logger log, ComponentId exporter, ExporterSettings settings, LongSupplier nanoTime) {
+    OutageLog(Logger log, ComponentId exporter, ExporterSettings settings) {
         this.log = log;
         this.exporter = exporter;
         this.destination = settings.endpoint();
-        this.nanoTime = nanoTime;
     }
 
     /// Takes note of an export that ended with `result`, or null when it was cancelled.
@@ -47,7 +44,7 @@ final class OutageLog {
 
     private void failed(Signal<?> signal, DeliveryResult.Rejected rejected) {
         var current = outage.updateAndGet(
-                known -> known != null ? known : new Outage(nanoTime.getAsLong(), new LongAdder()));
+                known -> known != null ? known : new Outage(System.nanoTime(), new LongAdder()));
         current.failures().increment();
         throttle.warn(log).log("exporter {} could not deliver {} to {}: {} (failures in a row: {})", exporter,
                 signal, destination, rejected.message(), current.failures().sum());
@@ -61,7 +58,7 @@ final class OutageLog {
         if (ended == null) {
             return;
         }
-        var lasted = Duration.ofNanos(nanoTime.getAsLong() - ended.since());
+        var lasted = Duration.ofNanos(System.nanoTime() - ended.since());
         // One request that fails among others that do not is no outage.
         log.atLevel(lasted.compareTo(LogThrottle.INTERVAL) < 0 ? Level.DEBUG : Level.INFO).log(
                 "exporter {} delivers to {} again, after {} failed exports in {} s",

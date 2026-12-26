@@ -83,6 +83,7 @@ class RequestArrivalTest {
 
             assertThat(second.refusal()).isEqualTo(protocol == OtlpProtocol.GRPC ? "UNAVAILABLE" : "429");
             assertThat(bytesInFlight()).isEqualTo(MOST);
+            assertThat(metrics.counterValue("otlp4j.receiver.admission.rejected")).isEqualTo(1);
         }
     }
 

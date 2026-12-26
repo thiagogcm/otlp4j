@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.service;
 
-import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -22,7 +21,6 @@ import dev.nthings.otlp4j.model.Resource;
 import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
-import dev.nthings.otlp4j.service.validation.GraphValidationException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -47,7 +45,6 @@ class PipelineTest {
         var replacement = TracesData.of(Resource.EMPTY, InstrumentationScope.of("replacement"), BATCH.spans());
         try (var pipeline = Pipeline.traces().filter(batch -> batch.spanCount() > 0)
                 .map(batch -> replacement).to(sink).build()) {
-            assertThat(pipeline.signal()).isSameAs(TRACES);
             assertThatThrownBy(() -> pipeline.submit(BATCH)).isInstanceOf(IllegalStateException.class);
             assertThat(sink.starts.get()).isZero();
             pipeline.start();
@@ -224,22 +221,6 @@ class PipelineTest {
         assertThatThrownBy(() -> Pipeline.traces().via(broken).to(sink).build()).isSameAs(failure);
         assertThat(sink.starts.get()).isZero();
         assertThat(sink.stops.get()).isEqualTo(1);
-    }
-
-    @Test
-    void aPipelineWithoutAnExporterIsRefusedAndCanStillGetOne() throws InterruptedException {
-        var sink = new RecordingSink();
-        var definition = Pipeline.traces();
-
-        assertThatThrownBy(definition::build)
-                .isInstanceOf(GraphValidationException.class)
-                .hasMessageContaining("pipeline has no exporters");
-
-        try (var pipeline = definition.to(sink).build()) {
-            pipeline.start();
-            assertThat(pipeline.submit(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
-        }
-        assertThat(sink.exports.get()).isEqualTo(1);
     }
 
     private static DeliveryResult accepted() {

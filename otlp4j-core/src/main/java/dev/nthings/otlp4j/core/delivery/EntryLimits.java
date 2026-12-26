@@ -9,9 +9,6 @@ package dev.nthings.otlp4j.core.delivery;
 /// @param most  the most payloads the queue holds
 record EntryLimits(long bytes, long most) {
 
-    /// Only the bytes of a payload count.
-    static final EntryLimits NONE = new EntryLimits(0, Long.MAX_VALUE);
-
     /// An estimate for a 64-bit JVM with compressed pointers, of a payload that is a batch of its own.
     static final long ENTRY_BYTES = 384;
 

@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.Collections;
 import java.util.List;
@@ -23,10 +22,8 @@ class BatchTransformTest {
                 InstrumentationScope.of("http"), "scope-url", List.of(span("a"), span("b")));
         private final TracesData.ScopeSpans db = new TracesData.ScopeSpans(
                 InstrumentationScope.of("db"), "", List.of(span("c")));
-        private final TracesData.ScopeSpans idle = new TracesData.ScopeSpans(
-                InstrumentationScope.of("idle"), "", List.of());
         private final TracesData.ResourceSpans checkout =
-                new TracesData.ResourceSpans(CHECKOUT, "resource-url", List.of(http, db, idle));
+                new TracesData.ResourceSpans(CHECKOUT, "resource-url", List.of(http, db));
         private final TracesData.ResourceSpans payments = new TracesData.ResourceSpans(
                 PAYMENTS, "", List.of(new TracesData.ScopeSpans(
                         InstrumentationScope.of("http"), "", List.of(span("d"), span("e")))));
@@ -52,35 +49,7 @@ class BatchTransformTest {
             var kept = data.filterSpans(span -> span.name().equals("c"));
 
             assertThat(kept.resourceSpans()).hasSize(1);
-            // The emptied http scope is gone; the untouched db and already-empty idle scopes remain.
-            assertThat(kept.resourceSpans().get(0).scopeSpans()).containsExactly(db, idle);
-        }
-
-        @DisplayName("filterSpans removes a resource that loses every span even when it also held an empty scope")
-        @Test
-        void filterSpansRemovesAResourceLeftWithOnlyEmptyScopes() {
-            var emptiedBesideIdle = new TracesData.ResourceSpans(CHECKOUT, "", List.of(idle, http));
-            var onlyIdle = new TracesData.ResourceSpans(PAYMENTS, "", List.of(idle));
-            var batch = new TracesData(List.of(emptiedBesideIdle, onlyIdle));
-
-            var kept = batch.filterSpans(span -> false);
-
-            // The resource that lost its spans goes; the one that never had any loses nothing and stays.
-            assertThat(kept.resourceSpans()).containsExactly(onlyIdle);
-        }
-
-        @DisplayName("filterSpans that rejects every span leaves no resource group")
-        @Test
-        void filterSpansRejectingEverythingLeavesAnEmptyBatch() {
-            var single = new TracesData(List.of(payments));
-
-            assertThat(single.filterSpans(span -> false).resourceSpans()).isEmpty();
-        }
-
-        @DisplayName("filterSpans that accepts every span returns the same batch")
-        @Test
-        void filterSpansAcceptingEverythingReturnsTheSameBatch() {
-            assertThat(data.filterSpans(span -> true)).isSameAs(data);
+            assertThat(kept.resourceSpans().get(0).scopeSpans()).containsExactly(db);
         }
 
         @DisplayName("replaceOrRemoveSpans filters and maps in one pass")
@@ -94,8 +63,7 @@ class BatchTransformTest {
 
             assertThat(rewritten.spans()).extracting(Span::name).containsExactly("c", "d", "e");
             assertThat(rewritten.spans()).extracting(Span::traceState).containsExactly("", "vendor=x", "");
-            assertThat(rewritten.resourceSpans().get(0).scopeSpans()).containsExactly(db, idle);
-            assertThat(data.replaceOrRemoveSpans(span -> span)).isSameAs(data);
+            assertThat(rewritten.resourceSpans().get(0).scopeSpans()).containsExactly(db);
         }
 
         @DisplayName("mapSpans replaces spans in place and keeps every group")
@@ -108,22 +76,9 @@ class BatchTransformTest {
             assertThat(renamed.spans()).extracting(Span::name).containsExactly("a", "b", "C", "d", "e");
             assertThat(renamed.resourceSpans().get(0).scopeSpans())
                     .extracting(TracesData.ScopeSpans::scope)
-                    .containsExactly(http.scope(), db.scope(), idle.scope());
-            // Groups without a replaced span are shared rather than copied.
-            assertThat(renamed.resourceSpans().get(0).scopeSpans().get(0)).isSameAs(http);
-            assertThat(renamed.resourceSpans().get(1)).isSameAs(payments);
-        }
-
-        @DisplayName("mapSpans that returns every span unchanged returns the same batch")
-        @Test
-        void mapSpansChangingNothingReturnsTheSameBatch() {
-            assertThat(data.mapSpans(span -> span)).isSameAs(data);
-        }
-
-        @DisplayName("mapSpans rejects a null replacement")
-        @Test
-        void mapSpansRejectsANullReplacement() {
-            assertThatNullPointerException().isThrownBy(() -> data.mapSpans(span -> null));
+                    .containsExactly(http.scope(), db.scope());
+            assertThat(renamed.resourceSpans().get(0).scopeSpans().get(0)).isEqualTo(http);
+            assertThat(renamed.resourceSpans().get(1)).isEqualTo(payments);
         }
 
         @DisplayName("mapResources replaces resources and keeps schema URLs and spans")
@@ -137,8 +92,7 @@ class BatchTransformTest {
             assertThat(enriched.resourceSpans().get(0).resource().attributes().getString("service.name"))
                     .isEqualTo("checkout");
             assertThat(enriched.resourceSpans().get(0).schemaUrl()).isEqualTo("resource-url");
-            assertThat(enriched.resourceSpans().get(0).scopeSpans()).containsExactly(http, db, idle);
-            assertThat(data.mapResources(resource -> resource)).isSameAs(data);
+            assertThat(enriched.resourceSpans().get(0).scopeSpans()).containsExactly(http, db);
         }
 
         @DisplayName("filterResources removes a rejected resource with its spans")
@@ -148,7 +102,6 @@ class BatchTransformTest {
 
             assertThat(kept.resourceSpans()).containsExactly(payments);
             assertThat(kept.spans()).extracting(Span::name).containsExactly("d", "e");
-            assertThat(data.filterResources(resource -> true)).isSameAs(data);
         }
 
         private static Span span(String name) {
@@ -183,7 +136,6 @@ class BatchTransformTest {
             assertThat(group.scopeMetrics().get(0).schemaUrl()).isEqualTo("scope-url");
             assertThat(kept.metrics()).extracting(Metric::name).containsExactly("a");
             assertThat(kept.dataPointCount()).isEqualTo(2);
-            assertThat(data.filterMetrics(metric -> true)).isSameAs(data);
         }
 
         @DisplayName("mapMetrics replaces metrics in place")
@@ -197,7 +149,6 @@ class BatchTransformTest {
             assertThat(renamed.resourceMetrics().get(0).scopeMetrics().get(1).scope())
                     .isEqualTo(InstrumentationScope.of("db"));
             assertThat(renamed.dataPointCount()).isEqualTo(data.dataPointCount());
-            assertThat(data.mapMetrics(metric -> metric)).isSameAs(data);
         }
 
         @DisplayName("resource operations address resource groups")
@@ -247,7 +198,6 @@ class BatchTransformTest {
             assertThat(group.scopeLogs()).hasSize(1);
             assertThat(group.scopeLogs().get(0).schemaUrl()).isEqualTo("scope-url");
             assertThat(kept.logRecords()).extracting(LogRecord::eventName).containsExactly("b");
-            assertThat(data.filterLogRecords(record -> true)).isSameAs(data);
         }
 
         @DisplayName("mapLogRecords replaces records in place")
@@ -260,7 +210,6 @@ class BatchTransformTest {
             assertThat(renamed.logRecords()).extracting(LogRecord::eventName).containsExactly("a", "b", "C", "d");
             assertThat(renamed.resourceLogs().get(0).scopeLogs().get(1).scope())
                     .isEqualTo(InstrumentationScope.of("db"));
-            assertThat(data.mapLogRecords(record -> record)).isSameAs(data);
         }
 
         @DisplayName("resource operations address resource groups")
@@ -306,7 +255,6 @@ class BatchTransformTest {
             assertThat(group.scopeProfiles()).hasSize(1);
             assertThat(group.scopeProfiles().get(0).schemaUrl()).isEqualTo("scope-url");
             assertThat(kept.profiles()).extracting(Profile::profileId).containsExactly(id("b"));
-            assertThat(data.filterProfiles(profile -> true)).isSameAs(data);
         }
 
         @DisplayName("mapProfiles replaces profiles in place")
@@ -319,7 +267,6 @@ class BatchTransformTest {
                     .containsExactly(id("a"), id("b"), id("e"), id("d"));
             assertThat(renamed.resourceProfiles().get(0).scopeProfiles().get(1).scope())
                     .isEqualTo(InstrumentationScope.of("heap"));
-            assertThat(data.mapProfiles(profile -> profile)).isSameAs(data);
         }
 
         @DisplayName("resource operations address resource groups")

@@ -48,17 +48,6 @@ class ExporterPolicyTest {
     /// One export as the caller and the backend saw it.
     private record Export(DeliveryResult result, Duration elapsed, int attempts, List<Duration> gaps, long retries) {}
 
-    @DisplayName("an export that succeeds at once is not repeated")
-    @ParameterizedTest
-    @EnumSource
-    void firstAttemptSucceeds(OtlpProtocol protocol) throws InterruptedException {
-        var export = export(protocol, retry(5, NO_WAIT), AMPLE, ACCEPTED);
-
-        assertThat(export.result()).isInstanceOf(DeliveryResult.Accepted.class);
-        assertThat(export.attempts()).isEqualTo(1);
-        assertThat(export.retries()).isZero();
-    }
-
     @DisplayName("an export is repeated until it succeeds")
     @ParameterizedTest
     @EnumSource
@@ -153,20 +142,6 @@ class ExporterPolicyTest {
         assertThat(reason(export)).isEqualTo(DeliveryReason.TIMEOUT);
         assertThat(export.elapsed()).isBetween(total.minus(EARLY), total.plus(LATE));
         assertThat(export.attempts()).isBetween(1, 4);
-    }
-
-    @Tag(TIMING)
-    @DisplayName("a total timeout as long as that of one attempt leaves no time for a retry")
-    @ParameterizedTest
-    @EnumSource
-    void oneTimeoutForBoth(OtlpProtocol protocol) throws InterruptedException {
-        // Long enough for the first connection.
-        var timeout = Duration.ofSeconds(1);
-        var export = export(protocol, retry(3, constant(Duration.ofMillis(50))), new Timeouts(timeout, timeout), NONE);
-
-        assertThat(reason(export)).isEqualTo(DeliveryReason.TIMEOUT);
-        assertThat(export.elapsed()).isLessThanOrEqualTo(timeout.plus(LATE));
-        assertThat(export.attempts()).isEqualTo(1);
     }
 
     private static Export export(

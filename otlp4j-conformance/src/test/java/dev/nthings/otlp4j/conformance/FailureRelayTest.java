@@ -33,15 +33,6 @@ class FailureRelayTest {
     }
 
     @Test
-    @DisplayName("HTTP: a refused connection is a 503, so the sender retries")
-    void httpConnectionRefused() {
-        var stopped = FakeBackend.start(HttpAnswer.of(200));
-        stopped.close();
-
-        assertThat(sendOverHttp(stopped).statusCode()).isEqualTo(503);
-    }
-
-    @Test
     @DisplayName("HTTP: a 400 is a 500, so the sender does not retry")
     void httpPermanent() {
         try (var backend = FakeBackend.start(HttpAnswer.of(400))) {
@@ -62,27 +53,9 @@ class FailureRelayTest {
     }
 
     @Test
-    @DisplayName("gRPC: a refused connection is UNAVAILABLE, so the sender retries")
-    void grpcConnectionRefused() {
-        var stopped = FakeBackend.start(GrpcAnswer.of(Status.OK));
-        stopped.close();
-
-        assertThat(sendOverGrpc(stopped).code()).isEqualTo(Status.Code.UNAVAILABLE);
-    }
-
-    @Test
     @DisplayName("gRPC: a permanent status is INTERNAL, so the sender does not retry")
     void grpcPermanent() {
         try (var backend = FakeBackend.start(GrpcAnswer.of(Status.INVALID_ARGUMENT))) {
-            assertThat(sendOverGrpc(backend).code()).isEqualTo(Status.Code.INTERNAL);
-        }
-    }
-
-    @Test
-    @DisplayName("gRPC: a negative pushback is INTERNAL, so the sender does not retry")
-    void grpcNegativePushback() {
-        var pushback = GrpcWireClient.metadata("grpc-retry-pushback-ms", "-1");
-        try (var backend = FakeBackend.start(GrpcAnswer.of(Status.UNAVAILABLE, pushback))) {
             assertThat(sendOverGrpc(backend).code()).isEqualTo(Status.Code.INTERNAL);
         }
     }

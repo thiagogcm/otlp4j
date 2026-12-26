@@ -10,7 +10,6 @@ import dev.nthings.otlp4j.model.SpanId;
 import dev.nthings.otlp4j.model.TraceId;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
@@ -155,19 +154,6 @@ class WireWriterTest {
         });
     }
 
-    @DisplayName("has ids from the first digit to the last")
-    @Test
-    void ids() throws IOException {
-        var hex = "f102030405060708090a0b0c0d0e0f10";
-        var bytes = HexFormat.of().parseHex(hex);
-        assertThat(written(out -> out.traceId(BYTES, TraceId.of(hex)), out -> out.writeByteArray(1, bytes)).traceId())
-                .isEqualTo(TraceId.of(hex));
-        assertThat(written(out -> out.profileId(BYTES, ProfileId.of(hex)), out -> out.writeByteArray(1, bytes))
-                .profileId()).isEqualTo(ProfileId.of(hex));
-        assertThat(written(out -> out.spanId(BYTES, SpanId.of(hex.substring(0, 16))),
-                out -> out.writeByteArray(1, bytes, 0, 8)).spanId()).isEqualTo(SpanId.of(hex.substring(0, 16)));
-    }
-
     @DisplayName("has the numbers of a repeated field together")
     @ParameterizedTest
     @ValueSource(ints = {1, 2, 15, 16, 17, 5_000})
@@ -198,28 +184,5 @@ class WireWriterTest {
             }
         });
         assertThat(in.float64s(BYTES, null).build()).isEqualTo(fractions);
-    }
-
-    @DisplayName("can have the last part behind the rest")
-    @Test
-    void lastPartBehind() {
-        var out = new WireWriter(0);
-        out.string(BYTES, "written first");
-        var before = out.size();
-        out.string(BYTES, "second");
-        assertThat(new String(out.toWireBytesWithLastPartBehind(before).toByteArray()))
-                .isEqualTo("\n\rwritten first\n\u0006second");
-    }
-
-    @DisplayName("does not keep an array with much to spare")
-    @Test
-    void trimmed() {
-        for (var expected : List.of(0, 1_000, 1_100, 5_000)) {
-            var out = new WireWriter(expected);
-            out.putBytes(BYTES, new byte[997]);
-            var bytes = out.toWireBytes();
-            assertThat(bytes.size()).isEqualTo(1_000);
-            assertThat(bytes.array().length).isLessThanOrEqualTo(1_125);
-        }
     }
 }

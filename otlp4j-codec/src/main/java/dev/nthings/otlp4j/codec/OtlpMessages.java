@@ -17,8 +17,6 @@ import static dev.nthings.otlp4j.codec.MessageType.Kind.UINT64;
 import static dev.nthings.otlp4j.codec.MessageType.field;
 
 /// The messages of the four OTLP export requests, as the `.proto` files of the specification define them.
-///
-/// A test compares them with the code that protobuf generates from those files.
 final class OtlpMessages {
 
     static final MessageType TRACES = new MessageType();

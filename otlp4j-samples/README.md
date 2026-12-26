@@ -15,14 +15,6 @@ For a complete introductory program, use [Getting started](../docs/getting-start
 
 `EmbeddedPipelineDemo.main` reads `OTEL_EXPORTER_OTLP_ENDPOINT`, defaulting to `http://localhost:4317`, and selects the gRPC exporter explicitly. Start a compatible destination before running it. The endpoint variable alone does not select HTTP export.
 
-Its tests supply local destinations and verify the behavior without requiring an external service:
-
-```sh
-./mvnw -B -pl otlp4j-samples -am test \
-  -Dtest=EmbeddedPipelineDemoTest \
-  -Dsurefire.failIfNoSpecifiedTests=false
-```
-
 ## End-to-end gateway
 
 The client submits one request with spans from two services: five from `checkout` (three `SERVER` and two `INTERNAL`) and two `SERVER` spans from `synthetic-monitor`. The gateway's [built-in filter](../docs/components.md#filtering-and-routing) drops the monitor's resource group. The gateway then adds resource metadata, redacts a span attribute, retains only server spans, and fans out to trace export and the [span metrics connector](../docs/components.md#span-metrics). The connector emits into a separate metrics pipeline.

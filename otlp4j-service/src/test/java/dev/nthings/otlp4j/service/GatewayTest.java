@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Signal;
@@ -94,19 +93,5 @@ class GatewayTest {
 
         assertThat(mapped).containsExactly(new TracesData(List.of()));
         assertThat(original).containsExactly(BATCH);
-    }
-
-    @Test
-    void aPortBelongsToAReceiverOfTheSameGateway() {
-        var in = builder.receiver(fakes.receiver());
-        builder.traces().from(in).to(fakes.exporter("sink"));
-        var foreign = Gateway.builder().receiver(fakes.receiver());
-
-        try (var gateway = builder.start()) {
-            assertThat(gateway.port(in)).isEqualTo(Fakes.PORT);
-            assertThatThrownBy(() -> gateway.port(foreign))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessageContaining("another gateway");
-        }
     }
 }

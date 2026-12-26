@@ -35,12 +35,12 @@ public final class EmbeddedPipelineDemo {
         }
     }
 
-    static TracesData redactEnduserId(TracesData traces) {
+    private static TracesData redactEnduserId(TracesData traces) {
         return traces.mapSpans(span -> span.mapAttributes(
                 attributes -> attributes.replace(ENDUSER_ID, "***")));
     }
 
-    static TracesData sampleTraces() {
+    private static TracesData sampleTraces() {
         var scope = InstrumentationScope.of("otlp4j-demo", "1.0.0");
         var end = Instant.now();
         var span = Span.builder()

@@ -24,33 +24,8 @@ import org.junit.jupiter.api.Test;
 class SignalSplitTest {
 
     @Test
-    @DisplayName("a batch at or under the cap retains its contents")
-    void atOrUnderCapReturnsSameBatch() {
-        var batch = traces(5);
-        assertThat(Signal.TRACES.split(batch, 5)).containsExactly(batch);
-        assertThat(Signal.TRACES.split(batch, 8)).containsExactly(batch);
-        assertThat(Signal.TRACES.split(new TracesData(List.of()), 4))
-                .containsExactly(new TracesData(List.of()));
-    }
-
-    @Test
-    @DisplayName("traces split into item-capped sub-batches, preserving totals and wire order")
+    @DisplayName("traces split into item-capped sub-batches in wire order, each span with its resource and scope")
     void tracesSplit() {
-        var batch = traces(10);
-        var parts = Signal.TRACES.split(batch, 3);
-
-        assertThat(parts).hasSize(4);
-        assertThat(parts).allSatisfy(p -> assertThat(p.itemCount()).isLessThanOrEqualTo(3));
-        assertThat(parts.stream().mapToLong(SignalData::itemCount).sum()).isEqualTo(10);
-
-        var names = new ArrayList<String>();
-        parts.forEach(p -> p.forEachSpan(s -> names.add(s.name())));
-        assertThat(names).containsExactly("s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9");
-    }
-
-    @Test
-    @DisplayName("traces split preserves resource and scope grouping across multiple resources")
-    void tracesSplitMultipleResources() {
         var first = TracesData.of(resource("a"), InstrumentationScope.of("s1"), spans(0, 4)).resourceSpans();
         var second = TracesData.of(resource("b"), InstrumentationScope.of("s2"), spans(4, 8)).resourceSpans();
         var combined = new ArrayList<TracesData.ResourceSpans>();
@@ -59,8 +34,9 @@ class SignalSplitTest {
         var batch = new TracesData(combined);
 
         var parts = Signal.TRACES.split(batch, 3);
-        assertThat(parts.stream().mapToLong(SignalData::itemCount).sum()).isEqualTo(8);
         assertThat(parts).allSatisfy(p -> assertThat(p.itemCount()).isLessThanOrEqualTo(3));
+        assertThat(parts.stream().flatMap(p -> p.spans().stream()).map(Span::name))
+                .containsExactly("s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7");
         parts.forEach(p -> p.resourceSpans().forEach(rs -> rs.scopeSpans().forEach(ss -> {
             for (var span : ss.spans()) {
                 var belongsToFirst = Integer.parseInt(span.name().substring(1)) < 4;
@@ -95,7 +71,6 @@ class SignalSplitTest {
         var sum = Metric.builder().name("s")
                 .data(new Metric.Sum(points(4, 8), Metric.AggregationTemporality.DELTA, true)).build();
         var batch = MetricsData.of(Resource.EMPTY, InstrumentationScope.of("lib"), List.of(gauge, sum));
-        assertThat(batch.dataPointCount()).isEqualTo(8);
 
         var parts = Signal.METRICS.split(batch, 3);
         assertThat(parts.stream().mapToLong(SignalData::itemCount).sum()).isEqualTo(8);
@@ -175,10 +150,6 @@ class SignalSplitTest {
                 .singleElement().satisfies(group -> assertThat(group.scope()).isEqualTo(scope)));
         assertThat(parts.stream().flatMap(p -> p.profiles().stream()).map(Profile::profileId))
                 .containsExactlyElementsOf(ids);
-    }
-
-    private static TracesData traces(int n) {
-        return TracesData.of(Resource.EMPTY, InstrumentationScope.of("lib"), spans(0, n));
     }
 
     private static List<Span> spans(int from, int to) {

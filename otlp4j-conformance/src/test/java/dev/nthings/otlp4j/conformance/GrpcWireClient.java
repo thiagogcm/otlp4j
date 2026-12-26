@@ -78,12 +78,10 @@ final class GrpcWireClient implements AutoCloseable {
         }
     }
 
-    /// Metadata with one entry under `name` for each of `values`.
-    static Metadata metadata(String name, String... values) {
+    /// Metadata with one entry.
+    static Metadata metadata(String name, String value) {
         var metadata = new Metadata();
-        for (var value : values) {
-            metadata.put(key(name), value);
-        }
+        metadata.put(key(name), value);
         return metadata;
     }
 

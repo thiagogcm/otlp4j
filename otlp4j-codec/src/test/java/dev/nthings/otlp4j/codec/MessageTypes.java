@@ -12,7 +12,7 @@ import java.util.Map;
 final class MessageTypes {
 
     /// Every message that an export request can contain, the requests included.
-    static final Map<Descriptor, MessageType> ALL = new LinkedHashMap<>();
+    private static final Map<Descriptor, MessageType> ALL = new LinkedHashMap<>();
 
     static {
         add(ExportTraceServiceRequest.getDescriptor(), OtlpMessages.TRACES);

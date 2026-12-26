@@ -62,22 +62,20 @@ public final class DiskStorage<T extends SignalData> implements QueueStorage<T> 
 
     private volatile boolean closed;
 
-    /// Builds a storage that touches no file until it is opened.
-    ///
     /// @param directory    the queue's own directory, created when missing
     /// @param fsync        whether [#commit] waits for the storage device
     /// @param segmentBytes the size at which a segment is followed by another
     /// @param codec        encodes the payloads
-    public DiskStorage(Path directory, boolean fsync, long segmentBytes, PayloadCodec<T> codec) {
+    private DiskStorage(Path directory, boolean fsync, long segmentBytes, PayloadCodec<T> codec) {
         this.directory = directory;
         this.fsync = fsync;
         this.segmentBytes = segmentBytes;
         this.codec = codec;
     }
 
-    /// The storage of the queue that `owner` identifies by its component id and signal. Sixteen segments
-    /// make up the capacity, so that finished payloads do not hold much space for long, within bounds that
-    /// keep both the number of open files and the rate of new ones low.
+    /// The storage of the queue that `owner` identifies by its component id and signal. It touches no file until it
+    /// is opened. Sixteen segments make up the capacity, so that finished payloads do not hold much space for long,
+    /// within bounds that keep both the number of open files and the rate of new ones low.
     public static <T extends SignalData> DiskStorage<T> of(
             PersistencePolicy policy, long capacityBytes, QueueId owner, PayloadCodec<T> codec) {
         // The suffix also keeps an id such as ".." from naming another directory.

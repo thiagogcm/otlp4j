@@ -334,6 +334,7 @@ final class ModelGen {
                 .setTraceState("test=sample")
                 .setFlags((int) uint32(rng))
                 .setName(asciiString(rng, 16))
+                .setType(asciiString(rng, 16))
                 .setKind(SpanKind.forNumber(SPAN_KIND_NUMBERS[rng.nextInt(SPAN_KIND_NUMBERS.length)]))
                 .setStartTimeUnixNano(start)
                 .setEndTimeUnixNano(end)
@@ -393,15 +394,18 @@ final class ModelGen {
         var builder = Exemplar.builder()
                 .filteredAttributes(attributes(rng))
                 .epochNanos(timestamp);
-        if (rng.nextBoolean()) {
-            builder.longValue(rng.nextLong());
-        } else {
-            builder.doubleValue(boundedDouble(rng));
+        switch (rng.nextInt(3)) {
+            case 0 -> builder.longValue(rng.nextLong());
+            case 1 -> builder.doubleValue(boundedDouble(rng));
+            default -> {
+                // no value
+            }
         }
-        return builder
-                .spanId(hexId(rng, SPAN_ID_HEX_LEN))
-                .traceId(hexId(rng, TRACE_ID_HEX_LEN))
-                .build();
+        // A measurement outside of a sampled trace has no ids.
+        if (rng.nextBoolean()) {
+            builder.spanId(hexId(rng, SPAN_ID_HEX_LEN)).traceId(hexId(rng, TRACE_ID_HEX_LEN));
+        }
+        return builder.build();
     }
 
     private static List<Exemplar> exemplars(RandomGenerator rng, long timestamp) {
@@ -420,10 +424,12 @@ final class ModelGen {
                 .attributes(attributes(rng))
                 .startEpochNanos(start)
                 .epochNanos(end);
-        if (rng.nextBoolean()) {
-            builder.longValue(rng.nextLong());
-        } else {
-            builder.doubleValue(boundedDouble(rng));
+        switch (rng.nextInt(3)) {
+            case 0 -> builder.longValue(rng.nextLong());
+            case 1 -> builder.doubleValue(boundedDouble(rng));
+            default -> {
+                // no value
+            }
         }
         return builder.flags((int) uint32(rng)).exemplars(exemplars(rng, end)).build();
     }
@@ -450,7 +456,7 @@ final class ModelGen {
             bucketCounts = counts;
             explicitBounds = bounds;
         }
-        return HistogramPoint.builder()
+        var builder = HistogramPoint.builder()
                 .attributes(attributes(rng))
                 .startEpochNanos(start)
                 .epochNanos(end)
@@ -460,8 +466,15 @@ final class ModelGen {
                 .bucketCounts(bucketCounts)
                 .explicitBounds(explicitBounds)
                 .flags((int) uint32(rng))
-                .exemplars(exemplars(rng, end))
-                .build();
+                .exemplars(exemplars(rng, end));
+        if (rng.nextBoolean()) {
+            builder.sum(boundedDouble(rng));
+        }
+        if (rng.nextBoolean()) {
+            var min = boundedDouble(rng);
+            builder.min(min).max(min + rng.nextDouble(1_000.0));
+        }
+        return builder.build();
     }
 
     private static ExponentialHistogramPoint.Buckets buckets(RandomGenerator rng) {
@@ -485,7 +498,7 @@ final class ModelGen {
         var count = zeroCount
                 + positive.bucketCounts().streamLongs().sum()
                 + negative.bucketCounts().streamLongs().sum();
-        return ExponentialHistogramPoint.builder()
+        var builder = ExponentialHistogramPoint.builder()
                 .attributes(attributes(rng))
                 .startEpochNanos(start)
                 .epochNanos(end)
@@ -494,9 +507,17 @@ final class ModelGen {
                 .zeroCount(zeroCount)
                 .positive(positive)
                 .negative(negative)
+                .zeroThreshold(rng.nextDouble())
                 .flags((int) uint32(rng))
-                .exemplars(exemplars(rng, end))
-                .build();
+                .exemplars(exemplars(rng, end));
+        if (rng.nextBoolean()) {
+            builder.sum(boundedDouble(rng));
+        }
+        if (rng.nextBoolean()) {
+            var min = boundedDouble(rng);
+            builder.min(min).max(min + rng.nextDouble(1_000.0));
+        }
+        return builder.build();
     }
 
     private static SummaryPoint summaryPoint(RandomGenerator rng) {
@@ -580,13 +601,16 @@ final class ModelGen {
     private static io.opentelemetry.proto.metrics.v1.Exemplar protoExemplar(RandomGenerator rng, long timestamp) {
         var builder = io.opentelemetry.proto.metrics.v1.Exemplar.newBuilder()
                 .addAllFilteredAttributes(protoKeyValues(rng))
-                .setTimeUnixNano(timestamp)
-                .setSpanId(protoId(rng, SPAN_ID_BYTE_LEN))
-                .setTraceId(protoId(rng, TRACE_ID_BYTE_LEN));
+                .setTimeUnixNano(timestamp);
+        switch (rng.nextInt(3)) {
+            case 0 -> builder.setAsInt(rng.nextLong());
+            case 1 -> builder.setAsDouble(boundedDouble(rng));
+            default -> {
+                // value oneof left unset
+            }
+        }
         if (rng.nextBoolean()) {
-            builder.setAsInt(rng.nextLong());
-        } else {
-            builder.setAsDouble(boundedDouble(rng));
+            builder.setSpanId(protoId(rng, SPAN_ID_BYTE_LEN)).setTraceId(protoId(rng, TRACE_ID_BYTE_LEN));
         }
         return builder.build();
     }
@@ -608,10 +632,12 @@ final class ModelGen {
                 .setStartTimeUnixNano(start)
                 .setTimeUnixNano(end)
                 .setFlags((int) uint32(rng));
-        if (rng.nextBoolean()) {
-            builder.setAsInt(rng.nextLong());
-        } else {
-            builder.setAsDouble(boundedDouble(rng));
+        switch (rng.nextInt(3)) {
+            case 0 -> builder.setAsInt(rng.nextLong());
+            case 1 -> builder.setAsDouble(boundedDouble(rng));
+            default -> {
+                // value oneof left unset
+            }
         }
         builder.addAllExemplars(protoExemplars(rng, end));
         return builder.build();
@@ -640,6 +666,13 @@ final class ModelGen {
         if (builder.getBucketCountsCount() > 0) {
             builder.setCount(builder.getBucketCountsList().stream().mapToLong(Long::longValue).sum());
         }
+        if (rng.nextBoolean()) {
+            builder.setSum(boundedDouble(rng));
+        }
+        if (rng.nextBoolean()) {
+            var min = boundedDouble(rng);
+            builder.setMin(min).setMax(min + rng.nextDouble(1_000.0));
+        }
         builder.addAllExemplars(protoExemplars(rng, end));
         return builder.build();
     }
@@ -667,11 +700,18 @@ final class ModelGen {
                 .setZeroCount(rng.nextLong(0, 1_000))
                 .setPositive(protoBuckets(rng))
                 .setNegative(protoBuckets(rng))
-                .setZeroThreshold(0.0)
+                .setZeroThreshold(rng.nextDouble())
                 .setFlags((int) uint32(rng));
         builder.setCount(builder.getZeroCount()
                 + builder.getPositive().getBucketCountsList().stream().mapToLong(Long::longValue).sum()
                 + builder.getNegative().getBucketCountsList().stream().mapToLong(Long::longValue).sum());
+        if (rng.nextBoolean()) {
+            builder.setSum(boundedDouble(rng));
+        }
+        if (rng.nextBoolean()) {
+            var min = boundedDouble(rng);
+            builder.setMin(min).setMax(min + rng.nextDouble(1_000.0));
+        }
         builder.addAllExemplars(protoExemplars(rng, end));
         return builder.build();
     }
@@ -958,12 +998,16 @@ final class ModelGen {
         dictionary.addMappingTableBuilder()
                 .setMemoryStart(rng.nextLong())
                 .setMemoryLimit(rng.nextLong())
-                .setFilenameStrindex(strings.indexOf("/bin/app"));
+                .setFileOffset(rng.nextLong())
+                .setFilenameStrindex(strings.indexOf("/bin/app"))
+                .addAttributeIndices(1);
 
         dictionary.addFunctionTableBuilder();
         var main = io.opentelemetry.proto.profiles.v1development.Function.newBuilder()
                 .setNameStrindex(strings.indexOf("main"))
-                .setFilenameStrindex(strings.indexOf("app.c"));
+                .setSystemNameStrindex(strings.indexOf("work"))
+                .setFilenameStrindex(strings.indexOf("app.c"))
+                .setStartLine(rng.nextLong(1, 1_000));
         dictionary.addFunctionTable(main);
         dictionary.addFunctionTable(main);
         dictionary.addFunctionTableBuilder().setNameStrindex(strings.indexOf("orphan"));
@@ -984,7 +1028,8 @@ final class ModelGen {
                     .setAddress(rng.nextLong(1, 1_000_000))
                     .addLines(io.opentelemetry.proto.profiles.v1development.Line.newBuilder()
                             .setFunctionIndex(function)
-                            .setLine(rng.nextLong(1, 1_000)))
+                            .setLine(rng.nextLong(1, 1_000))
+                            .setColumn(rng.nextLong(1, 100)))
                     .addAttributeIndices(1 + rng.nextInt(2));
         }
 
@@ -1004,7 +1049,12 @@ final class ModelGen {
                 .setSampleType(ValueType.newBuilder()
                         .setTypeStrindex(strings.indexOf("cpu"))
                         .setUnitStrindex(strings.indexOf("nanoseconds")))
+                .setPeriodType(ValueType.newBuilder()
+                        .setTypeStrindex(strings.indexOf("cpu"))
+                        .setUnitStrindex(strings.indexOf("By")))
                 .setPeriod(rng.nextLong(1, 1_000_000))
+                .addAttributeIndices(2)
+                .setDroppedAttributesCount(rng.nextInt(20))
                 .setOriginalPayloadFormat("pprof")
                 .setOriginalPayload(ByteString.copyFrom(randomBytes(rng, rng.nextInt(1, 16))));
         var samples = 1 + rng.nextInt(4);
@@ -1012,15 +1062,20 @@ final class ModelGen {
             var sample = Sample.newBuilder()
                     .setStackIndex(rng.nextInt(3))
                     .setLinkIndex(rng.nextInt(2))
-                    .addValues(rng.nextLong(1, 1_000_000));
+                    .addValues(rng.nextLong(1, 1_000_000))
+                    .addTimestampsUnixNano(positiveLong(rng));
             if (rng.nextBoolean()) {
                 sample.addAttributeIndices(1);
             }
             profile.addSamples(sample);
         }
+        // The Collector writes the attributes of a resource with references.
+        var reference = KeyValue.newBuilder()
+                .setKeyStrindex(strings.indexOf("thread.id"))
+                .setValue(AnyValue.newBuilder().setStringValueStrindex(strings.indexOf("main")));
         return ExportProfilesServiceRequest.newBuilder()
                 .addResourceProfiles(ResourceProfiles.newBuilder()
-                        .setResource(protoResource(rng))
+                        .setResource(protoResource(rng).toBuilder().addAttributes(reference))
                         .setSchemaUrl(asciiString(rng, 12))
                         .addScopeProfiles(ScopeProfiles.newBuilder()
                                 .setScope(protoScope(rng))

@@ -64,6 +64,6 @@ public record MemoryLimiter(long limitBytes, Duration checkInterval, Duration re
     @Override
     public Processor<SignalData> create(
             ComponentContext ctx, Signal<SignalData> signal, Downstream<SignalData> next) {
-        return new MemoryLimiterProcessor<>(ctx, signal, this, HeapGauge.retainedBytes(), next);
+        return new MemoryLimiterProcessor<>(ctx, signal, this, next);
     }
 }

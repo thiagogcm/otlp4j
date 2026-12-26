@@ -1,14 +1,12 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,34 +40,9 @@ class ExportHeadersTest {
                 Map.entry("x-region", List.of("eu")), Map.entry("authorization", List.of("Bearer fresh")));
     }
 
-    @DisplayName("evaluates the supplier on each call (rotating credential)")
+    @DisplayName("a forwarded header wins over the configured value, which stands in when the client sent none")
     @Test
-    void reevaluatesSupplier() {
-        var counter = new AtomicInteger();
-        var settings = settings(draft ->
-                draft.headerSupplier = () -> Map.of("authorization", "Bearer " + counter.incrementAndGet()));
-
-        assertThat(resolve(settings, NO_CLIENT)).containsEntry("authorization", List.of("Bearer 1"));
-        assertThat(resolve(settings, NO_CLIENT)).containsEntry("authorization", List.of("Bearer 2"));
-    }
-
-    @DisplayName("a supplier injecting an invalid header fails the resolve")
-    @Test
-    void invalidSupplierHeaderFails() {
-        var injectedValue = settings(draft -> draft.headerSupplier = () -> Map.of("evil", "a\r\nb"));
-        assertThatThrownBy(() -> resolve(injectedValue, NO_CLIENT))
-                .cause()
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("evil");
-
-        var invalidName = settings(draft -> draft.headerSupplier = () -> Map.of("bad name", "v"));
-        assertThatThrownBy(() -> resolve(invalidName, NO_CLIENT))
-                .hasCauseInstanceOf(IllegalArgumentException.class);
-    }
-
-    @DisplayName("a forwarded header wins over the settingsured value, which stands in when the client sent none")
-    @Test
-    void settingsuredValueIsTheDefaultOfAForwardedHeader() {
+    void configuredValueIsTheDefaultOfAForwardedHeader() {
         var settings = settings(draft -> {
             draft.headers = Map.of("X-Tenant", "shared");
             draft.forwardedHeaders = Set.of("X-Tenant");

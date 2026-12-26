@@ -19,7 +19,7 @@ public final class Headers {
 
     private Headers() {}
 
-    public static void requireValidName(String name) {
+    private static void requireValidName(String name) {
         Objects.requireNonNull(name, "header name");
         if (name.isEmpty()) {
             throw new IllegalArgumentException("header name must not be empty");

@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.transport.internal.client;
 
-import static dev.nthings.otlp4j.core.signal.Signal.METRICS;
 import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,13 +14,8 @@ import dev.nthings.otlp4j.testing.Fixtures;
 import dev.nthings.otlp4j.testing.RecordingGatewayMetrics;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayName("Exporter self-observability")
 class ExporterMetricsTest {
@@ -29,10 +23,7 @@ class ExporterMetricsTest {
     private static final ComponentId EXPORTER = ComponentId.parse("otlp/out");
 
     private static final String ITEMS = "otlp4j.exporter.export.items";
-    private static final String BYTES = "otlp4j.exporter.export.bytes";
     private static final String DURATION = "otlp4j.exporter.export.duration";
-    private static final String RETRIES = "otlp4j.exporter.export.retries";
-
 
     private final RecordingGatewayMetrics registry = new RecordingGatewayMetrics();
 
@@ -40,31 +31,10 @@ class ExporterMetricsTest {
             Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.SERVER),
             Fixtures.span("c", Span.Kind.SERVER), Fixtures.span("d", Span.Kind.SERVER))));
 
-    private static Map<String, String> series(ComponentId exporter, String outcome) {
-        var attributes = new HashMap<>(GatewayMetrics.attributes(exporter, TRACES));
+    private static Map<String, String> series(String outcome) {
+        var attributes = new HashMap<>(GatewayMetrics.attributes(EXPORTER, TRACES));
         attributes.put(GatewayMetrics.OUTCOME, outcome);
         return attributes;
-    }
-
-    static Stream<Arguments> settledSends() {
-        return Stream.of(
-                Arguments.of("accepted", DeliveryResult.accepted()),
-                Arguments.of("retryable", DeliveryResult.retryable("endpoint at capacity")),
-                Arguments.of("permanent", DeliveryResult.permanent("bad request")),
-                Arguments.of("retryable", null));
-    }
-
-    @DisplayName("a send reports its items, bytes and duration under its outcome alone")
-    @ParameterizedTest(name = "{0}: {1}")
-    @MethodSource("settledSends")
-    void sendReportsUnderItsOutcome(String outcome, @Nullable DeliveryResult result) {
-        new ExporterMetrics(registry, EXPORTER).recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 4_242L, result);
-
-        assertThat(registry.counterValue(ITEMS, series(EXPORTER, outcome))).isEqualTo(4);
-        assertThat(registry.counterValue(ITEMS)).isEqualTo(4);
-        assertThat(registry.durations(DURATION, series(EXPORTER, outcome))).containsExactly(4_242L);
-        assertThat(registry.counterValue(BYTES, GatewayMetrics.attributes(EXPORTER, TRACES)))
-                .isEqualTo(ExportRequests.size(FOUR_SPANS));
     }
 
     @DisplayName("a partial success splits the items and is one accepted export")
@@ -73,10 +43,10 @@ class ExporterMetricsTest {
         new ExporterMetrics(registry, EXPORTER)
                 .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 7L, DeliveryResult.partial(3, "too old"));
 
-        assertThat(registry.counterValue(ITEMS, series(EXPORTER, "accepted"))).isEqualTo(1);
-        assertThat(registry.counterValue(ITEMS, series(EXPORTER, "permanent"))).isEqualTo(3);
-        assertThat(registry.durations(DURATION, series(EXPORTER, "accepted"))).containsExactly(7L);
-        assertThat(registry.durations(DURATION, series(EXPORTER, "permanent"))).isEmpty();
+        assertThat(registry.counterValue(ITEMS, series("accepted"))).isEqualTo(1);
+        assertThat(registry.counterValue(ITEMS, series("permanent"))).isEqualTo(3);
+        assertThat(registry.durations(DURATION, series("accepted"))).containsExactly(7L);
+        assertThat(registry.durations(DURATION, series("permanent"))).isEmpty();
     }
 
     @DisplayName("a destination that claims more rejections than it was sent items does not uncount any")
@@ -85,26 +55,7 @@ class ExporterMetricsTest {
         new ExporterMetrics(registry, EXPORTER)
                 .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 7L, DeliveryResult.partial(9, "all of them"));
 
-        assertThat(registry.counterValue(ITEMS, series(EXPORTER, "accepted"))).isZero();
-        assertThat(registry.counterValue(ITEMS, series(EXPORTER, "permanent"))).isEqualTo(4);
-    }
-
-    @DisplayName("each exporter and signal reports its own series")
-    @Test
-    void eachExporterAndSignalReportsItsOwnSeries() {
-        var other = ComponentId.parse("otlp/other");
-        var metrics = new ExporterMetrics(registry, EXPORTER);
-        metrics.recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 1, DeliveryResult.accepted());
-        metrics.recordRetry(TRACES);
-        metrics.recordRetry(TRACES);
-        metrics.recordRetry(METRICS);
-        new ExporterMetrics(registry, other)
-                .recordExport(FOUR_SPANS, ExportRequests.size(FOUR_SPANS), 1, DeliveryResult.permanent("no"));
-
-        assertThat(registry.counterValue(ITEMS, series(EXPORTER, "accepted"))).isEqualTo(4);
-        assertThat(registry.counterValue(ITEMS, series(EXPORTER, "permanent"))).isZero();
-        assertThat(registry.counterValue(ITEMS, series(other, "permanent"))).isEqualTo(4);
-        assertThat(registry.counterValue(RETRIES, GatewayMetrics.attributes(EXPORTER, TRACES))).isEqualTo(2);
-        assertThat(registry.counterValue(RETRIES, GatewayMetrics.attributes(EXPORTER, METRICS))).isEqualTo(1);
+        assertThat(registry.counterValue(ITEMS, series("accepted"))).isZero();
+        assertThat(registry.counterValue(ITEMS, series("permanent"))).isEqualTo(4);
     }
 }

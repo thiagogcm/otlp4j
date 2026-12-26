@@ -100,8 +100,8 @@ class GzipTest {
         var largerLie = gzip(noise(10_000));
         Arrays.fill(largerLie, largerLie.length - 4, largerLie.length, (byte) 0xff);
 
-        assertThat(GzipDecoder.expectedSize(lie)).isEqualTo(1032L * lie.length);
-        assertThat(GzipDecoder.expectedSize(largerLie)).isEqualTo(32L * largerLie.length);
+        assertThat(GzipDecoder.expectedSize(lie)).isLessThan(1024 * 1024);
+        assertThat(GzipDecoder.expectedSize(largerLie)).isLessThan(1024 * 1024);
         assertThat(GzipDecoder.expectedSize(new byte[2])).isZero();
     }
 

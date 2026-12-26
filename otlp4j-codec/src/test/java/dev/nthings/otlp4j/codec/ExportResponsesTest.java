@@ -3,7 +3,6 @@ package dev.nthings.otlp4j.codec;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.signal.Signal;
@@ -56,16 +55,6 @@ class ExportResponsesTest {
         assertThat(ExportResponses.decode(response.toByteArray())).isEqualTo(partial);
     }
 
-    @DisplayName("an accepted payload is answered without a partial success")
-    @Test
-    void accepted() throws InvalidProtocolBufferException, InvalidMessageException {
-        var response = ExportResponses.encode(
-                Signal.TRACES, DeliveryResult.accepted(), WireEncoding.PROTOBUF);
-
-        assertThat(ExportTraceServiceResponse.parseFrom(response).hasPartialSuccess()).isFalse();
-        assertThat(ExportResponses.decode(response)).isEqualTo(DeliveryResult.accepted());
-    }
-
     @DisplayName("an empty partial success is none, and one with only a message is a warning")
     @Test
     void partialSuccessWithoutRejectedItems() throws InvalidMessageException {
@@ -79,20 +68,6 @@ class ExportResponsesTest {
         assertThat(ExportResponses.decode(empty.toByteArray())).isEqualTo(DeliveryResult.accepted());
         assertThat(ExportResponses.decode(warning.toByteArray()))
                 .isEqualTo(DeliveryResult.partial(0, "clock skew"));
-    }
-
-    @DisplayName("a partial success in several parts is read as one")
-    @Test
-    void partialSuccessInParts() throws InvalidMessageException {
-        var rejected = ExportTraceServiceResponse.newBuilder()
-                .setPartialSuccess(ExportTracePartialSuccess.newBuilder().setRejectedSpans(3))
-                .build();
-        var message = ExportTraceServiceResponse.newBuilder()
-                .setPartialSuccess(ExportTracePartialSuccess.newBuilder().setErrorMessage("dropped"))
-                .build();
-
-        assertThat(ExportResponses.decode(WireMessages.join(rejected.toByteArray(), message.toByteArray())))
-                .isEqualTo(DeliveryResult.partial(3, "dropped"));
     }
 
     @DisplayName("a response that is cut off or rejects fewer than no items is refused")

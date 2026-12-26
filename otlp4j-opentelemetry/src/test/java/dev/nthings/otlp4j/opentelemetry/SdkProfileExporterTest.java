@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.opentelemetry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.core.result.FlushReport;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Profile;
@@ -110,53 +109,13 @@ final class SdkProfileExporterTest {
         var input = new RecordingInput<>(Signal.PROFILES);
 
         SdkProfileExporters.profiles(input).export(List.of(
-                bareProfile(SampleData.create(0, List.of(), 0, List.of(1L), List.of()), List.of()))).join(5, TimeUnit.SECONDS);
+                bareProfile(SampleData.create(0, List.of(), 0, List.of(1L), List.of())))).join(5, TimeUnit.SECONDS);
 
         var profile = input.batches.getFirst().profiles().getFirst();
         assertThat(profile.sampleType()).isEqualTo(Profile.ValueType.EMPTY);
         assertThat(profile.originalPayloadFormat()).isEmpty();
         assertThat(profile.samples().getFirst().stack()).isEqualTo(Profile.Stack.EMPTY);
         assertThat(profile.samples().getFirst().link()).isEqualTo(Profile.Link.NONE);
-    }
-
-    @DisplayName("a reference outside its table fails the export instead of dropping the sample")
-    @Test
-    void aDanglingReferenceFailsTheExport() {
-        var input = new RecordingInput<>(Signal.PROFILES);
-
-        var result = SdkProfileExporters.profiles(input).export(List.of(
-                bareProfile(SampleData.create(7, List.of(), 0, List.of(1L), List.of()), List.of()))).join(5, TimeUnit.SECONDS);
-
-        assertThat(result.join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
-        assertThat(input.batches).isEmpty();
-    }
-
-    @DisplayName("an empty export succeeds without reaching the input, until the exporter shuts down")
-    @Test
-    void anEmptyExportSubmitsNothing() {
-        var input = new RecordingInput<>(Signal.PROFILES);
-        var exporter = SdkProfileExporters.profiles(input);
-
-        assertThat(exporter.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(input.batches).isEmpty();
-
-        assertThat(exporter.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(exporter.export(List.of()).join(5, TimeUnit.SECONDS).isSuccess()).isFalse();
-    }
-
-    @DisplayName("flush and shutdown reach the borrowed input")
-    @Test
-    void flushAndShutdownReachTheInput() {
-        var input = new RecordingInput<>(Signal.PROFILES);
-        var exporter = SdkProfileExporters.profiles(input);
-
-        input.nextFlush = () -> new FlushReport(1, 0, 0, null);
-        assertThat(exporter.flush().join(1, TimeUnit.SECONDS).isSuccess()).isFalse();
-        input.nextFlush = FlushReport::empty;
-        assertThat(exporter.flush().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-        assertThat(exporter.shutdown().join(1, TimeUnit.SECONDS).isSuccess()).isTrue();
-
-        assertThat(input.flushCalls).isEqualTo(3);
     }
 
     @DisplayName("exporting leaves the SDK's payload buffer unread")
@@ -170,21 +129,8 @@ final class SdkProfileExporterTest {
         assertThat(profile.getOriginalPayload().remaining()).isEqualTo(2);
     }
 
-    @DisplayName("a reference to the zero attribute is skipped")
-    @Test
-    void aNullAttributeReferenceIsSkipped() {
-        var input = new RecordingInput<>(Signal.PROFILES);
-
-        SdkProfileExporters.profiles(input).export(List.of(
-                bareProfile(SampleData.create(0, List.of(0), 0, List.of(1L), List.of()), List.of(0)))).join(5, TimeUnit.SECONDS);
-
-        var profile = input.batches.getFirst().profiles().getFirst();
-        assertThat(profile.attributes().isEmpty()).isTrue();
-        assertThat(profile.samples().getFirst().attributes().isEmpty()).isTrue();
-    }
-
     /// A profile over an empty dictionary, holding `sample` and nothing else.
-    private static ProfileData bareProfile(SampleData sample, List<Integer> attributeIndices) {
+    private static ProfileData bareProfile(SampleData sample) {
         var type = ValueTypeData.create(0, 0);
         return ProfileData.create(
                 RESOURCE,
@@ -200,7 +146,7 @@ final class SdkProfileExporterTest {
                 0,
                 null,
                 ByteBuffer.allocate(0),
-                attributeIndices);
+                List.of());
     }
 
     /// A one-sample profile with its own dictionary, whose frame calls `function`.

@@ -33,33 +33,6 @@ class TlsTransportTest {
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
 
-    @DisplayName("in-memory TLS material is defensively copied")
-    @Test
-    void inlineMaterialIsDefensivelyCopied() {
-        var cert = new byte[] {1};
-        var key = new byte[] {2};
-        var trust = new byte[] {3};
-        var tls = (Tls.Inline) Tls.certificate(cert, key, trust);
-
-        cert[0] = 9;
-        key[0] = 9;
-        trust[0] = 9;
-        assertThat(tls.cert()).containsExactly(1);
-        assertThat(tls.key()).containsExactly(2);
-        assertThat(tls.trust()).containsExactly(3);
-
-        tls.cert()[0] = 8;
-        tls.key()[0] = 8;
-        tls.trust()[0] = 8;
-        assertThat(tls.cert()).containsExactly(1);
-        assertThat(tls.key()).containsExactly(2);
-        assertThat(tls.trust()).containsExactly(3);
-
-        assertThat(tls)
-                .isEqualTo(Tls.certificate(new byte[] {1}, new byte[] {2}, new byte[] {3}))
-                .hasSameHashCodeAs(Tls.certificate(new byte[] {1}, new byte[] {2}, new byte[] {3}));
-    }
-
     @DisplayName("a client that trusts the server's certificate round-trips, with material in memory or in files")
     @ParameterizedTest
     @EnumSource

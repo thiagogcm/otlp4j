@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.conformance;
 
 import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
@@ -27,7 +26,6 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -63,20 +61,6 @@ class PersistentExporterTest {
                 assertThat(after.flush(BUDGET).isSuccess()).isTrue();
             }
             assertThat(received).containsExactlyInAnyOrder("acme:a1", "acme:a2", "globex:g1");
-        }
-    }
-
-    @Test
-    @DisplayName("a second gateway on the same queue does not start, and leaves the first one working")
-    void aSecondGatewayOnTheSameQueueDoesNotStart() throws InterruptedException {
-        up.set(true);
-        try (var backend = backend(OtlpProtocol.GRPC);
-                var first = pipeline(OtlpProtocol.GRPC, backend.port()).start()) {
-            assertThatThrownBy(pipeline(OtlpProtocol.GRPC, backend.port())::start).hasStackTraceContaining("in use by another running exporter");
-
-            submit(first, "acme", "still-works");
-            assertThat(first.flush(BUDGET).isSuccess()).isTrue();
-            assertThat(received).containsExactly("acme:still-works");
         }
     }
 

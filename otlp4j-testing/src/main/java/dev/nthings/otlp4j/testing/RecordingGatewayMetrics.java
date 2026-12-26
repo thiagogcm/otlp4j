@@ -64,10 +64,4 @@ public final class RecordingGatewayMetrics implements GatewayMetrics {
                 .mapToLong(entry -> entry.getValue().getAsLong())
                 .sum();
     }
-
-    /// The series with exactly `attributes`, or 0.
-    public long gaugeValue(String name, Map<String, String> attributes) {
-        var supplier = gauges.get(new Series(name, Map.copyOf(attributes)));
-        return supplier == null ? 0L : supplier.getAsLong();
-    }
 }

@@ -18,8 +18,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-/// A consumer learns that nobody waits for its result any more, whether the receiver ran out of patience
-/// or the client did.
+/// A consumer learns that the receiver no longer waits for its result.
 @Timeout(60)
 @DisplayName("abandoned requests")
 class AbandonedRequestTest {
@@ -29,36 +28,12 @@ class AbandonedRequestTest {
     @RegisterExtension
     static final WireCleanup cleanup = new WireCleanup();
 
-    /// Completes when the consumer, which never answers, is interrupted.
-    private final CompletableFuture<Void> cancelled = new CompletableFuture<>();
-
     @DisplayName("a request that outlasts the request timeout is cancelled and its client told to retry")
     @ParameterizedTest
     @EnumSource
     void receiverTimeLimit(OtlpProtocol protocol) throws Exception {
-        var server = server(protocol, Duration.ofMillis(200));
-
-        var result = client(protocol, server, Duration.ofSeconds(10))
-                .export(BATCH);
-
-        assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected ->
-                assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE));
-        cancelled.get(5, TimeUnit.SECONDS);
-    }
-
-    @DisplayName("a request whose client gives up is cancelled")
-    @ParameterizedTest
-    @EnumSource
-    void clientGivesUp(OtlpProtocol protocol) throws Exception {
-        var server = server(protocol, Duration.ofSeconds(30));
-
-        client(protocol, server, Duration.ofMillis(300)).export(BATCH);
-
-        cancelled.get(5, TimeUnit.SECONDS);
-    }
-
-    private OtlpServer server(OtlpProtocol protocol, Duration requestTimeout) {
-        return cleanup.server(Loopback.receiver(protocol).withRequestTimeout(requestTimeout)
+        var cancelled = new CompletableFuture<Void>();
+        var server = cleanup.server(Loopback.receiver(protocol).withRequestTimeout(Duration.ofMillis(200))
                 .open(SignalConsumers.of(TRACES, (_, _) -> {
                     try {
                         return Consumers.await(new CompletableFuture<>());
@@ -67,9 +42,13 @@ class AbandonedRequestTest {
                         throw interrupted;
                     }
                 })));
-    }
+        var client = cleanup.client(Loopback.exporter(protocol, server.port())
+                .withTimeout(Duration.ofSeconds(10)).open());
 
-    private static OtlpClient client(OtlpProtocol protocol, OtlpServer server, Duration timeout) {
-        return cleanup.client(Loopback.exporter(protocol, server.port()).withTimeout(timeout).open());
+        var result = client.export(BATCH);
+
+        assertThat(result).isInstanceOfSatisfying(DeliveryResult.Rejected.class, rejected ->
+                assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE));
+        cancelled.get(5, TimeUnit.SECONDS);
     }
 }

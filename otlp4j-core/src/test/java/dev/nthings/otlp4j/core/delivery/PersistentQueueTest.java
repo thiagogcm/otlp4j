@@ -4,6 +4,7 @@ import static dev.nthings.otlp4j.core.delivery.DeliverySupport.ANYONE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.FIVE_SECONDS;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.QUEUE;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.SPANS;
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.UNTRACKED;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.flushed;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.stopped;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,13 +17,13 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.delivery.storage.DiskStorage;
-import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
 import dev.nthings.otlp4j.core.delivery.storage.QueueStorage;
 import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
 import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
+import dev.nthings.otlp4j.core.policy.PersistencePolicy;
 import dev.nthings.otlp4j.core.policy.QueuePolicy;
 import dev.nthings.otlp4j.core.policy.RedeliveryPolicy;
 import dev.nthings.otlp4j.core.result.DeliveryResult;
@@ -58,7 +59,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /// What a queue on disk still knows after its process has gone, and what it does when the disk fails it.
-/// A crash is a copy of the queue's directory taken while the queue runs: that is all a killed process
+/// A crash is a copy of the queue's files taken while the queue runs: that is all a killed process
 /// leaves. Capacities are in spans, and a payload's spans carry its name.
 @Timeout(60)
 class PersistentQueueTest {
@@ -68,9 +69,15 @@ class PersistentQueueTest {
             .withoutTimeLimit();
     private static final DeliveryResult ACCEPTED = DeliveryResult.accepted();
     private static final DeliveryResult OUTAGE = DeliveryResult.retryable("outage");
-    /// Large enough that a test writes one segment.
-    private static final long ONE_SEGMENT = 1024 * 1024;
+    /// The size of a segment, the smallest there is because the capacities are small too.
+    private static final int SEGMENT_BYTES = 1024 * 1024;
 
+    /// Stores no more than the names, so that a test writes one segment.
+    private static final PayloadCodec<TracesData> NAMES = storing(0);
+    /// Fills a segment with every payload.
+    private static final PayloadCodec<TracesData> FULL_SEGMENTS = storing(SEGMENT_BYTES);
+
+    /// Where the queues keep their files, as an application configures it.
     @TempDir
     Path directory;
 
@@ -82,18 +89,23 @@ class PersistentQueueTest {
         running.forEach(DeliverySupport::stopped);
     }
 
-    /// Stores the span names of a payload, one per line.
-    private static final PayloadCodec<TracesData> NAMES = new PayloadCodec<>() {
-        @Override
-        public ByteBuffer encode(Payload<TracesData> payload) {
-            return ByteBuffer.wrap(String.join("\n", names(payload)).getBytes(StandardCharsets.UTF_8));
-        }
+    /// Stores the span names of a payload, one per line, and fills up `atLeast` bytes with empty lines.
+    private static PayloadCodec<TracesData> storing(int atLeast) {
+        return new PayloadCodec<>() {
+            @Override
+            public ByteBuffer encode(Payload<TracesData> payload) {
+                var names = String.join("\n", names(payload));
+                var filled = names + "\n".repeat(Math.max(0, atLeast - names.length()));
+                return ByteBuffer.wrap(filled.getBytes(StandardCharsets.UTF_8));
+            }
 
-        @Override
-        public Payload<TracesData> decode(ByteBuffer bytes, long itemCount) {
-            return named(StandardCharsets.UTF_8.decode(bytes).toString().split("\n"));
-        }
-    };
+            @Override
+            public Payload<TracesData> decode(ByteBuffer bytes, long itemCount) {
+                // Leaves out the empty lines at the end.
+                return named(StandardCharsets.UTF_8.decode(bytes).toString().split("\n"));
+            }
+        };
+    }
 
     private static Payload<TracesData> named(String... names) {
         return Payload.of(TracesData.of(Resource.EMPTY, InstrumentationScope.of("lib"),
@@ -130,10 +142,15 @@ class PersistentQueueTest {
         }
     }
 
+    private static QueueStorage<TracesData> disk(
+            Path directory, QueuePolicy policy, PayloadCodec<TracesData> codec) {
+        return DiskStorage.of(PersistencePolicy.in(directory).withFsync(), policy.capacityBytes(), QUEUE, codec);
+    }
+
     private DeliveryQueue<TracesData> queue(
-            Path directory, QueuePolicy policy, long segmentBytes, SignalConsumer<TracesData> next) {
-        var queue = new DeliveryQueue<>(policy, EntryLimits.NONE, SPANS,
-                new DiskStorage<>(directory, true, segmentBytes, NAMES), next, QUEUE, measured.metrics());
+            Path directory, QueuePolicy policy, PayloadCodec<TracesData> codec, SignalConsumer<TracesData> next) {
+        var queue = new DeliveryQueue<>(
+                policy, UNTRACKED, SPANS, disk(directory, policy, codec), next, QUEUE, measured.metrics());
         running.add(queue);
         queue.start();
         return queue;
@@ -146,8 +163,8 @@ class PersistentQueueTest {
         final CountDownLatch writing = new CountDownLatch(1);
         final CountDownLatch goOn = new CountDownLatch(1);
 
-        SlowDisk(Path directory) {
-            this.disk = new DiskStorage<>(directory, true, ONE_SEGMENT, NAMES);
+        SlowDisk(QueueStorage<TracesData> disk) {
+            this.disk = disk;
         }
 
         @Override
@@ -197,7 +214,7 @@ class PersistentQueueTest {
 
     private DeliveryQueue<TracesData> queue(SlowDisk disk, QueuePolicy policy, Destination destination) {
         var queue = new DeliveryQueue<>(
-                policy, EntryLimits.NONE, SPANS, disk, destination.consumer(), QUEUE, measured.metrics());
+                policy, UNTRACKED, SPANS, disk, destination.consumer(), QUEUE, measured.metrics());
         running.add(queue);
         queue.start();
         return queue;
@@ -210,7 +227,7 @@ class PersistentQueueTest {
     }
 
     private DeliveryQueue<TracesData> queue(Path directory, Destination destination) {
-        return queue(directory, unbatched(1000, OverflowPolicy.FAIL), ONE_SEGMENT, destination.consumer());
+        return queue(directory, unbatched(1000, OverflowPolicy.FAIL), NAMES, destination.consumer());
     }
 
     private static QueuePolicy unbatched(long capacity, OverflowPolicy overflow) {
@@ -228,15 +245,21 @@ class PersistentQueueTest {
 
     /// What a process killed now would leave.
     private Path crash() throws IOException {
-        var copy = Files.createTempDirectory(directory.getParent(), "crash");
+        var copy = Files.createTempDirectory(directory, "crash");
+        var files = Files.createDirectory(ofQueue(copy));
         for (var file : files(directory)) {
-            Files.copy(file, copy.resolve(file.getFileName()));
+            Files.copy(file, files.resolve(file.getFileName()));
         }
         return copy;
     }
 
+    /// Where the queue keeps its files in `directory`.
+    private static Path ofQueue(Path directory) {
+        return directory.resolve("test.traces");
+    }
+
     private static List<Path> files(Path directory) throws IOException {
-        try (var files = Files.list(directory)) {
+        try (var files = Files.list(ofQueue(directory))) {
             return files.sorted().toList();
         }
     }
@@ -298,7 +321,7 @@ class PersistentQueueTest {
     void aRequestStillUnansweredAtTheShutdownDeadlineIsKept() throws Exception {
         var never = new CompletableFuture<DeliveryResult>();
         var reached = new CountDownLatch(1);
-        var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), ONE_SEGMENT, (context, payload) -> {
+        var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), NAMES, (context, payload) -> {
             reached.countDown();
             return never.join();
         });
@@ -322,10 +345,10 @@ class PersistentQueueTest {
     @Test
     void recoveredPayloadsKeepTheirTenantAndAreBatchedByIt() throws Exception {
         var batching = new QueuePolicy(1000, 1, OverflowPolicy.FAIL,
-                new BatchPolicy(1000, 1000, Duration.ofHours(1), Set.of("x-tenant", "x-empty")), PATIENT, null);
-        var queue = queue(directory, batching, ONE_SEGMENT, new Destination().consumer());
+                new BatchPolicy(1000, 1000, Duration.ofHours(1), Set.of("x-tenant")), PATIENT, null);
+        var queue = queue(directory, batching, NAMES, new Destination().consumer());
         var acme = new ClientMetadata(
-                Map.of("x-tenant", List.of("acme", "é"), "x-empty", List.of(), "authorization", List.of("secret")));
+                Map.of("x-tenant", List.of("acme", "é"), "authorization", List.of("secret")));
         var other = new ClientMetadata(Map.of("x-tenant", List.of("other")));
         queue.offer(ConsumeContext.of(acme, Deadline.never()), named("a1"));
         queue.offer(ConsumeContext.of(other, Deadline.never()), named("o1"));
@@ -333,11 +356,11 @@ class PersistentQueueTest {
 
         var crashed = crash();
         var up = Destination.up();
-        flushed(queue(crashed, batching, ONE_SEGMENT, up.consumer()));
+        flushed(queue(crashed, batching, NAMES, up.consumer()));
 
         assertThat(up.accepted).containsExactly("a1", "a2", "o1");
         assertThat(up.metadata).extracting(ClientMetadata::headers).containsExactly(
-                Map.of("x-tenant", List.of("acme", "é"), "x-empty", List.of()), other.headers());
+                Map.of("x-tenant", List.of("acme", "é")), other.headers());
         assertThat(Files.readString(segments(directory).getFirst(), StandardCharsets.ISO_8859_1))
                 .doesNotContain("secret");
     }
@@ -347,7 +370,7 @@ class PersistentQueueTest {
         accept(queue(directory, new Destination()), "a", "b", "c", "d");
 
         var destination = new Destination();
-        var restarted = queue(crash(), unbatched(5, OverflowPolicy.FAIL), ONE_SEGMENT, destination.consumer());
+        var restarted = queue(crash(), unbatched(5, OverflowPolicy.FAIL), NAMES, destination.consumer());
 
         assertThat(restarted.offer(ANYONE, named("e", "f"))).isInstanceOf(DeliveryResult.Rejected.class);
         destination.up.set(true);
@@ -359,13 +382,13 @@ class PersistentQueueTest {
 
     @Test
     void aBacklogStoredUnderALargerRequestLimitIsDeliveredWithinTheNewOne() throws Exception {
-        var queue = queue(directory, batchedUpTo(1000), ONE_SEGMENT, new Destination().consumer());
+        var queue = queue(directory, batchedUpTo(1000), NAMES, new Destination().consumer());
         accept(queue, "a", "b", "c", "d", "e");
         accept(queue, "f");
 
         // The destination takes no more than two spans, which is why the limit was lowered.
         var up = Destination.up();
-        var restarted = queue(crash(), batchedUpTo(2), ONE_SEGMENT, (context, payload) -> payload.itemCount() > 2
+        var restarted = queue(crash(), batchedUpTo(2), NAMES, (context, payload) -> payload.itemCount() > 2
                 ? DeliveryResult.permanent("too large")
                 : up.consumer().consume(context, payload));
 
@@ -376,11 +399,11 @@ class PersistentQueueTest {
 
     @Test
     void aRedeliveryDoesNotRepeatTheRequestsOfThePayloadThatHadArrived() throws Exception {
-        accept(queue(directory, batchedUpTo(1000), ONE_SEGMENT, new Destination().consumer()), "a", "b", "c", "d", "e");
+        accept(queue(directory, batchedUpTo(1000), NAMES, new Destination().consumer()), "a", "b", "c", "d", "e");
 
         var up = Destination.up();
         var attempts = new AtomicLong();
-        var restarted = queue(crash(), batchedUpTo(2), ONE_SEGMENT, (context, payload) ->
+        var restarted = queue(crash(), batchedUpTo(2), NAMES, (context, payload) ->
                 attempts.incrementAndGet() % 2 == 0 ? OUTAGE : up.consumer().consume(context, payload));
 
         assertThat(flushed(restarted).isSuccess()).isTrue();
@@ -391,7 +414,7 @@ class PersistentQueueTest {
     void whatWasEvictedOrRejectedDoesNotComeBack() throws Exception {
         var rejecting = new AtomicBoolean(true);
         var down = new Destination();
-        var queue = queue(directory, unbatched(3, OverflowPolicy.DROP_OLDEST), ONE_SEGMENT, (context, payload) ->
+        var queue = queue(directory, unbatched(3, OverflowPolicy.DROP_OLDEST), NAMES, (context, payload) ->
                 rejecting.getAndSet(false)
                         ? DeliveryResult.permanent("bad")
                         : down.consumer().consume(context, payload));
@@ -414,8 +437,7 @@ class PersistentQueueTest {
     void diskSpaceIsFreedAsPayloadsAreDeliveredEvenBehindAStuckOne() throws Exception {
         var stuck = new CompletableFuture<DeliveryResult>();
         var delivered = new CopyOnWriteArrayList<String>();
-        // Every segment is full after one payload.
-        var queue = queue(directory, new QueuePolicy(1000, 2, OverflowPolicy.FAIL, null, PATIENT, null), 1,
+        var queue = queue(directory, new QueuePolicy(1000, 2, OverflowPolicy.FAIL, null, PATIENT, null), FULL_SEGMENTS,
                 (context, payload) -> {
                     if (names(payload).contains("stuck")) {
                         return stuck.join();
@@ -497,18 +519,18 @@ class PersistentQueueTest {
     @Test
     void aSubmissionThatCannotBeWrittenIsRefusedSoThatItsSenderKeepsIt() throws Exception {
         var destination = Destination.up();
-        var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), 1, destination.consumer());
+        var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), FULL_SEGMENTS, destination.consumer());
         accept(queue, "a");
         flushed(queue);
 
         // The volume is gone when the next segment is due.
-        var away = directory.resolveSibling("away");
-        Files.move(directory, away);
+        var away = directory.resolve("away");
+        Files.move(ofQueue(directory), away);
         var refusal = queue.offer(ANYONE, named("b"));
         assertThat(refusal).isInstanceOfSatisfying(DeliveryResult.Rejected.class,
                 rejected -> assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE));
 
-        Files.move(away, directory);
+        Files.move(away, ofQueue(directory));
         accept(queue, "b");
         assertThat(flushed(queue).isSuccess()).isTrue();
         assertThat(destination.accepted).containsExactly("a", "b");
@@ -518,15 +540,15 @@ class PersistentQueueTest {
     @Test
     void aSubmissionThatCannotBeWrittenEvictsNothing() throws Exception {
         var destination = new Destination();
-        var queue = queue(directory, unbatched(2, OverflowPolicy.DROP_OLDEST), 1, destination.consumer());
+        var queue = queue(directory, unbatched(2, OverflowPolicy.DROP_OLDEST), FULL_SEGMENTS, destination.consumer());
         accept(queue, "in-flight");
         await().until(() -> destination.attempts.get() > 0);
         accept(queue, "waiting");
 
-        var away = directory.resolveSibling("away");
-        Files.move(directory, away);
+        var away = directory.resolve("away");
+        Files.move(ofQueue(directory), away);
         assertThat(queue.offer(ANYONE, named("new"))).isInstanceOf(DeliveryResult.Rejected.class);
-        Files.move(away, directory);
+        Files.move(away, ofQueue(directory));
 
         destination.up.set(true);
         flushed(queue);
@@ -536,9 +558,10 @@ class PersistentQueueTest {
 
     @Test
     void aSlowWriteHoldsUpNobodyElseAndKeepsItsRoom() throws Exception {
-        var disk = new SlowDisk(directory);
+        var policy = unbatched(3, OverflowPolicy.FAIL);
+        var disk = new SlowDisk(disk(directory, policy, NAMES));
         var destination = Destination.up();
-        var queue = queue(disk, unbatched(3, OverflowPolicy.FAIL), destination);
+        var queue = queue(disk, policy, destination);
         var slow = offering(queue, "slow", "b");
         disk.writing.await();
 
@@ -558,9 +581,10 @@ class PersistentQueueTest {
 
     @Test
     void aPayloadEvictsOthersOnlyOnceItIsWritten() throws Exception {
-        var disk = new SlowDisk(directory);
+        var policy = unbatched(3, OverflowPolicy.DROP_OLDEST);
+        var disk = new SlowDisk(disk(directory, policy, NAMES));
         var destination = new Destination();
-        var queue = queue(disk, unbatched(3, OverflowPolicy.DROP_OLDEST), destination);
+        var queue = queue(disk, policy, destination);
         accept(queue, "in-flight");
         await().until(() -> destination.attempts.get() > 0);
         accept(queue, "oldest");
@@ -581,12 +605,12 @@ class PersistentQueueTest {
 
     @Test
     void aPayloadIsDiscardedWhenWorkersTookWhatItWasToEvict() throws Exception {
-        var disk = new SlowDisk(directory);
         var hung = new CompletableFuture<DeliveryResult>();
         var taken = new AtomicLong();
         var policy = new QueuePolicy(2, 1, OverflowPolicy.DROP_OLDEST,
                 new BatchPolicy(2, 2, Duration.ofHours(1), Set.of()), PATIENT, null);
-        var queue = new DeliveryQueue<>(policy, EntryLimits.NONE, SPANS, disk, (context, payload) -> {
+        var disk = new SlowDisk(disk(directory, policy, NAMES));
+        var queue = new DeliveryQueue<>(policy, UNTRACKED, SPANS, disk, (context, payload) -> {
             taken.incrementAndGet();
             return hung.join();
         }, QUEUE, measured.metrics());
@@ -611,8 +635,9 @@ class PersistentQueueTest {
 
     @Test
     void whatIsBeingWrittenAtTheShutdownIsLeftToTheNextStart() throws Exception {
-        var disk = new SlowDisk(directory);
-        var queue = queue(disk, unbatched(10, OverflowPolicy.FAIL), Destination.up());
+        var policy = unbatched(10, OverflowPolicy.FAIL);
+        var disk = new SlowDisk(disk(directory, policy, NAMES));
+        var queue = queue(disk, policy, Destination.up());
         var slow = offering(queue, "slow");
         disk.writing.await();
         var stopping = Thread.ofVirtual().start(() -> stopped(queue));
@@ -630,39 +655,9 @@ class PersistentQueueTest {
     }
 
     @Test
-    void aPayloadIsEncodedOnceToBeWeighedAndWritten() {
-        var encoded = new AtomicLong();
-        var codec = new PayloadCodec<TracesData>() {
-            @Override
-            public ByteBuffer encode(Payload<TracesData> payload) {
-                encoded.incrementAndGet();
-                // What is not backed by an array that can be reached is written as well.
-                return NAMES.encode(payload).asReadOnlyBuffer();
-            }
-
-            @Override
-            public Payload<TracesData> decode(ByteBuffer bytes, long itemCount) {
-                return NAMES.decode(bytes, itemCount);
-            }
-        };
-        var destination = Destination.up();
-        var queue = new DeliveryQueue<>(unbatched(1000, OverflowPolicy.FAIL), EntryLimits.NONE,
-                PayloadSizer.encoding(codec), new DiskStorage<>(directory, false, ONE_SEGMENT, codec),
-                destination.consumer(), QUEUE, measured.metrics());
-        running.add(queue);
-        queue.start();
-
-        accept(queue, "a", "b");
-        flushed(queue);
-
-        assertThat(destination.accepted).containsExactly("a", "b");
-        assertThat(encoded).hasValue(1);
-    }
-
-    @Test
     void anInterruptedSenderDamagesNothing() throws Exception {
         var destination = Destination.up();
-        var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), 1, destination.consumer());
+        var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), FULL_SEGMENTS, destination.consumer());
         accept(queue, "first");
         Thread.currentThread().interrupt();
         var answer = queue.offer(ANYONE, named("interrupted"));
@@ -679,9 +674,9 @@ class PersistentQueueTest {
         var queue = queue(directory, new Destination());
         accept(queue, "a");
 
-        var second = new DeliveryQueue<>(unbatched(10, OverflowPolicy.FAIL), EntryLimits.NONE, SPANS,
-                new DiskStorage<>(directory, false, ONE_SEGMENT, NAMES), Destination.up().consumer(), QUEUE,
-                new DeliverySupport.Measured().metrics());
+        var policy = unbatched(10, OverflowPolicy.FAIL);
+        var second = new DeliveryQueue<>(policy, UNTRACKED, SPANS, disk(directory, policy, NAMES),
+                Destination.up().consumer(), QUEUE, new DeliverySupport.Measured().metrics());
 
         assertThatThrownBy(second::start).isInstanceOf(UncheckedIOException.class)
                 .rootCause().hasMessageContaining("in use");
@@ -693,7 +688,9 @@ class PersistentQueueTest {
         var batching = new QueuePolicy(100_000, 4, OverflowPolicy.FAIL,
                 new BatchPolicy(20, 50, Duration.ofMillis(5), Set.of()), PATIENT, null);
         var destination = Destination.up();
-        var queue = queue(directory, batching, 4096, destination.consumer());
+        // Some thirty segments.
+        var codec = storing(SEGMENT_BYTES / 128);
+        var queue = queue(directory, batching, codec, destination.consumer());
         var senders = new ArrayList<Thread>();
         for (var sender = 0; sender < 8; sender++) {
             var mine = names.subList(sender * 500, (sender + 1) * 500);
@@ -708,7 +705,7 @@ class PersistentQueueTest {
         assertThat(measured.lost()).isZero();
 
         destination.up.set(true);
-        var restarted = queue(directory, batching, 4096, destination.consumer());
+        var restarted = queue(directory, batching, codec, destination.consumer());
         assertThat(flushed(restarted).isSuccess()).isTrue();
 
         assertThat(destination.accepted).containsExactlyInAnyOrderElementsOf(names);

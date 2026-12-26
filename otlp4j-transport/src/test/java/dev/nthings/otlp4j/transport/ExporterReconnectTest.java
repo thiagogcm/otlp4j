@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -76,6 +77,32 @@ class ExporterReconnectTest {
             assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Rejected.class);
             assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
             assertThat(received).hasSize(2);
+        }
+    }
+
+    @DisplayName("OTLP/gRPC: a request that times out while others are answered does not cost the connection")
+    @Test
+    void slowRequest() throws Exception {
+        var slowArrived = new CountDownLatch(1);
+        var receiver = cleanup.server(Loopback.receiver(OtlpProtocol.GRPC)
+                .open(SignalConsumers.of(TRACES, (_, _) -> {
+                    if (slowArrived.getCount() > 0) {
+                        slowArrived.countDown();
+                        return Consumers.await(new CompletableFuture<>());
+                    }
+                    return DeliveryResult.accepted();
+                })));
+        try (var network = new Network(receiver.port())) {
+            var client = cleanup.client(Loopback.exporter(OtlpProtocol.GRPC, network.port())
+                    .withTimeout(Duration.ofSeconds(2)).open());
+            var slow = Background.call(() -> client.export(BATCH));
+            assertThat(slowArrived.await(5, TimeUnit.SECONDS)).isTrue();
+
+            assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
+            assertThat(slow.get(5, TimeUnit.SECONDS)).isInstanceOf(DeliveryResult.Rejected.class);
+            assertThat(client.export(BATCH)).isInstanceOf(DeliveryResult.Accepted.class);
+
+            assertThat(network.connections()).isOne();
         }
     }
 
@@ -151,6 +178,11 @@ class ExporterReconnectTest {
 
         int port() {
             return entrance.getLocalPort();
+        }
+
+        /// How many connections it has carried.
+        int connections() {
+            return sockets.size() / 2;
         }
 
         void forgetConnections() {

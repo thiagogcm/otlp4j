@@ -7,7 +7,6 @@ import dev.nthings.otlp4j.core.component.Connector;
 import dev.nthings.otlp4j.core.component.ConnectorFactory;
 import dev.nthings.otlp4j.core.component.Exporter;
 import dev.nthings.otlp4j.core.component.ExporterFactory;
-import dev.nthings.otlp4j.core.component.NetworkBound;
 import dev.nthings.otlp4j.core.component.Processor;
 import dev.nthings.otlp4j.core.component.ProcessorFactory;
 import dev.nthings.otlp4j.core.component.Receiver;
@@ -32,8 +31,6 @@ final class Fakes {
 
     /// The step of its lifecycle at which a component misbehaves.
     enum Fault { NONE, START, HANGING_START, FLUSH, SHUTDOWN }
-
-    static final int PORT = 45678;
 
     private final List<String> events = new CopyOnWriteArrayList<>();
 
@@ -144,15 +141,10 @@ final class Fakes {
         }
     }
 
-    private final class FakeReceiver extends Scripted implements Receiver, NetworkBound {
+    private final class FakeReceiver extends Scripted implements Receiver {
 
         FakeReceiver(ComponentId id, Fault fault) {
             super(id, fault);
-        }
-
-        @Override
-        public int port() {
-            return PORT;
         }
     }
 

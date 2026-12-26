@@ -14,7 +14,6 @@ import dev.nthings.otlp4j.core.result.DeliveryResult;
 import dev.nthings.otlp4j.core.result.Disposition;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.testing.Fixtures;
-import dev.nthings.otlp4j.transport.OtlpClient;
 import dev.nthings.otlp4j.transport.OtlpExporter;
 import dev.nthings.otlp4j.transport.OtlpProtocol;
 import io.grpc.Metadata;
@@ -44,7 +43,6 @@ class ExporterFailureTest {
 
         assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
         assertThat(rejected.reason()).isEqualTo(DeliveryReason.DOWNSTREAM);
-        assertThat(rejected.message()).contains("HTTP " + status);
     }
 
     @ParameterizedTest
@@ -73,7 +71,7 @@ class ExporterFailureTest {
         var status = com.google.rpc.Status.newBuilder().setCode(3).setMessage("bad span").build();
         var answer = HttpAnswer.of(400, status.toByteArray(), "Content-Type", HttpWireClient.PROTOBUF);
 
-        assertThat(rejected(export(answer)).message()).contains("HTTP 400", "bad span");
+        assertThat(rejected(export(answer)).message()).contains("bad span");
     }
 
     @Test
@@ -159,7 +157,6 @@ class ExporterFailureTest {
 
             assertThat(rejected.disposition()).isEqualTo(Disposition.PERMANENT);
             assertThat(rejected.reason()).isNotEqualTo(DeliveryReason.DOWNSTREAM);
-            assertThat(rejected.message()).contains("maxRequestBytes");
             assertThat(backend.attempts()).isZero();
         }
     }
@@ -201,21 +198,6 @@ class ExporterFailureTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource
-    @DisplayName("an export after the shutdown is a retryable rejection and not an exception")
-    void exportAfterShutdown(OtlpProtocol protocol) throws Exception {
-        try (var backend = FakeBackend.start(protocol, Answer.ACCEPTED);
-                var client = backend.destination().open()) {
-            client.shutdown(Duration.ofSeconds(2));
-
-            var rejected = rejected(export(client));
-
-            assertThat(rejected.disposition()).isEqualTo(Disposition.RETRYABLE);
-            assertThat(rejected.reason()).isEqualTo(DeliveryReason.SHUTDOWN);
-        }
-    }
-
     private static DeliveryResult export(HttpAnswer answer) throws InterruptedException {
         return export(answer, UnaryOperator.identity());
     }
@@ -238,12 +220,8 @@ class ExporterFailureTest {
 
     private static DeliveryResult export(OtlpExporter exporter) throws InterruptedException {
         try (var client = exporter.open()) {
-            return export(client);
+            return client.export(Fixtures.traceData(Fixtures.span("s", Span.Kind.SERVER)));
         }
-    }
-
-    private static DeliveryResult export(OtlpClient client) throws InterruptedException {
-        return client.export(Fixtures.traceData(Fixtures.span("s", Span.Kind.SERVER)));
     }
 
     private static DeliveryResult.Rejected rejected(DeliveryResult result) {

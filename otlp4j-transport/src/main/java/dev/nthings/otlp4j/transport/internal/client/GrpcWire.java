@@ -122,7 +122,7 @@ final class GrpcWire implements Wire {
                 .directExecutor();
         channel = (tls == null ? builder.usePlaintext() : builder.sslContext(tls)).build();
         // Attempts still in flight stay on the old connection, which closes after the last of them.
-        watch = new ConnectionWatch(channel::enterIdle, System::nanoTime);
+        watch = new ConnectionWatch(channel::enterIdle);
         var configured = new HashSet<>(settings.headers().keySet());
         configured.addAll(settings.forwardedHeaders());
         keys = new MetadataKeys(configured);

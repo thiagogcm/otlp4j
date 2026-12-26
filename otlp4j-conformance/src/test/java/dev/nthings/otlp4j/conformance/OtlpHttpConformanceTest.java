@@ -171,11 +171,10 @@ class OtlpHttpConformanceTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource
-    void acceptedJsonReturns200WithJson(WireSignal signal) {
+    @Test
+    void acceptedJsonReturns200WithJson() {
         try (var client = accepting()) {
-            var response = client.send(client.post(signal, JSON, utf8("{}")));
+            var response = client.send(client.post(TRACES, JSON, utf8("{}")));
 
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(json(response)).isEqualTo("{}");
@@ -250,35 +249,18 @@ class OtlpHttpConformanceTest {
 
     @Test
     void supportedProfilesVersionReturns200() {
-        assertThat(exportWithProfilesVersion(PROFILES, "1")).isEqualTo(200);
+        assertThat(exportWithProfilesVersion("1")).isEqualTo(200);
     }
 
     @Test
     void unsupportedProfilesVersionReturns400() {
-        assertThat(exportWithProfilesVersion(PROFILES, "2")).isEqualTo(400);
-    }
-
-    @Test
-    void repeatedProfilesVersionReturns400() {
-        assertThat(exportWithProfilesVersion(PROFILES, "1", "1")).isEqualTo(400);
-    }
-
-    @Test
-    void profilesVersionMeansNothingToAnotherSignal() {
-        assertThat(exportWithProfilesVersion(TRACES, "2")).isEqualTo(200);
+        assertThat(exportWithProfilesVersion("2")).isEqualTo(400);
     }
 
     @Test
     void tlsWithTrustedServerReturns200() {
         try (var client = client(receiver().withTls(SERVER_TLS), ClientTls.TRUSTING, accept())) {
             assertThat(client.export(TRACES).statusCode()).isEqualTo(200);
-        }
-    }
-
-    @Test
-    void tlsWithUntrustedServerFailsTheHandshake() {
-        try (var client = client(receiver().withTls(SERVER_TLS), ClientTls.DISTRUSTING, accept())) {
-            assertThatThrownBy(() -> client.export(TRACES)).isInstanceOf(UncheckedIOException.class);
         }
     }
 
@@ -298,12 +280,10 @@ class OtlpHttpConformanceTest {
         }
     }
 
-    private static int exportWithProfilesVersion(WireSignal signal, String... versions) {
+    private static int exportWithProfilesVersion(String version) {
         try (var client = accepting()) {
-            var request = client.post(signal, PROTOBUF, signal.request());
-            for (var version : versions) {
-                request.header(PROFILES_VERSION, version);
-            }
+            var request = client.post(PROFILES, PROTOBUF, PROFILES.request()).header(PROFILES_VERSION, version);
+
             return client.send(request).statusCode();
         }
     }

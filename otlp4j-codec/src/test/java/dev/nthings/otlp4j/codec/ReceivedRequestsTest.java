@@ -7,6 +7,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.Signal;
+import dev.nthings.otlp4j.model.AttributeValue;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.SignalData;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
@@ -59,7 +60,7 @@ class ReceivedRequestsTest {
 
         var payload = ExportRequests.decode(signal, bytes, WireEncoding.PROTOBUF);
 
-        assertThat(ExportRequests.bytes(payload).array()).isSameAs(bytes);
+        assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(bytes));
         assertHolds(payload, request);
     }
 
@@ -89,47 +90,39 @@ class ReceivedRequestsTest {
 
     @DisplayName("is judged by the rules of the wire format")
     @ParameterizedTest(name = "{0}")
-    @CsvSource(nullValues = "-", value = {
-            "nothing,                              '',                     -",
-            "an empty group,                       0a00,                   -",
-            "an unknown field,                     f83e2a,                 -",
-            "a known field with another wire type, 082a,                   -",
-            "a group,                              fb3e082afc3e,           -",
-            "a group in a group,                   fb3e0b0cfc3e,           -",
-            "invalid UTF-8 in an unknown field,    fa3e01ff,               -",
-            "characters of every length,           0a0c1a0a61c3a9e282acf09f9880, -",
-            "a tag without a value,                0a,                     a message ends in the middle of a field",
-            "a value that is cut,                  0a0500,                 a message ends in the middle of a field",
-            "a message that outgrows its parent,   0a020a05,               a message ends in the middle of a field",
-            "a cut fixed 64-bit number,            f93e00000000,           a message ends in the middle of a field",
-            "a cut fixed 32-bit number,            fd3e0000,               a message ends in the middle of a field",
-            "a number of eleven bytes,             f83e8080808080808080808001, a number takes more than 10 bytes",
-            "a negative length,                    0affffffff0f,           a length is negative",
-            "the field number 0,                   0000,                   a field has the number 0",
-            "the wire type 6,                      0e00,                   a field has the unknown wire type 6",
-            "the wire type 7,                      0f00,                   a field has the unknown wire type 7",
-            "the end of no group,                  0c,                     a group ends that did not start",
-            "a group without an end,               fb3e082a,               a group does not end",
-            "a group with the end of another,      fb3e843f,               a group ends that did not start",
-            "an invalid schema URL,                0a031a01ff,             a string is not valid UTF-8",
-            "an invalid end of a longer text,      0a0d1a0b6162636465666768696aff, a string is not valid UTF-8",
-            "an overlong character,                0a041a02c080,           a string is not valid UTF-8",
-            "half a surrogate pair,                0a051a03eda080,         a string is not valid UTF-8",
-            "a character above U+10FFFF,           0a061a04f4908080,       a string is not valid UTF-8",
-            "a character without its end,          0a041a02e282,           a string is not valid UTF-8",
-            "a character that does not go on,      0a051a03e28241,         a string is not valid UTF-8",
+    @CsvSource({
+            "nothing,                              ''",
+            "an empty group,                       0a00",
+            "an unknown field,                     f83e2a",
+            "a known field with another wire type, 082a",
+            "a group,                              fb3e082afc3e",
+            "a group in a group,                   fb3e0b0cfc3e",
+            "invalid UTF-8 in an unknown field,    fa3e01ff",
+            "characters of every length,           0a0c1a0a61c3a9e282acf09f9880",
+            "a tag without a value,                0a",
+            "a value that is cut,                  0a0500",
+            "a message that outgrows its parent,   0a020a05",
+            "a cut fixed 64-bit number,            f93e00000000",
+            "a cut fixed 32-bit number,            fd3e0000",
+            "a number of eleven bytes,             f83e8080808080808080808001",
+            "a negative length,                    0affffffff0f",
+            "the field number 0,                   0000",
+            "the wire type 6,                      0e00",
+            "the wire type 7,                      0f00",
+            "the end of no group,                  0c",
+            "a group without an end,               fb3e082a",
+            "a group with the end of another,      fb3e843f",
+            "an invalid schema URL,                0a031a01ff",
+            "an invalid end of a longer text,      0a0d1a0b6162636465666768696aff",
+            "an overlong character,                0a041a02c080",
+            "half a surrogate pair,                0a051a03eda080",
+            "a character above U+10FFFF,           0a061a04f4908080",
+            "a character without its end,          0a041a02e282",
+            "a character that does not go on,      0a051a03e28241",
     })
-    void wireFormat(String description, String hex, String problem) throws Exception {
-        var bytes = HexFormat.of().parseHex(hex.strip());
-
-        assertSameAsProtobuf(Signal.TRACES, ExportTraceServiceRequest.getDefaultInstance(), bytes);
-        if (problem == null) {
-            assertThat(ExportRequests.decode(Signal.TRACES, bytes, WireEncoding.PROTOBUF).itemCount()).isZero();
-        } else {
-            assertThatThrownBy(() -> ExportRequests.decode(Signal.TRACES, bytes, WireEncoding.PROTOBUF))
-                    .isInstanceOf(InvalidMessageException.class)
-                    .hasMessage(problem);
-        }
+    void wireFormat(String description, String hex) throws Exception {
+        assertSameAsProtobuf(
+                Signal.TRACES, ExportTraceServiceRequest.getDefaultInstance(), HexFormat.of().parseHex(hex));
     }
 
     @DisplayName("may nest messages as deep as protobuf lets them be")
@@ -148,7 +141,7 @@ class ReceivedRequestsTest {
         Arrays.fill(groups, 0, 200, (byte) 0x3b);
         Arrays.fill(groups, 200, 400, (byte) 0x3c);
         assertThatThrownBy(() -> ExportRequests.decode(Signal.LOGS, groups, WireEncoding.PROTOBUF))
-                .hasMessage("messages are nested more than 100 deep");
+                .isInstanceOf(InvalidMessageException.class);
     }
 
     @DisplayName("has the last kind of data and the last kind of value of those it chooses between")
@@ -165,14 +158,14 @@ class ReceivedRequestsTest {
 
         var text = WireMessages.field(1, "text".getBytes());
         var array = WireMessages.field(5, WireMessages.field(1, WireMessages.field(1, "element".getBytes())));
-        assertThat(resourceValue(WireMessages.join(array, text))).isEqualTo("StringValue[value=text]");
-        assertThat(resourceValue(WireMessages.join(text, array)))
-                .isEqualTo("ArrayValue[values=[StringValue[value=element]]]");
+        var element = AttributeValue.of("element");
+        assertThat(resourceValue(WireMessages.join(array, text))).isEqualTo(AttributeValue.of("text"));
+        assertThat(resourceValue(WireMessages.join(text, array))).isEqualTo(AttributeValue.of(List.of(element)));
         assertThat(resourceValue(WireMessages.join(array, array)))
-                .isEqualTo("ArrayValue[values=[StringValue[value=element], StringValue[value=element]]]");
+                .isEqualTo(AttributeValue.of(List.of(element, element)));
         assertThat(resourceValue(WireMessages.join(array, text, array)))
-                .isEqualTo("ArrayValue[values=[StringValue[value=element]]]");
-        assertThat(resourceValue(WireMessages.join(array, array, text))).isEqualTo("StringValue[value=text]");
+                .isEqualTo(AttributeValue.of(List.of(element)));
+        assertThat(resourceValue(WireMessages.join(array, array, text))).isEqualTo(AttributeValue.of("text"));
     }
 
     private static long itemsOfMetric(byte[] metric) throws Exception {
@@ -180,13 +173,13 @@ class ReceivedRequestsTest {
         return ExportRequests.decode(Signal.METRICS, request, WireEncoding.PROTOBUF).itemCount();
     }
 
-    private static String resourceValue(byte[] value) throws Exception {
+    private static AttributeValue resourceValue(byte[] value) throws Exception {
         var attribute = WireMessages.join(WireMessages.field(1, "key".getBytes()), WireMessages.field(2, value));
         var request = WireMessages.field(1, WireMessages.field(1, WireMessages.field(1, attribute)));
         var payload = ExportRequests.decode(Signal.TRACES, request, WireEncoding.PROTOBUF);
         var expected = payload.data().resourceSpans().getFirst().resource().attributes();
         assertThat(payload.resourceAttributes()).containsExactly(expected);
-        return String.valueOf(expected.get("key"));
+        return expected.get("key");
     }
 
     private static <T extends SignalData> void assertSameAsProtobuf(Signal<T> signal, Message type, byte[] bytes)

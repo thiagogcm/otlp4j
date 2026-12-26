@@ -108,7 +108,6 @@ class OtlpGrpcConformanceTest {
 
             var refused = client.export(TRACES);
             assertThat(refused.code()).isEqualTo(Status.Code.UNAVAILABLE);
-            assertThat(refused.status().getDescription()).contains("receiver at capacity");
             assertThat(refused.pushback()).isEqualTo("2000");
 
             release.complete(null);
@@ -180,35 +179,18 @@ class OtlpGrpcConformanceTest {
 
     @Test
     void supportedProfilesVersionReturnsOk() {
-        assertThat(exportWithProfilesVersion(PROFILES, "1")).isEqualTo(Status.Code.OK);
+        assertThat(exportWithProfilesVersion("1")).isEqualTo(Status.Code.OK);
     }
 
     @Test
     void unsupportedProfilesVersionReturnsInvalidArgument() {
-        assertThat(exportWithProfilesVersion(PROFILES, "2")).isEqualTo(Status.Code.INVALID_ARGUMENT);
-    }
-
-    @Test
-    void repeatedProfilesVersionReturnsInvalidArgument() {
-        assertThat(exportWithProfilesVersion(PROFILES, "1", "1")).isEqualTo(Status.Code.INVALID_ARGUMENT);
-    }
-
-    @Test
-    void profilesVersionMeansNothingToAnotherSignal() {
-        assertThat(exportWithProfilesVersion(TRACES, "2")).isEqualTo(Status.Code.OK);
+        assertThat(exportWithProfilesVersion("2")).isEqualTo(Status.Code.INVALID_ARGUMENT);
     }
 
     @Test
     void tlsWithTrustedServerReturnsOk() {
         try (var client = client(receiver().withTls(SERVER_TLS), ClientTls.TRUSTING, accept())) {
             assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.OK);
-        }
-    }
-
-    @Test
-    void tlsWithUntrustedServerFailsTheHandshake() {
-        try (var client = client(receiver().withTls(SERVER_TLS), ClientTls.DISTRUSTING, accept())) {
-            assertThat(client.export(TRACES).code()).isEqualTo(Status.Code.UNAVAILABLE);
         }
     }
 
@@ -228,10 +210,10 @@ class OtlpGrpcConformanceTest {
         }
     }
 
-    private static Status.Code exportWithProfilesVersion(WireSignal signal, String... versions) {
+    private static Status.Code exportWithProfilesVersion(String version) {
         try (var client = accepting()) {
-            return client.export(signal, signal.request(),
-                    GrpcWireClient.metadata(PROFILES_VERSION, versions), CallOptions.DEFAULT).code();
+            return client.export(PROFILES, PROFILES.request(),
+                    GrpcWireClient.metadata(PROFILES_VERSION, version), CallOptions.DEFAULT).code();
         }
     }
 

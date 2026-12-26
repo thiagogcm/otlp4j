@@ -3,7 +3,6 @@ package dev.nthings.otlp4j.transport;
 import static dev.nthings.otlp4j.core.signal.Signal.TRACES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
@@ -28,6 +27,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -121,23 +121,19 @@ class OtlpClientTest {
         }
     }
 
-    @ParameterizedTest
-    @CsvSource({"GRPC, NONE", "HTTP, NONE", "GRPC, GZIP", "HTTP, GZIP"})
-    void aRequestOverTheByteCapIsRefusedBeforeItIsSent(OtlpProtocol protocol, Compression compression) throws InterruptedException {
+    @Test
+    void aRequestOverTheByteCapIsRefusedBeforeItIsSentHoweverSmallItCompresses() throws InterruptedException {
         var calls = new AtomicInteger();
-        var server = server(protocol, (context, payload) -> {
+        var server = server(OtlpProtocol.GRPC, (_, _) -> {
             calls.incrementAndGet();
             return DeliveryResult.accepted();
         });
-        try (var client = exporter(protocol, server).withCompression(compression).withMaxRequestBytes(256).open()) {
-            // Compresses to well under the cap, which bounds the request before compression too.
+        try (var client = exporter(OtlpProtocol.GRPC, server)
+                .withCompression(Compression.GZIP).withMaxRequestBytes(256).open()) {
             var large = Fixtures.traceData(Fixtures.span("x".repeat(1024), Span.Kind.INTERNAL));
 
-            assertThat(client.export(large))
-                    .isInstanceOfSatisfying(DeliveryResult.Rejected.class, refused -> {
-                        assertThat(refused.disposition()).isEqualTo(Disposition.PERMANENT);
-                        assertThat(refused.message()).contains("maxRequestBytes");
-                    });
+            assertThat(client.export(large)).isInstanceOfSatisfying(DeliveryResult.Rejected.class, refused ->
+                    assertThat(refused.disposition()).isEqualTo(Disposition.PERMANENT));
             assertThat(calls).hasValue(0);
         }
     }

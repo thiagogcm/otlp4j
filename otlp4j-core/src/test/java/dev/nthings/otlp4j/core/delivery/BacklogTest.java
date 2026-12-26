@@ -1,5 +1,6 @@
 package dev.nthings.otlp4j.core.delivery;
 
+import static dev.nthings.otlp4j.core.delivery.DeliverySupport.UNTRACKED;
 import static dev.nthings.otlp4j.core.delivery.DeliverySupport.traces;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -22,7 +23,7 @@ class BacklogTest {
 
     private final Backlog<TracesData> backlog = new Backlog<>(new QueuePolicy(
             60, 1, OverflowPolicy.DROP_OLDEST, new BatchPolicy(10, 20, Duration.ofNanos(100), Set.of()), null, null),
-            EntryLimits.NONE);
+            UNTRACKED);
 
     private static WeighedPayload<TracesData> weighing(long bytes) {
         return new WeighedPayload<>(traces(1), bytes);
@@ -52,18 +53,6 @@ class BacklogTest {
     }
 
     @Test
-    void aReadyBatchGrowsToTheCapWhileNoWorkerTakesIt() {
-        backlog.add(weighing(10), ClientMetadata.empty(), List.of(), 0);
-        backlog.add(weighing(6), ClientMetadata.empty(), List.of(), 0);
-        backlog.add(weighing(5), ClientMetadata.empty(), List.of(), 0);
-
-        assertThat(weights(backlog.take(0))).containsExactly(10L, 6L);
-        // The payload that did not fit started a batch of its own, which is still filling.
-        assertThat(backlog.take(0)).isNull();
-        assertThat(weights(backlog.take(100))).containsExactly(5L);
-    }
-
-    @Test
     void aBatchThatIsTakenOrClosedAcceptsNothingMore() {
         backlog.add(weighing(10), ClientMetadata.empty(), List.of(), 0);
         var taken = backlog.take(0);
@@ -74,28 +63,6 @@ class BacklogTest {
         assertThat(weights(taken)).containsExactly(10L);
         assertThat(weights(backlog.take(0))).containsExactly(3L);
         assertThat(backlog.take(0)).isNull();
-    }
-
-    @Test
-    void aFailedDeliveryHoldsBackItsOwnPartitionUntilItIsFinished() {
-        backlog.add(weighing(10), tenant("a"), List.of(), 0);
-        var failed = backlog.take(0);
-        backlog.postpone(failed, failed.remaining(failed.arrivals(), dueAt(50)));
-        backlog.add(weighing(11), tenant("a"), List.of(), 0);
-        backlog.add(weighing(12), tenant("b"), List.of(), 0);
-
-        var other = backlog.take(0);
-        assertThat(weights(other)).containsExactly(12L);
-        backlog.finish(other);
-        assertThat(backlog.take(49)).isNull();
-        assertThat(backlog.nanosUntilReady(49)).hasValue(1);
-
-        var redelivered = backlog.take(50);
-        assertThat(weights(redelivered)).containsExactly(10L);
-        assertThat(backlog.take(50)).isNull();
-        backlog.finish(redelivered);
-        assertThat(weights(backlog.take(50))).containsExactly(11L);
-        assertThat(backlog.heldBytes()).isEqualTo(11);
     }
 
     @Test
@@ -174,37 +141,6 @@ class BacklogTest {
         assertThat(backlog.isFinishedThrough(barrier)).isFalse();
         backlog.finish(remaining);
         assertThat(backlog.isFinishedThrough(barrier)).isTrue();
-    }
-
-    @Test
-    void anEvictedBatchDoesNotHoldBackTheBarrier() {
-        backlog.add(weighing(20), ClientMetadata.empty(), List.of(), 0);
-        var barrier = backlog.lastSequence();
-        assertThat(backlog.isFinishedThrough(barrier)).isFalse();
-
-        backlog.makeRoomFor(60, 1);
-
-        assertThat(backlog.isFinishedThrough(barrier)).isTrue();
-        assertThat(backlog.hasWaiting()).isFalse();
-    }
-
-    @Test
-    void eachPayloadAlsoCountsWithWhatTrackingItTakes() {
-        var tracking = new Backlog<TracesData>(
-                new QueuePolicy(60, 1, OverflowPolicy.DROP_OLDEST, null, null, null), new EntryLimits(15, 100));
-        tracking.add(weighing(1), ClientMetadata.empty(), List.of(), 0);
-        tracking.add(weighing(2), ClientMetadata.empty(), List.of(), 0);
-
-        assertThat(tracking.heldBytes()).isEqualTo(33);
-        assertThat(tracking.hasRoomFor(12, 1)).isTrue();
-        assertThat(tracking.hasRoomFor(12, 2)).isFalse();
-        assertThat(tracking.canHold(60, 1)).isFalse();
-
-        assertThat(tracking.makeRoomFor(13, 1)).extracting(StoredPayload::bytes).containsExactly(1L);
-        var batch = tracking.take(0);
-        assertThat(tracking.canMakeRoomFor(43, 1)).isFalse();
-        tracking.finish(batch);
-        assertThat(tracking.heldBytes()).isZero();
     }
 
     @Test

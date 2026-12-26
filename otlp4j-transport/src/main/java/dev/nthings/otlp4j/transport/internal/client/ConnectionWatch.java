@@ -6,7 +6,6 @@ import io.grpc.ClientStreamTracer;
 import io.grpc.Metadata;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
 
 /// Notices when the connection of a gRPC channel has gone silent without closing, for example because its host died
@@ -20,14 +19,13 @@ final class ConnectionWatch {
 
     /// How long a connection has to be silent. Without a minimum, attempts with a deadline too short for the endpoint
     /// would each open a connection.
-    static final Duration ANSWER_LIMIT = Duration.ofSeconds(1);
+    private static final Duration ANSWER_LIMIT = Duration.ofSeconds(1);
 
     /// How long the channel may take to connect. It tries the addresses of the endpoint in turn, for up to 30 seconds
     /// each, and begins again with the first one when it is told to reconnect.
-    static final Duration CONNECT_LIMIT = Duration.ofMinutes(2);
+    private static final Duration CONNECT_LIMIT = Duration.ofMinutes(2);
 
     private final Runnable reconnect;
-    private final LongSupplier nanoTime;
 
     /// When the first request was sent that nothing has been answered after.
     private final AtomicReference<@Nullable Long> unanswered = new AtomicReference<>();
@@ -36,14 +34,13 @@ final class ConnectionWatch {
     private final AtomicReference<@Nullable Long> unconnected = new AtomicReference<>();
 
     /// @param reconnect has the channel use a new connection for the attempts to come
-    ConnectionWatch(Runnable reconnect, LongSupplier nanoTime) {
+    ConnectionWatch(Runnable reconnect) {
         this.reconnect = reconnect;
-        this.nanoTime = nanoTime;
     }
 
     /// Follows an attempt that begins now.
     Attempt attempt() {
-        return new Attempt(nanoTime.getAsLong());
+        return new Attempt(System.nanoTime());
     }
 
     /// Traces one attempt, to learn when it gets a connection and when the endpoint answers it.
@@ -68,7 +65,7 @@ final class ConnectionWatch {
 
         @Override
         public void streamCreated(Attributes connection, Metadata headers) {
-            var now = nanoTime.getAsLong();
+            var now = System.nanoTime();
             sent = now;
             unconnected.set(null);
             unanswered.compareAndSet(null, now);
@@ -98,7 +95,7 @@ final class ConnectionWatch {
         /// @param waited since when the attempt has waited. A silence that began later is that of a newer connection.
         private void reconnectAfter(Duration limit, AtomicReference<@Nullable Long> silence, long waited) {
             var since = silence.get();
-            if (since != null && since - waited <= 0 && nanoTime.getAsLong() - since >= limit.toNanos()
+            if (since != null && since - waited <= 0 && System.nanoTime() - since >= limit.toNanos()
                     // Attempts that time out together reconnect once.
                     && silence.compareAndSet(since, null)) {
                 reconnect.run();

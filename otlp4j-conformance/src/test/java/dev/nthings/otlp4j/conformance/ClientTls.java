@@ -26,10 +26,7 @@ enum ClientTls {
     TRUSTING,
 
     /// Trusts the CA of the server and has a certificate that the same CA signed.
-    CERTIFIED,
-
-    /// Trusts another certificate, and not the CA of the server.
-    DISTRUSTING;
+    CERTIFIED;
 
     /// The settings of a JDK client, or null for plaintext.
     @Nullable SSLContext sslContext() {
@@ -60,9 +57,8 @@ enum ClientTls {
     }
 
     private TrustManager[] trustManagers() throws GeneralSecurityException, IOException {
-        var trusted = this == DISTRUSTING ? TlsTestMaterial.clientCertPem() : TlsTestMaterial.caPem();
         var store = emptyStore();
-        store.setCertificateEntry("trusted", certificates(trusted)[0]);
+        store.setCertificateEntry("trusted", certificates(TlsTestMaterial.caPem())[0]);
         var factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         factory.init(store);
         return factory.getTrustManagers();

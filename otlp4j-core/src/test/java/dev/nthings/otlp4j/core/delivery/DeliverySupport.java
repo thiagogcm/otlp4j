@@ -30,7 +30,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -47,6 +46,9 @@ final class DeliverySupport {
 
     /// The queue the tests observe.
     static final QueueId QUEUE = new QueueId(ComponentId.parse("test"), Signal.TRACES);
+
+    /// Leaves out what it takes to track a payload, so that only the bytes of its own count.
+    static final EntryLimits UNTRACKED = new EntryLimits(0, Long.MAX_VALUE);
 
     /// Weighs a payload at one byte per span, so a test reads capacities and batch sizes in spans.
     static final PayloadSizer<TracesData> SPANS = Payload::itemCount;
@@ -69,7 +71,7 @@ final class DeliverySupport {
     /// A queue without batching or redelivery.
     static DeliveryQueue<TracesData> queue(
             QueuePolicy policy, SignalConsumer<TracesData> next, Measured measured) {
-        return new DeliveryQueue<>(policy, EntryLimits.NONE, SPANS, new MemoryStorage<>(), next, QUEUE, measured.metrics());
+        return new DeliveryQueue<>(policy, UNTRACKED, SPANS, new MemoryStorage<>(), next, QUEUE, measured.metrics());
     }
 
     /// What the instruments of one queue report.
@@ -150,7 +152,6 @@ final class DeliverySupport {
 
         private final List<Payload<TracesData>> received = new CopyOnWriteArrayList<>();
         private final List<Long> attemptTimes = new CopyOnWriteArrayList<>();
-        private final AtomicInteger completions = new AtomicInteger();
         private volatile @Nullable CountDownLatch gate;
         private volatile Function<Integer, DeliveryResult> answer = attempt -> DeliveryResult.accepted();
 
@@ -181,10 +182,6 @@ final class DeliverySupport {
             return received.stream().mapToLong(Payload::itemCount).sum();
         }
 
-        int completions() {
-            return completions.get();
-        }
-
         @Override
         public DeliveryResult consume(ConsumeContext context, Payload<TracesData> data) throws InterruptedException {
             attemptTimes.add(System.nanoTime());
@@ -198,9 +195,7 @@ final class DeliverySupport {
                     Thread.currentThread().interrupt();
                 }
             }
-            var result = answer.apply(attempt);
-            completions.incrementAndGet();
-            return result;
+            return answer.apply(attempt);
         }
     }
 }

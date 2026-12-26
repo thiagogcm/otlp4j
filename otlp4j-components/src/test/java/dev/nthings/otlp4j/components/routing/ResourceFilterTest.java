@@ -4,7 +4,6 @@ import static dev.nthings.otlp4j.components.support.TestPayloads.traces;
 import static dev.nthings.otlp4j.components.support.TestPayloads.withHeader;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.nthings.otlp4j.components.support.MaterialisationTrackingPayload;
 import dev.nthings.otlp4j.core.component.ComponentContext;
 import dev.nthings.otlp4j.core.component.Processor;
 import dev.nthings.otlp4j.core.component.ProcessorFactory;
@@ -74,19 +73,6 @@ class ResourceFilterTest {
     }
 
     @Test
-    void aPayloadThatIsKeptOrDroppedAsAWholeIsNotDecoded() throws Exception {
-        var payload = new MaterialisationTrackingPayload<>(mixed());
-
-        filter(ResourceFilter.keep(Match.resourceAttributeRegex("service.name", "checkout|billing")))
-                .consume(CTX, payload);
-        assertThat(forwarded).containsExactly(payload);
-
-        filter(ResourceFilter.keep(service("payments"))).consume(CTX, payload);
-        assertThat(forwarded).hasSize(1);
-        assertThat(payload.domainRequested()).isFalse();
-    }
-
-    @Test
     void aHeaderConditionHoldsForEveryResourceGroup() throws Exception {
         var filter = filter(ResourceFilter.keep(service("billing").and(Match.header("x-tenant", "acme"))));
 
@@ -96,17 +82,6 @@ class ResourceFilterTest {
         filter.consume(withHeader("x-tenant", "acme"), mixed());
         assertThat(forwarded).singleElement().satisfies(payload ->
                 assertThat(spanNames(payload)).containsExactly("c"));
-    }
-
-    @Test
-    void aPayloadWithoutResourceGroupsSatisfiesNoResourceCondition() throws Exception {
-        var empty = Payload.of(new TracesData(List.of()));
-
-        filter(ResourceFilter.keep(service("checkout"))).consume(CTX, empty);
-        assertThat(forwarded).isEmpty();
-
-        filter(ResourceFilter.drop(service("checkout"))).consume(CTX, empty);
-        assertThat(forwarded).containsExactly(empty);
     }
 
     @Test

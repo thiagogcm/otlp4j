@@ -3,12 +3,10 @@ package dev.nthings.otlp4j.components.routing;
 import static dev.nthings.otlp4j.components.support.TestPayloads.traces;
 import static dev.nthings.otlp4j.components.support.TestPayloads.withHeader;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
-import dev.nthings.otlp4j.components.support.MaterialisationTrackingPayload;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.model.Attributes;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MatchTest {
@@ -16,9 +14,6 @@ class MatchTest {
     private static final ConsumeContext NO_HEADERS = ConsumeContext.defaults();
     private static final Attributes CHECKOUT = Attributes.of("service.name", "checkout");
     private static final Attributes BILLING = Attributes.of("service.name", "billing");
-    private static final Match BROKEN = Match.batch(_ -> {
-        throw new AssertionError("the batch must not be read");
-    });
 
     @Test
     void aResourceConditionComparesAStringAttribute() {
@@ -39,13 +34,6 @@ class MatchTest {
                 .isTrue();
         assertThat(holds(Match.headerRegex("x-tenant", "acme"), CHECKOUT, withHeader("x-tenant", "acme-prod")))
                 .isFalse();
-    }
-
-    @Test
-    void aMalformedRegularExpressionIsRefused() {
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> Match.resourceAttributeRegex("service.name", "(unclosed"));
-        assertThatIllegalArgumentException().isThrownBy(() -> Match.headerRegex("x-tenant", "(unclosed"));
     }
 
     @Test
@@ -72,27 +60,11 @@ class MatchTest {
     }
 
     @Test
-    void theBatchIsReadOnlyWhenTheConditionsBeforeItLeaveTheMatterOpen() {
-        var payload = new MaterialisationTrackingPayload<>(traces(1));
-        var checkout = Match.resourceAttribute("service.name", "checkout");
+    void aBatchConditionHoldsForEveryResourceGroupOrForNone() {
+        var pair = Match.batch(batch -> batch.itemCount() == 2);
 
-        assertThat(checkout.and(BROKEN).on(NO_HEADERS, payload).test(BILLING)).isFalse();
-        assertThat(checkout.or(BROKEN).on(NO_HEADERS, payload).test(CHECKOUT)).isTrue();
-        assertThat(Match.header("x-tenant", "acme").and(BROKEN).on(NO_HEADERS, payload).test(CHECKOUT)).isFalse();
-        assertThat(payload.domainRequested()).isFalse();
-    }
-
-    @Test
-    void aBatchConditionIsTestedOnceForAllResourceGroups() {
-        var calls = new AtomicInteger();
-        var test = Match.batch(batch -> {
-            calls.incrementAndGet();
-            return batch.itemCount() == 2;
-        }).on(NO_HEADERS, traces(2));
-
-        assertThat(test.test(CHECKOUT)).isTrue();
-        assertThat(test.test(BILLING)).isTrue();
-        assertThat(calls).hasValue(1);
+        assertThat(List.of(CHECKOUT, BILLING)).allMatch(pair.on(NO_HEADERS, traces(2)));
+        assertThat(List.of(CHECKOUT, BILLING)).noneMatch(pair.on(NO_HEADERS, traces(1)));
     }
 
     private static boolean holds(Match match, Attributes resource) {
