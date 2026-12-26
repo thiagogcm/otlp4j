@@ -17,6 +17,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 
 /// Delivers one payload to every peer and merges their results.
 public final class FanOutConsumer<T extends SignalData> implements Downstream<T> {
@@ -29,10 +30,13 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
     /// The other peers, which get a thread each so that a slow one does not delay the rest.
     private final List<Downstream<T>> elsewhere;
 
+    private final boolean answersAtOnce;
+
     /// @param peers the downstream consumers, at least one
     public FanOutConsumer(List<Downstream<T>> peers) {
         this.peers = List.copyOf(peers);
         var waiting = this.peers.stream().filter(peer -> !peer.answersAtOnce()).toList();
+        answersAtOnce = waiting.isEmpty();
         elsewhere = waiting.stream().skip(1).toList();
         here = Stream.concat(
                 this.peers.stream().filter(Downstream::answersAtOnce), waiting.stream().limit(1)).toList();
@@ -44,6 +48,13 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
 
     @Override
     public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
+        if (elsewhere.isEmpty()) {
+            var results = new Results();
+            for (var peer : here) {
+                results.add(peer.consume(context, data));
+            }
+            return results.merged();
+        }
         var deliveries = new ArrayList<FutureTask<DeliveryResult>>(elsewhere.size());
         for (var peer : elsewhere) {
             var delivery = new FutureTask<>(() -> peer.consume(context, data));
@@ -51,14 +62,14 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
             deliveries.add(delivery);
         }
         try {
-            var results = new ArrayList<DeliveryResult>(peers.size());
+            var results = new Results();
             for (var peer : here) {
                 results.add(peer.consume(context, data));
             }
             for (var delivery : deliveries) {
                 results.add(delivery.get());
             }
-            return merge(results);
+            return results.merged();
         } catch (ExecutionException failure) {
             // A peer answers with a result, so only a fatal error gets here.
             if (failure.getCause() instanceof Error fatal) {
@@ -73,7 +84,36 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
 
     @Override
     public boolean answersAtOnce() {
-        return peers.stream().allMatch(Downstream::answersAtOnce);
+        return answersAtOnce;
+    }
+
+    /// What the peers answered. Usually all of them accept, which takes no list.
+    private static final class Results {
+
+        private boolean accepted;
+        private @Nullable List<DeliveryResult> others;
+
+        void add(DeliveryResult result) {
+            if (result instanceof DeliveryResult.Accepted) {
+                accepted = true;
+                return;
+            }
+            if (others == null) {
+                others = new ArrayList<>();
+            }
+            others.add(result);
+        }
+
+        DeliveryResult merged() {
+            if (others == null) {
+                return DeliveryResult.accepted();
+            }
+            if (accepted) {
+                // How many accepted makes no difference.
+                others.add(DeliveryResult.accepted());
+            }
+            return merge(others);
+        }
     }
 
     /// The one answer for a sender whose payload went to several peers.
