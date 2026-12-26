@@ -70,11 +70,7 @@ Without `just`, source generation is:
 
 Retain upstream license headers and keep project-specific notes [outside the mirror](../otlp4j-proto/src/main/proto/README.md). After a schema change, verify codec mappings and wire behavior for every affected signal.
 
-## Optional builds
-
-The default reactor excludes JMH benchmarks. Build and run them through `just bench`, or use the commands and measurement guidance in [Performance measurements](../otlp4j-benchmarks/baselines/README.md). Performance claims need measurements for the relevant workload and environment.
-
-### Native images
+## Native images
 
 Both commands below need the JDK of the [GraalVM release that otlp4j supports](transport.md#native-images) on `JAVA_HOME`. They are separate from JPMS runtime-image packaging.
 

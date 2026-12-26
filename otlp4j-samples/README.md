@@ -66,4 +66,4 @@ Run it from the repository root:
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-For optional native-image packaging and toolchain requirements, see [Development](../docs/development.md#optional-builds).
+For optional native-image packaging and toolchain requirements, see [Development](../docs/development.md#native-images).

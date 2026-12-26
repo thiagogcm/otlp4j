@@ -20,7 +20,6 @@ Public library modules use the JPMS name `dev.nthings.otlp4j.<suffix>`, where th
 | `otlp4j-testing`       | Telemetry fixtures, TLS certificates, and recording metrics                                       | Repository test support                                                       |
 | `otlp4j-conformance`   | Tests of whole gateways and exporters against other OTLP clients and servers                      | Verify wire behavior, on the JVM and as a native image                        |
 | `otlp4j-coverage`      | Aggregate JaCoCo reporting                                                                        | Inspect test coverage                                                         |
-| `otlp4j-benchmarks`    | JMH marshalling and network-flow measurements                                                     | Optional `bench` profile                                                      |
 
 ## Dependency direction
 
@@ -124,7 +123,7 @@ The codec is exported only to the transport. Applications cannot use it.
 
 The optional SDK bridge exports the official SDK interfaces that appear in its public adapter signatures. Applications that do not use the bridge do not need those SDK dependencies.
 
-Some implementation dependencies are automatic modules, including dependencies of the transport and the SDK bridge. JPMS encapsulation therefore does not imply that a complete runtime image can be built with `jlink`. The model, core, and service modules add none. The sample's GraalVM native-image profile is a separate packaging path; see [Development](development.md#optional-builds).
+Some implementation dependencies are automatic modules, including dependencies of the transport and the SDK bridge. JPMS encapsulation therefore does not imply that a complete runtime image can be built with `jlink`. The model, core, and service modules add none. The sample's GraalVM native-image profile is a separate packaging path; see [Development](development.md#native-images).
 
 ## Extension and visibility boundaries
 
