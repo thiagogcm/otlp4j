@@ -96,9 +96,9 @@ final class Outbox {
         return lanes.isEmpty();
     }
 
-    /// How long until the next attempt can be made, zero when one can be made now.
+    /// How long until the next attempt can be made, zero when one can be made now. The outbox must not be empty.
     synchronized long nanosToNextAttempt() {
-        return lanes.values().stream().mapToLong(Lane::nanosToNextAttempt).min().orElse(0);
+        return lanes.values().stream().mapToLong(Lane::nanosToNextAttempt).min().getAsLong();
     }
 
     /// Makes the next attempt possible now for every client.
@@ -150,7 +150,7 @@ final class Outbox {
     }
 
     private Outcome deliver(Lane lane, List<Kept> batch, Deadline deadline) throws InterruptedException {
-        long spans = batch.stream().mapToInt(kept -> kept.fragment().spanCount()).sum();
+        var spans = batch.stream().mapToInt(kept -> kept.fragment().spanCount()).sum();
         DeliveryResult result;
         try {
             var origins = batch.stream()
@@ -177,7 +177,7 @@ final class Outbox {
             // The sampler merged the traces, so their size together must not cost those that pass on their own.
             putBack(lane, batch);
             synchronized (this) {
-                lane.maxSpans = Math.toIntExact(spans / 2);
+                lane.maxSpans = spans / 2;
             }
             return Outcome.DIVIDED;
         }

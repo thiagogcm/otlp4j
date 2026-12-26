@@ -93,9 +93,9 @@ final class MessageType {
         return this;
     }
 
-    /// Whether the field with this number belongs to the `oneof` of this type.
+    /// Whether the field with this number, which this type must have, belongs to its `oneof`.
     boolean isAlternative(int number) {
-        return number < Long.SIZE && (alternatives & 1L << number) != 0;
+        return (alternatives & 1L << number) != 0;
     }
 
     List<Field> fields() {

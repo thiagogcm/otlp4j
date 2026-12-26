@@ -20,7 +20,6 @@ public final class Headers {
     private Headers() {}
 
     private static void requireValidName(String name) {
-        Objects.requireNonNull(name, "header name");
         if (name.isEmpty()) {
             throw new IllegalArgumentException("header name must not be empty");
         }
@@ -67,7 +66,6 @@ public final class Headers {
 
     /// Checks every header and returns them.
     public static Map<String, String> requireValid(Map<String, String> headers) {
-        Objects.requireNonNull(headers, "headers");
         for (var entry : headers.entrySet()) {
             requireValidName(entry.getKey());
             requireValidValue(entry.getKey(), entry.getValue());

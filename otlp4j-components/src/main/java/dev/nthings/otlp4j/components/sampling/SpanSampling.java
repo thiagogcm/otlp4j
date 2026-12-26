@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.components.sampling;
 
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
-import java.util.NoSuchElementException;
 import org.jspecify.annotations.Nullable;
 
 /// Applies a [Threshold] to spans.
@@ -22,16 +21,9 @@ final class SpanSampling {
         return randomness(span, OtelTraceState.parse(span.traceState()));
     }
 
-    /// The number that decides about a trace, which all its spans carry or none does.
+    /// The number that decides about a trace, which all its spans carry or none does. No group of it is empty.
     static long randomness(TracesData trace) {
-        for (var resource : trace.resourceSpans()) {
-            for (var scope : resource.scopeSpans()) {
-                if (!scope.spans().isEmpty()) {
-                    return randomness(scope.spans().getFirst());
-                }
-            }
-        }
-        throw new NoSuchElementException("a trace without spans");
+        return randomness(trace.resourceSpans().getFirst().scopeSpans().getFirst().spans().getFirst());
     }
 
     private static long randomness(Span span, OtelTraceState state) {

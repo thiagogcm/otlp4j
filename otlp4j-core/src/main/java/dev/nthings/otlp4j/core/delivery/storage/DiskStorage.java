@@ -310,12 +310,9 @@ public final class DiskStorage<T extends SignalData> implements QueueStorage<T> 
     }
 
     private void release() {
-        active = null;
         segments.forEach(segment -> closeQuietly(() -> segment.close(fsync)));
-        if (lock != null) {
-            closeQuietly(lock::close);
-            lock = null;
-        }
+        closeQuietly(lock::close);
+        lock = null;
     }
 
     private void closeQuietly(Closeable resource) {

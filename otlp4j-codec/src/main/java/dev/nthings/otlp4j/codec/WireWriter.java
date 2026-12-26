@@ -48,7 +48,7 @@ final class WireWriter {
     private int[] keySizes = {};
 
     WireWriter(int expectedSize) {
-        bytes = new byte[Math.max(expectedSize, MAX_VARINT_BYTES)];
+        bytes = new byte[expectedSize];
         start = bytes.length;
     }
 
@@ -241,7 +241,7 @@ final class WireWriter {
         if (values.isEmpty()) {
             return;
         }
-        var length = Math.multiplyExact(values.size(), Long.BYTES);
+        var length = values.size() * Long.BYTES;
         reserve(length);
         start -= length;
         for (var i = 0; i < values.size(); i++) {
@@ -256,7 +256,7 @@ final class WireWriter {
         if (values.isEmpty()) {
             return;
         }
-        var length = Math.multiplyExact(values.size(), Double.BYTES);
+        var length = values.size() * Double.BYTES;
         reserve(length);
         start -= length;
         for (var i = 0; i < values.size(); i++) {

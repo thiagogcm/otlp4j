@@ -31,9 +31,6 @@ public final class TlsTestMaterial {
 
     private static byte[] resource(String name) {
         try (var pem = TlsTestMaterial.class.getResourceAsStream("tls/" + name)) {
-            if (pem == null) {
-                throw new IllegalStateException("no such TLS test resource: " + name);
-            }
             return pem.readAllBytes();
         } catch (IOException e) {
             throw new UncheckedIOException(e);

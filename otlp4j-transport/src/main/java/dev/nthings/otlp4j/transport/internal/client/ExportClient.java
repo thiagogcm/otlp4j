@@ -47,13 +47,11 @@ public final class ExportClient {
         this.encoder = new RequestEncoder(settings);
     }
 
-    /// Creates the protocol's resources, without connecting. Idempotent until shutdown begins.
+    /// Creates the protocol's resources, without connecting. Every exporter of a [SharedClient] calls it, and only the
+    /// first call has an effect.
     ///
     /// @throws IllegalArgumentException when the TLS material is incomplete or invalid
     public synchronized void start() {
-        if (closing) {
-            throw new IllegalStateException("exporter is already stopped");
-        }
         if (wire == null) {
             log.info("exporter {} sends OTLP over {} to {}", id, settings.protocol(), settings.endpoint());
             wire = switch (settings.protocol()) {

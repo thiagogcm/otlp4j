@@ -17,10 +17,9 @@ public record Deadline(Instant at) {
 
     /// A deadline `budget` from now on `clock`.
     public static Deadline after(Duration budget, Clock clock) {
-        if (budget == null || budget.isNegative()) {
-            throw new IllegalArgumentException("budget must be non-null and non-negative");
+        if (budget.isNegative()) {
+            throw new IllegalArgumentException("budget must be non-negative");
         }
-        Objects.requireNonNull(clock, "clock");
         return new Deadline(clock.instant().plus(budget));
     }
 
@@ -30,12 +29,10 @@ public record Deadline(Instant at) {
 
     /// The time left on `clock`, negative once the deadline has passed.
     public Duration remaining(Clock clock) {
-        Objects.requireNonNull(clock, "clock");
         return Duration.between(clock.instant(), at);
     }
 
     public boolean isExpired(Clock clock) {
-        Objects.requireNonNull(clock, "clock");
         return this != NEVER && !clock.instant().isBefore(at);
     }
 }

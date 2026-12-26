@@ -169,9 +169,7 @@ final class TailSamplerProcessor implements Processor<TracesData> {
     @Override
     public void shutdown(TimeBudget budget) throws InterruptedException {
         var allowance = budget.remaining();
-        if (!traces.close()) {
-            return;
-        }
+        traces.close();
         timer.shutdown();
         deciding.lock();
         try {

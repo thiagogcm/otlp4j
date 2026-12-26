@@ -46,7 +46,7 @@ record Arrival(Request request, List<Fragment> fragments) {
         boolean hasRoot;
 
         long bytes() {
-            return FRAGMENT_BYTES + GROUP_BYTES * (long) groups.count() + weight.bytes();
+            return FRAGMENT_BYTES + GROUP_BYTES * groups.count() + weight.bytes();
         }
     }
 

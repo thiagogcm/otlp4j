@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.core.result;
 
-import java.util.Objects;
 import java.util.function.Supplier;
 
 /// The telemetry a component acknowledged, lost and has not reported yet.
@@ -27,7 +26,6 @@ public final class LossLedger {
 
     /// Records a batch of `items` items that failed.
     public void rejected(long items, Throwable cause) {
-        Objects.requireNonNull(cause, "cause");
         add(items, 0, 1, () -> cause);
     }
 
@@ -36,12 +34,12 @@ public final class LossLedger {
     /// @param cause builds the reason; it is called only for the first loss, so that a burst of drops does not
     ///              build an exception each
     public void dropped(long items, Supplier<? extends Throwable> cause) {
-        add(0, items, 1, Objects.requireNonNull(cause, "cause"));
+        add(0, items, 1, cause);
     }
 
     /// Records the losses of a report.
     public synchronized void add(FlushReport report) {
-        unreported = unreported.plus(Objects.requireNonNull(report, "report"));
+        unreported = unreported.plus(report);
     }
 
     /// Empties the ledger and returns what it held.

@@ -23,7 +23,7 @@ final class ProtobufWriter {
     private int count;
 
     ProtobufWriter(int expectedSize) {
-        bytes = new byte[Math.max(expectedSize, MAX_VARINT_BYTES)];
+        bytes = new byte[expectedSize];
     }
 
     void varint(long value) {
@@ -97,7 +97,7 @@ final class ProtobufWriter {
         var length = count - start - lengthBytes;
         var needed = varintSize(length);
         if (needed != lengthBytes) {
-            reserve(Math.max(0, needed - lengthBytes));
+            reserve(needed - lengthBytes);
             System.arraycopy(bytes, start + lengthBytes, bytes, start + needed, length);
         }
         count = start;

@@ -19,7 +19,7 @@ public final class RecordingGatewayMetrics implements GatewayMetrics {
 
     @Override
     public LongCounter counter(String name, String unit, String description, Map<String, String> attributes) {
-        var series = new Series(name, Map.copyOf(attributes));
+        var series = new Series(name, attributes);
         var total = counters.computeIfAbsent(series, ignored -> new AtomicLong());
         return total::addAndGet;
     }
@@ -27,13 +27,13 @@ public final class RecordingGatewayMetrics implements GatewayMetrics {
     @Override
     public DurationHistogram durationHistogram(String name, String description, Map<String, String> attributes) {
         return durations.computeIfAbsent(
-                new Series(name, Map.copyOf(attributes)), ignored -> new CopyOnWriteArrayList<>())::add;
+                new Series(name, attributes), ignored -> new CopyOnWriteArrayList<>())::add;
     }
 
     @Override
     public Registration gauge(
             String name, String unit, String description, Map<String, String> attributes, LongSupplier value) {
-        var series = new Series(name, Map.copyOf(attributes));
+        var series = new Series(name, attributes);
         gauges.put(series, value);
         return () -> gauges.remove(series, value);
     }
@@ -48,13 +48,13 @@ public final class RecordingGatewayMetrics implements GatewayMetrics {
 
     /// The series with exactly `attributes`, or 0.
     public long counterValue(String name, Map<String, String> attributes) {
-        var total = counters.get(new Series(name, Map.copyOf(attributes)));
+        var total = counters.get(new Series(name, attributes));
         return total == null ? 0L : total.get();
     }
 
     /// The recorded nanoseconds of the series with exactly `attributes`, in order.
     public List<Long> durations(String name, Map<String, String> attributes) {
-        return List.copyOf(durations.getOrDefault(new Series(name, Map.copyOf(attributes)), List.of()));
+        return durations.getOrDefault(new Series(name, attributes), List.of());
     }
 
     /// The sum of every series registered for the gauge.

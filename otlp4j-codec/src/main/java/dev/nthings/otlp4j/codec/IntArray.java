@@ -26,6 +26,6 @@ final class IntArray {
     }
 
     int[] toArray() {
-        return size == 0 ? NONE : Arrays.copyOf(values, size);
+        return Arrays.copyOf(values, size);
     }
 }

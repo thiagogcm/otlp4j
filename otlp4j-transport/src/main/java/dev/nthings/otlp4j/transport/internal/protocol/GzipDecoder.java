@@ -6,7 +6,6 @@ import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
-import java.util.Objects;
 import java.util.zip.CRC32;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
@@ -52,7 +51,6 @@ public final class GzipDecoder extends InputStream {
     private final InputStream in;
     /// Taken for the first read and given back by [#close].
     private @Nullable State state;
-    private boolean closed;
     /// The input that has been read and not used is between these.
     private int next;
     private int limit;
@@ -83,10 +81,6 @@ public final class GzipDecoder extends InputStream {
 
     @Override
     public int read(byte[] into, int offset, int length) throws IOException {
-        Objects.checkFromIndexSize(offset, length, into.length);
-        if (closed) {
-            throw new IOException("the stream is closed");
-        }
         if (length == 0) {
             return 0;
         }
@@ -105,8 +99,6 @@ public final class GzipDecoder extends InputStream {
             if (state.inflater.finished()) {
                 endMember(state);
                 ended = !startNextMember(state);
-            } else if (state.inflater.needsDictionary()) {
-                throw new ZipException("the compressed data needs a dictionary");
             } else {
                 if (next == limit && !fill(state)) {
                     throw new EOFException("the compressed data ends too early");
@@ -122,7 +114,7 @@ public final class GzipDecoder extends InputStream {
         try {
             return state.inflater.inflate(into, offset, length);
         } catch (DataFormatException malformed) {
-            throw new ZipException(Objects.requireNonNullElse(malformed.getMessage(), "invalid compressed data"));
+            throw new ZipException(malformed.getMessage());
         }
     }
 
@@ -208,7 +200,6 @@ public final class GzipDecoder extends InputStream {
 
     @Override
     public void close() throws IOException {
-        closed = true;
         var state = this.state;
         if (state != null) {
             this.state = null;

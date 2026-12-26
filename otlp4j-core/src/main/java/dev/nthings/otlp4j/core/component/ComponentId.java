@@ -11,7 +11,7 @@ public record ComponentId(String type, String name) {
 
     /// Rejects a blank type.
     public ComponentId {
-        if (type == null || type.isBlank()) {
+        if (type.isBlank()) {
             throw new IllegalArgumentException("component type must be non-blank");
         }
         Objects.requireNonNull(name, "name");
@@ -19,9 +19,6 @@ public record ComponentId(String type, String name) {
 
     /// Parses the `type[/name]` form. Only the first `/` separates, so a name may contain more.
     public static ComponentId parse(String id) {
-        if (id == null || id.isBlank()) {
-            throw new IllegalArgumentException("component id must be non-blank");
-        }
         var slash = id.indexOf('/');
         if (slash < 0) {
             return new ComponentId(id, "");

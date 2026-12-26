@@ -78,9 +78,7 @@ final class RequestDelivery<T extends SignalData> {
         var result = attempt(request, context);
         if (result instanceof DeliveryResult.Accepted) {
             // What the storage cannot record any more is delivered again.
-            return stop.isRaised() && durable && storageClosed.getAsBoolean()
-                    ? Outcome.Kept.INSTANCE
-                    : Outcome.Settled.INSTANCE;
+            return storageClosed.getAsBoolean() ? Outcome.Kept.INSTANCE : Outcome.Settled.INSTANCE;
         }
         return conclude(request.itemCount(), result, earlier);
     }
@@ -100,9 +98,7 @@ final class RequestDelivery<T extends SignalData> {
         var stopping = stop.isRaised();
         if (!(result instanceof Rejected rejected && rejected.isRetryable())) {
             // What the storage cannot record any more is delivered again, so a rejection is no loss yet.
-            return stopping && durable && storageClosed.getAsBoolean()
-                    ? Outcome.Kept.INSTANCE
-                    : settled(items, result, null);
+            return storageClosed.getAsBoolean() ? Outcome.Kept.INSTANCE : settled(items, result, null);
         }
         if (stopping && durable) {
             return Outcome.Kept.INSTANCE;

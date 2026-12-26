@@ -77,7 +77,7 @@ final class BatchSplitter {
             if (scope != null) {
                 closePart();
             }
-            return List.copyOf(finished);
+            return finished;
         }
 
         private void closeScope() {

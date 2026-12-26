@@ -46,16 +46,10 @@ public final class ExportServer {
         this.ctx = ctx;
     }
 
-    /// Binds the port and starts serving. Idempotent until shutdown begins.
+    /// Binds the port and starts serving.
     ///
     /// @throws IOException when the port cannot be bound
     public synchronized void start() throws IOException {
-        if (stopping) {
-            throw new IllegalStateException("server is already stopped");
-        }
-        if (server != null) {
-            return;
-        }
         var control = new AdmissionControl(settings, ctx.metrics(), id);
         try {
             var endpoints = Signal.values().stream()

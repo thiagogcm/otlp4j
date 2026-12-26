@@ -24,8 +24,8 @@ public interface Component {
         return FlushReport.empty();
     }
 
-    /// Finishes the work in flight and releases every resource. The gateway may call it on a component that
-    /// was never started or whose start failed, and a second call has no effect.
+    /// Finishes the work in flight and releases every resource. The gateway calls it once, also on a component that
+    /// was never started or whose start failed.
     ///
     /// @param budget how long the gateway waits
     /// @throws Exception when telemetry was lost or a resource could not be released

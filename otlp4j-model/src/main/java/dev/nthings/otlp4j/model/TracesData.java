@@ -34,7 +34,6 @@ public record TracesData(List<ResourceSpans> resourceSpans) implements SignalDat
     }
 
     public void forEachSpan(Consumer<? super Span> action) {
-        Objects.requireNonNull(action, "action");
         for (var resource : resourceSpans) {
             for (var scope : resource.scopeSpans()) {
                 for (var span : scope.spans()) {
@@ -61,20 +60,17 @@ public record TracesData(List<ResourceSpans> resourceSpans) implements SignalDat
 
     /// Replaces every resource with `mapper`'s result, which must be non-null.
     public TracesData mapResources(UnaryOperator<Resource> mapper) {
-        Objects.requireNonNull(mapper, "mapper");
         return withResourceSpans(Rewrites.map(resourceSpans, group -> group.withResource(
                 Objects.requireNonNull(mapper.apply(group.resource()), "mapper returned null"))));
     }
 
     /// Keeps only the groups whose resource `keep` accepts. The spans of a rejected resource go with it.
     public TracesData filterResources(Predicate<? super Resource> keep) {
-        Objects.requireNonNull(keep, "keep");
         return withResourceSpans(Rewrites.filter(resourceSpans, group -> keep.test(group.resource())));
     }
 
     /// Replaces every span with `mapper`'s result, which must be non-null.
     public TracesData mapSpans(UnaryOperator<Span> mapper) {
-        Objects.requireNonNull(mapper, "mapper");
         return withResourceSpans(Rewrites.map(resourceSpans, resource -> resource.withScopeSpans(
                 Rewrites.map(resource.scopeSpans(), scope -> scope.withSpans(
                         Rewrites.map(scope.spans(), mapper))))));
@@ -82,14 +78,12 @@ public record TracesData(List<ResourceSpans> resourceSpans) implements SignalDat
 
     /// Keeps only the spans that `keep` accepts, and removes the groups that this leaves empty.
     public TracesData filterSpans(Predicate<? super Span> keep) {
-        Objects.requireNonNull(keep, "keep");
         return replaceOrRemoveSpans(span -> keep.test(span) ? span : null);
     }
 
     /// Replaces every span with `mapper`'s result, or removes it when that is null, and removes the groups that this
     /// leaves empty. It is [#filterSpans] and [#mapSpans] in one pass.
     public TracesData replaceOrRemoveSpans(Function<? super Span, @Nullable Span> mapper) {
-        Objects.requireNonNull(mapper, "mapper");
         return withResourceSpans(Rewrites.prune(
                 resourceSpans,
                 resource -> resource.withScopeSpans(Rewrites.prune(

@@ -119,7 +119,7 @@ class BacklogTest {
         assertThat(evicted).extracting(StoredPayload::bytes).containsExactly(8L, 9L);
         assertThat(backlog.hasRoomFor(20, 1)).isTrue();
         // Only 50 bytes can ever be freed while the first batch is being delivered.
-        assertThat(backlog.makeRoomFor(51, 1)).isEmpty();
+        assertThat(backlog.canMakeRoomFor(51, 1)).isFalse();
         assertThat(backlog.heldBytes()).isEqualTo(10 + 18 + 7);
         backlog.finish(inDelivery);
         assertThat(backlog.heldBytes()).isEqualTo(18 + 7);

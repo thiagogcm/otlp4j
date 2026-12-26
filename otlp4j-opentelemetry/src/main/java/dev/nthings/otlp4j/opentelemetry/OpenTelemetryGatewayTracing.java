@@ -22,7 +22,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -51,8 +50,7 @@ public final class OpenTelemetryGatewayTracing implements GatewayTracing {
     }
 
     public static OpenTelemetryGatewayTracing create(TracerProvider tracerProvider) {
-        return new OpenTelemetryGatewayTracing(
-                Objects.requireNonNull(tracerProvider, "tracerProvider").get(OpenTelemetryGatewayMetrics.SCOPE));
+        return new OpenTelemetryGatewayTracing(tracerProvider.get(OpenTelemetryGatewayMetrics.SCOPE));
     }
 
     @Override
@@ -148,9 +146,9 @@ public final class OpenTelemetryGatewayTracing implements GatewayTracing {
         }
 
         @Override
-        public @Nullable String get(@Nullable Map<String, List<String>> headers, String name) {
-            var values = headers == null ? null : headers.get(name);
-            return values == null || values.isEmpty() ? null : values.getFirst();
+        public @Nullable String get(Map<String, List<String>> headers, String name) {
+            var values = headers.get(name);
+            return values == null ? null : values.getFirst();
         }
     }
 
@@ -164,8 +162,8 @@ public final class OpenTelemetryGatewayTracing implements GatewayTracing {
         }
 
         @Override
-        public @Nullable String get(@Nullable Map<String, String> headers, String name) {
-            return headers == null ? null : headers.get(name);
+        public @Nullable String get(Map<String, String> headers, String name) {
+            return headers.get(name);
         }
     }
 }

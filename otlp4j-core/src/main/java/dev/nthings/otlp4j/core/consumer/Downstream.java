@@ -22,6 +22,6 @@ public interface Downstream<T extends SignalData> extends SignalConsumer<T> {
         Objects.requireNonNull(consumer, "consumer");
         return consumer instanceof Downstream<T> downstream
                 ? downstream
-                : new GuardedConsumer<>(consumer, Objects.requireNonNull(name, "name"));
+                : new GuardedConsumer<>(consumer, name);
     }
 }

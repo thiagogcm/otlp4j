@@ -67,7 +67,7 @@ record SegmentRecord(int payloadLength, long bytes, long items, int payloadCrc) 
         var crc = new CRC32C();
         crc.update(data.array(), data.arrayOffset() + data.position(), data.remaining());
         var record = new SegmentRecord(data.remaining(), bytes, items, (int) crc.getValue());
-        var head = ByteBuffer.allocate(Math.addExact(HEADER_LENGTH, metadata.length))
+        var head = ByteBuffer.allocate(HEADER_LENGTH + metadata.length)
                 .put(WAITING)
                 .putInt(metadata.length)
                 .putInt(record.payloadLength)
@@ -118,7 +118,7 @@ record SegmentRecord(int payloadLength, long bytes, long items, int payloadCrc) 
             length += 4;
         }
         for (var string : strings) {
-            length = Math.addExact(length, 4 + string.length);
+            length += 4 + string.length;
         }
         var out = ByteBuffer.allocate(length);
         var next = strings.iterator();

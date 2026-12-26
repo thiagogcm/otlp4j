@@ -34,12 +34,12 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
 
     /// @param peers the downstream consumers, at least one
     public FanOutConsumer(List<Downstream<T>> peers) {
-        this.peers = List.copyOf(peers);
-        var waiting = this.peers.stream().filter(peer -> !peer.answersAtOnce()).toList();
+        this.peers = peers;
+        var waiting = peers.stream().filter(peer -> !peer.answersAtOnce()).toList();
         answersAtOnce = waiting.isEmpty();
         elsewhere = waiting.stream().skip(1).toList();
         here = Stream.concat(
-                this.peers.stream().filter(Downstream::answersAtOnce), waiting.stream().limit(1)).toList();
+                peers.stream().filter(Downstream::answersAtOnce), waiting.stream().limit(1)).toList();
     }
 
     public List<Downstream<T>> peers() {
@@ -143,9 +143,6 @@ public final class FanOutConsumer<T extends SignalData> implements Downstream<T>
             return new Rejected(decisive.disposition(), reason, messages, decisive.cause(), retryAfter);
         }
         var partials = only(Partial.class, results);
-        if (partials.isEmpty()) {
-            return DeliveryResult.accepted();
-        }
         var rejectedItems = partials.stream().mapToLong(Partial::rejectedItems).max().getAsLong();
         return DeliveryResult.partial(rejectedItems, messages);
     }

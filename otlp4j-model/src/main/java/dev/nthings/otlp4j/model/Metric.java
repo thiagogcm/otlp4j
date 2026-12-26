@@ -157,7 +157,7 @@ public record Metric(String name, String description, String unit, Data data, At
         }
 
         public Builder data(Data data) {
-            this.data = Objects.requireNonNull(data, "data (use Metric.noData() for none)");
+            this.data = data;
             return this;
         }
 

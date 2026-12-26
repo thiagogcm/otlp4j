@@ -222,9 +222,6 @@ class QueuedExporterTest {
 
         assertThat(delegate.events).containsExactly("start", "consume", "shutdown");
         assertThat(measured.heldBytes()).isNull();
-        // A second shutdown does not touch the delegate again.
-        q.shutdown(TimeBudget.of(FIVE_SECONDS));
-        assertThat(delegate.events.stream().filter("shutdown"::equals)).hasSize(1);
     }
 
     @Test

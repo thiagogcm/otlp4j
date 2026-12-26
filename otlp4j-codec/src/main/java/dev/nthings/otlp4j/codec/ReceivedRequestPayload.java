@@ -5,7 +5,6 @@ import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.SignalData;
 import java.util.List;
-import java.util.Objects;
 
 /// A received request, as the bytes that arrived. It becomes a batch only when a component asks for [#data()], so that
 /// a gateway that only forwards telemetry does not pay for decoding it. All components then share the batch.
@@ -46,7 +45,6 @@ final class ReceivedRequestPayload<T extends SignalData> implements Payload<T> {
 
     @Override
     public Payload<T> withData(T replacement) {
-        Objects.requireNonNull(replacement, "replacement");
         return data.isComputed() && replacement == data.get() ? this : new DomainRequestPayload<>(codec, replacement);
     }
 

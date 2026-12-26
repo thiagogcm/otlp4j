@@ -139,11 +139,7 @@ final class TraceBuffer {
     }
 
     /// Takes no more spans from now on.
-    ///
-    /// @return false when it was closed before
-    synchronized boolean close() {
-        var wasOpen = !closed;
+    synchronized void close() {
         closed = true;
-        return wasOpen;
     }
 }

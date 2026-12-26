@@ -59,7 +59,7 @@ public record SpanMetrics(
     /// @throws IllegalArgumentException for a value out of range
     public SpanMetrics {
         Objects.requireNonNull(temporality, "temporality");
-        dimensions = dimensions.stream().distinct().toList();
+        dimensions = List.copyOf(dimensions);
         durationBounds = List.copyOf(durationBounds);
         if (!interval.isPositive()) {
             throw new IllegalArgumentException("interval must be positive, got " + interval);

@@ -7,7 +7,6 @@ import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.SignalData;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.Function;
 
 /// An encoded request and nothing else, for a queue whose limit is the memory it retains. Every call decodes the batch
@@ -54,7 +53,7 @@ final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
 
     @Override
     public Payload<T> withData(T replacement) {
-        return encode(codec, Objects.requireNonNull(replacement, "replacement"));
+        return encode(codec, replacement);
     }
 
     /// Joins the encoded requests where the signal allows it, which keeps every byte their senders wrote,
@@ -71,7 +70,7 @@ final class EncodedRequestPayload<T extends SignalData> implements Payload<T> {
         for (var other : others) {
             var request = ExportRequests.bytes(other);
             requests.add(request);
-            size = Math.addExact(size, request.size());
+            size += request.size();
             items += other.itemCount();
         }
         var joined = new byte[size];

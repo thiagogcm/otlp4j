@@ -11,7 +11,6 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.PriorityQueue;
 import java.util.TreeMap;
@@ -132,15 +131,12 @@ final class Backlog<T extends SignalData> {
         return reservedPayloads > 0;
     }
 
-    /// Evicts the oldest waiting payloads until `payloads` payloads that weigh `bytes` together fit, or nothing when
-    /// evicting them all would not make enough room. Those that are being stored evict others themselves once they are.
+    /// Evicts the oldest waiting payloads until `payloads` payloads that weigh `bytes` together fit, once [#hasRoomFor]
+    /// or [#canMakeRoomFor] has found that they can. Those that are being stored evict others themselves once they are.
     ///
-    /// @return the evicted payloads, empty when none had to be or there is no room to be made
+    /// @return the evicted payloads, empty when none had to be
     List<StoredPayload<T>> makeRoomFor(long bytes, int payloads) {
         var evicted = new ArrayList<StoredPayload<T>>();
-        if (!canMakeRoomFor(bytes, payloads)) {
-            return evicted;
-        }
         var charge = entries.charge(bytes, payloads);
         while (charge > capacityBytes - heldBytes || payloads > entries.most() - heldPayloads) {
             var batch = waiting.pollFirstEntry().getValue();
@@ -269,7 +265,7 @@ final class Backlog<T extends SignalData> {
     }
 
     private static long dueAt(Batch<?> postponed) {
-        return Objects.requireNonNull(postponed.redelivery()).dueAt();
+        return postponed.redelivery().dueAt();
     }
 
     /// Whether a worker has a batch to take or to time.

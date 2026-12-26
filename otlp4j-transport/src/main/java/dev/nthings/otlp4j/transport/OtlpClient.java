@@ -7,7 +7,6 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.SignalData;
 import dev.nthings.otlp4j.transport.internal.client.ExportClient;
 import java.time.Duration;
-import java.util.Objects;
 import java.util.concurrent.TimeoutException;
 
 /// A connection to an OTLP endpoint, for an application that exports without a pipeline. [OtlpExporter#open] returns
@@ -45,8 +44,6 @@ public final class OtlpClient implements AutoCloseable {
     /// @return what became of the payload. A failure is a rejection that says whether sending it again can help
     /// @throws InterruptedException when the thread was interrupted, which abandons the export
     public DeliveryResult export(ConsumeContext context, Payload<?> payload) throws InterruptedException {
-        Objects.requireNonNull(context, "context");
-        Objects.requireNonNull(payload, "payload");
         return client.export(context, payload);
     }
 

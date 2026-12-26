@@ -111,7 +111,7 @@ final class GrpcWire implements Wire {
         compressors.register(GZIP_ENCODED);
         var builder = NettyChannelBuilder.forAddress(settings.host(), settings.port())
                 .userAgent(USER_AGENT)
-                .maxInboundMessageSize(Math.toIntExact(settings.maxResponseBytes()))
+                .maxInboundMessageSize((int) settings.maxResponseBytes())
                 .compressorRegistry(compressors)
                 .idleTimeout(IDLE_LIMIT.toSeconds(), TimeUnit.SECONDS)
                 // Connect to the endpoint itself, as OTLP/HTTP does, and not to a proxy the JVM names.

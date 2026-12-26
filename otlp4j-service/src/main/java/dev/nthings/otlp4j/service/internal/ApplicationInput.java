@@ -10,7 +10,6 @@ import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.model.SignalData;
 import java.time.Clock;
 import java.util.HashSet;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -29,7 +28,6 @@ public final class ApplicationInput<T extends SignalData> implements Receiver {
     }
 
     public DeliveryResult submit(T batch, ConsumeContext context) throws InterruptedException {
-        Objects.requireNonNull(context, "context");
         var payload = Payload.of(batch);
         var completion = new CompletableFuture<Void>();
         synchronized (this) {

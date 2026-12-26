@@ -12,7 +12,6 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
@@ -30,7 +29,8 @@ final class ComponentLifecycle {
     private final Component component;
     private final LossLedger losses;
     private final ReentrantLock turn = new ReentrantLock();
-    private volatile @Nullable FutureTask<Void> shutdown;
+    /// Set before the shutdown waits for its turn, so that no start or flush takes the turn after it.
+    private volatile boolean shuttingDown;
 
     /// @param losses collects what every flush of the component reports, also one its caller gave up on
     ComponentLifecycle(ComponentId id, Component component, LossLedger losses) {
@@ -48,7 +48,7 @@ final class ComponentLifecycle {
         var start = run("start", budget, () -> {
             turn.lockInterruptibly();
             try {
-                if (shutdown != null) {
+                if (shuttingDown) {
                     throw new IllegalStateException("the component is already shutting down");
                 }
                 component.start();
@@ -71,7 +71,7 @@ final class ComponentLifecycle {
                 throw new TimeoutException("an earlier lifecycle call has not returned");
             }
             try {
-                if (shutdown == null) {
+                if (!shuttingDown) {
                     losses.add(Objects.requireNonNull(
                             component.flush(shareOf(budget)), "component returned a null flush report"));
                 }
@@ -82,28 +82,18 @@ final class ComponentLifecycle {
         }), "flush", budget);
     }
 
-    /// Shuts the component down, once. The shutdown goes on after the budget is spent.
+    /// Shuts the component down, which the gateway does once. The shutdown goes on after the budget is spent.
     void shutdown(TimeBudget budget) {
-        await(shuttingDown(budget), "shutdown", budget);
-    }
-
-    private synchronized FutureTask<Void> shuttingDown(TimeBudget budget) {
-        var running = shutdown;
-        if (running == null) {
-            running = new FutureTask<>(logged("shutdown", budget, () -> {
-                turn.lock();
-                try {
-                    component.shutdown(shareOf(budget));
-                    return null;
-                } finally {
-                    turn.unlock();
-                }
-            }));
-            // Set before it runs, so that no start or flush takes the turn after it.
-            shutdown = running;
-            Thread.ofVirtual().name("otlp-shutdown-" + id).start(running);
-        }
-        return running;
+        shuttingDown = true;
+        await(run("shutdown", budget, () -> {
+            turn.lock();
+            try {
+                component.shutdown(shareOf(budget));
+                return null;
+            } finally {
+                turn.unlock();
+            }
+        }), "shutdown", budget);
     }
 
     /// The part of the budget the component is told about. The rest lets one that runs out of time, and

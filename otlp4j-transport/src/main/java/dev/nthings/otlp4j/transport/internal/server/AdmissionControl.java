@@ -96,10 +96,10 @@ final class AdmissionControl implements AutoCloseable {
         /// As [#reserve(long)], for a body that is still arriving in parts. For a large one it reserves some room
         /// ahead while there is any, so that not every part of every request competes for the lock.
         ///
-        /// @param most the largest that the body may become
+        /// @param most the largest that the body may become, and so at least `total`
         void reserveAhead(long total, long most) throws AtCapacityException {
             var ahead = total < STEP_BYTES ? total : Math.min(most, Math.ceilDiv(total, STEP_BYTES) * STEP_BYTES);
-            reserve(total, Math.max(total, ahead));
+            reserve(total, ahead);
         }
 
         private void reserve(long total, long ahead) throws AtCapacityException {

@@ -37,7 +37,7 @@ record HttpExchange(Wire.Request request, FullHttpRequest message, boolean respe
         }
         // The status says the endpoint has the data. A body that is no OTLP response adds nothing to it.
         var contentType = HttpUtil.getMimeType(response);
-        if (body.length == 0 || contentType == null || OtlpHttpPaths.encoding(contentType) != WireEncoding.PROTOBUF) {
+        if (contentType == null || OtlpHttpPaths.encoding(contentType) != WireEncoding.PROTOBUF) {
             return new Outcome.Settled(DeliveryResult.accepted());
         }
         try {

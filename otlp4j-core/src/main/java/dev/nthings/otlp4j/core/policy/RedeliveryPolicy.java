@@ -20,7 +20,7 @@ public record RedeliveryPolicy(BackoffPolicy backoff, Duration maxElapsed) {
     /// Rejects nulls and an empty budget.
     public RedeliveryPolicy {
         Objects.requireNonNull(backoff, "backoff");
-        if (maxElapsed == null || maxElapsed.isNegative() || maxElapsed.isZero()) {
+        if (maxElapsed.isNegative() || maxElapsed.isZero()) {
             throw new IllegalArgumentException("maxElapsed must be > 0");
         }
     }

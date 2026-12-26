@@ -16,10 +16,10 @@ public record BackoffPolicy(Duration initial, double multiplier, double jitter, 
 
     /// Rejects values out of range.
     public BackoffPolicy {
-        if (initial == null || initial.isNegative() || initial.isZero()) {
+        if (initial.isNegative() || initial.isZero()) {
             throw new IllegalArgumentException("initial backoff must be > 0");
         }
-        if (max == null || max.compareTo(initial) < 0) {
+        if (max.compareTo(initial) < 0) {
             throw new IllegalArgumentException("max backoff must be >= initial");
         }
         if (multiplier < 1.0) {
@@ -37,7 +37,7 @@ public record BackoffPolicy(Duration initial, double multiplier, double jitter, 
         var cap = (double) max.toNanos();
         var base = Math.min(cap, initial.toNanos() * Math.pow(multiplier, attempt - 1));
         var spread = 1.0 - jitter + 2.0 * jitter * ThreadLocalRandom.current().nextDouble();
-        return Duration.ofNanos(Math.max(1L, (long) Math.min(cap, base * spread)));
+        return Duration.ofNanos((long) Math.min(cap, base * spread));
     }
 
     /// One second, growing by 1.5 up to five seconds, with a jitter of 0.5.

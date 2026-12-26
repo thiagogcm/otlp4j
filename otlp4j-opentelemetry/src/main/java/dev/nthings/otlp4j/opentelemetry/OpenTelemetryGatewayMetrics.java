@@ -6,7 +6,6 @@ import io.opentelemetry.api.metrics.Meter;
 import io.opentelemetry.api.metrics.MeterProvider;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
@@ -34,8 +33,7 @@ public final class OpenTelemetryGatewayMetrics implements GatewayMetrics {
     }
 
     public static OpenTelemetryGatewayMetrics create(MeterProvider meterProvider) {
-        return new OpenTelemetryGatewayMetrics(
-                Objects.requireNonNull(meterProvider, "meterProvider").get(SCOPE));
+        return new OpenTelemetryGatewayMetrics(meterProvider.get(SCOPE));
     }
 
     @Override

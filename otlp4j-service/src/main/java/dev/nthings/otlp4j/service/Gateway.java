@@ -17,7 +17,6 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -208,8 +207,7 @@ public final class Gateway implements AutoCloseable {
         switch (failure) {
             case null -> { }
             case Error error -> throw error;
-            case RuntimeException runtime -> throw runtime;
-            default -> throw new IllegalStateException(failure);
+            default -> throw (RuntimeException) failure;
         }
     }
 
@@ -274,7 +272,6 @@ public final class Gateway implements AutoCloseable {
     }
 
     private Component component(ComponentHandle handle) {
-        Objects.requireNonNull(handle, "handle");
         if (handle.owner() != builder) {
             throw new IllegalArgumentException(handle.key() + " belongs to another gateway");
         }

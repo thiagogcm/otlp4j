@@ -23,8 +23,7 @@ record EntryLimits(long bytes, long most) {
     /// For payloads on disk. The capacity is then one of the disk and may be larger than the heap, so their number is
     /// limited by the heap as well.
     static EntryLimits onDisk() {
-        return new EntryLimits(ENTRY_BYTES,
-                Math.max(1, Runtime.getRuntime().maxMemory() / INDEX_HEAP_PARTS / ENTRY_BYTES));
+        return new EntryLimits(ENTRY_BYTES, Runtime.getRuntime().maxMemory() / INDEX_HEAP_PARTS / ENTRY_BYTES);
     }
 
     /// What `payloads` payloads that weigh `bytes` together count against the capacity.

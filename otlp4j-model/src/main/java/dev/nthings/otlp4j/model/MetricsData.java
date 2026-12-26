@@ -33,7 +33,6 @@ public record MetricsData(List<ResourceMetrics> resourceMetrics) implements Sign
     }
 
     public void forEachMetric(Consumer<? super Metric> action) {
-        Objects.requireNonNull(action, "action");
         for (var resource : resourceMetrics) {
             for (var scope : resource.scopeMetrics()) {
                 for (var metric : scope.metrics()) {
@@ -63,20 +62,17 @@ public record MetricsData(List<ResourceMetrics> resourceMetrics) implements Sign
 
     /// Replaces every resource with `mapper`'s result, which must be non-null.
     public MetricsData mapResources(UnaryOperator<Resource> mapper) {
-        Objects.requireNonNull(mapper, "mapper");
         return withResourceMetrics(Rewrites.map(resourceMetrics, group -> group.withResource(
                 Objects.requireNonNull(mapper.apply(group.resource()), "mapper returned null"))));
     }
 
     /// Keeps only the groups whose resource `keep` accepts. The metrics of a rejected resource go with it.
     public MetricsData filterResources(Predicate<? super Resource> keep) {
-        Objects.requireNonNull(keep, "keep");
         return withResourceMetrics(Rewrites.filter(resourceMetrics, group -> keep.test(group.resource())));
     }
 
     /// Replaces every metric with `mapper`'s result, which must be non-null.
     public MetricsData mapMetrics(UnaryOperator<Metric> mapper) {
-        Objects.requireNonNull(mapper, "mapper");
         return withResourceMetrics(Rewrites.map(resourceMetrics, resource -> resource.withScopeMetrics(
                 Rewrites.map(resource.scopeMetrics(), scope -> scope.withMetrics(
                         Rewrites.map(scope.metrics(), mapper))))));
@@ -84,7 +80,6 @@ public record MetricsData(List<ResourceMetrics> resourceMetrics) implements Sign
 
     /// Keeps only the metrics that `keep` accepts, and removes the groups that this leaves empty.
     public MetricsData filterMetrics(Predicate<? super Metric> keep) {
-        Objects.requireNonNull(keep, "keep");
         return withResourceMetrics(Rewrites.prune(
                 resourceMetrics,
                 resource -> resource.withScopeMetrics(Rewrites.prune(

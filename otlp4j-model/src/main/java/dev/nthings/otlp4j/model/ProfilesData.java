@@ -35,7 +35,6 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) implements S
     }
 
     public void forEachProfile(Consumer<? super Profile> action) {
-        Objects.requireNonNull(action, "action");
         for (var resource : resourceProfiles) {
             for (var scope : resource.scopeProfiles()) {
                 for (var profile : scope.profiles()) {
@@ -62,20 +61,17 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) implements S
 
     /// Replaces every resource with `mapper`'s result, which must be non-null.
     public ProfilesData mapResources(UnaryOperator<Resource> mapper) {
-        Objects.requireNonNull(mapper, "mapper");
         return withResourceProfiles(Rewrites.map(resourceProfiles, group -> group.withResource(
                 Objects.requireNonNull(mapper.apply(group.resource()), "mapper returned null"))));
     }
 
     /// Keeps only the groups whose resource `keep` accepts. The profiles of a rejected resource go with it.
     public ProfilesData filterResources(Predicate<? super Resource> keep) {
-        Objects.requireNonNull(keep, "keep");
         return withResourceProfiles(Rewrites.filter(resourceProfiles, group -> keep.test(group.resource())));
     }
 
     /// Replaces every profile with `mapper`'s result, which must be non-null.
     public ProfilesData mapProfiles(UnaryOperator<Profile> mapper) {
-        Objects.requireNonNull(mapper, "mapper");
         return withResourceProfiles(Rewrites.map(resourceProfiles, resource -> resource.withScopeProfiles(
                 Rewrites.map(resource.scopeProfiles(), scope -> scope.withProfiles(
                         Rewrites.map(scope.profiles(), mapper))))));
@@ -83,7 +79,6 @@ public record ProfilesData(List<ResourceProfiles> resourceProfiles) implements S
 
     /// Keeps only the profiles that `keep` accepts, and removes the groups that this leaves empty.
     public ProfilesData filterProfiles(Predicate<? super Profile> keep) {
-        Objects.requireNonNull(keep, "keep");
         return withResourceProfiles(Rewrites.prune(
                 resourceProfiles,
                 resource -> resource.withScopeProfiles(Rewrites.prune(

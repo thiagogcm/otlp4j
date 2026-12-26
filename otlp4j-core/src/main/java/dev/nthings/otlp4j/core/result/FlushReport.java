@@ -1,6 +1,5 @@
 package dev.nthings.otlp4j.core.result;
 
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /// The telemetry that was lost since the last report.
@@ -35,11 +34,10 @@ public record FlushReport(
 
     /// The sum of both reports, with the first failure of the two.
     public FlushReport plus(FlushReport other) {
-        Objects.requireNonNull(other, "other");
         return new FlushReport(
-                Math.addExact(rejectedItems, other.rejectedItems),
-                Math.addExact(droppedItems, other.droppedItems),
-                Math.addExact(failedBatches, other.failedBatches),
+                rejectedItems + other.rejectedItems,
+                droppedItems + other.droppedItems,
+                failedBatches + other.failedBatches,
                 firstFailure != null ? firstFailure : other.firstFailure);
     }
 

@@ -31,7 +31,7 @@ public record ReceiverSettings(
 
     /// @throws IllegalArgumentException for a value out of range
     public ReceiverSettings {
-        Objects.requireNonNull(protocol, "protocol");
+        // A null for one of these would show only when the receiver starts, if at all.
         Objects.requireNonNull(bindHost, "bindHost");
         Objects.requireNonNull(tls, "tls");
         Objects.requireNonNull(clientAuth, "clientAuth");

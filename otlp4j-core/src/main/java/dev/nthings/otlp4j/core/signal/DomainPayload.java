@@ -3,14 +3,8 @@ package dev.nthings.otlp4j.core.signal;
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.SignalData;
 import java.util.List;
-import java.util.Objects;
 
 record DomainPayload<T extends SignalData>(Signal<T> signal, T data) implements Payload<T> {
-
-    DomainPayload {
-        Objects.requireNonNull(signal, "signal");
-        Objects.requireNonNull(data, "data");
-    }
 
     @Override
     public long itemCount() {

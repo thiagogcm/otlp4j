@@ -4,7 +4,6 @@ import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.SignalData;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /// What a receiver feeds: one consumer for each signal. It is immutable.
@@ -34,7 +33,6 @@ public final class SignalConsumers {
 
     /// These consumers and that of `signal`, which takes the place of one it had before.
     public <T extends SignalData> SignalConsumers with(Signal<T> signal, SignalConsumer<T> consumer) {
-        Objects.requireNonNull(signal, "signal");
         var extended = new HashMap<>(bySignal);
         extended.put(signal, Downstream.of(consumer, "the consumer of " + signal));
         return new SignalConsumers(extended);

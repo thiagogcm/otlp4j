@@ -35,7 +35,6 @@ final class MemoryLimiterProcessor<T extends SignalData> implements Processor<T>
     private final GatewayMetrics.LongCounter refused;
 
     private volatile boolean exceeded;
-    private volatile boolean closed;
 
     MemoryLimiterProcessor(
             ComponentContext ctx, Signal<T> signal, MemoryLimiter settings, Downstream<T> next) {
@@ -78,9 +77,6 @@ final class MemoryLimiterProcessor<T extends SignalData> implements Processor<T>
 
     @Override
     public DeliveryResult consume(ConsumeContext context, Payload<T> data) throws InterruptedException {
-        if (closed) {
-            return DeliveryResult.shuttingDown("memory limiter is shutting down");
-        }
         if (exceeded) {
             refused.add(data.itemCount());
             return DeliveryResult.throttled(settings.retryAfter(), "memory limit exceeded");
@@ -95,7 +91,6 @@ final class MemoryLimiterProcessor<T extends SignalData> implements Processor<T>
 
     @Override
     public void shutdown(TimeBudget budget) {
-        closed = true;
         timer.shutdownNow();
     }
 }

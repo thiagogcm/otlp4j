@@ -42,7 +42,7 @@ record PayloadSplitter<T extends SignalData>(long maxBytes, PayloadSizer<T> size
         for (var group : groups) {
             parts.addAll(splitItems(sizer.weigh(group)));
         }
-        return List.copyOf(parts);
+        return parts;
     }
 
     /// Whether a payload stays as it is.
@@ -55,8 +55,8 @@ record PayloadSplitter<T extends SignalData>(long maxBytes, PayloadSizer<T> size
             return List.of(whole);
         }
         var parts = new ArrayList<WeighedPayload<T>>();
-        var budget = whole.bytes() > Long.MAX_VALUE / MAX_SPLIT_COST ? Long.MAX_VALUE : whole.bytes() * MAX_SPLIT_COST;
-        return splitItems(whole, whole.payload().data(), budget, parts) < 0 ? List.of(whole) : List.copyOf(parts);
+        var budget = whole.bytes() * MAX_SPLIT_COST;
+        return splitItems(whole, whole.payload().data(), budget, parts) < 0 ? List.of(whole) : parts;
     }
 
     /// Adds the parts of `candidate` to `parts` and returns the weight left to spend, negative once the

@@ -112,7 +112,6 @@ public final class PipelineBuilder<T extends SignalData> {
     }
 
     private <H> H owned(H handle) {
-        Objects.requireNonNull(handle, "handle");
         if (((ComponentHandle) handle).owner() != owner) {
             throw new IllegalArgumentException("component " + handle + " belongs to another builder");
         }

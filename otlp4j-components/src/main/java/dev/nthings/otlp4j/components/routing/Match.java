@@ -147,7 +147,7 @@ public final class Match {
     }
 
     private static Predicate<String> exactly(String value) {
-        return Objects.requireNonNull(value, "value")::equals;
+        return value::equals;
     }
 
     private static Predicate<String> matching(String pattern) {

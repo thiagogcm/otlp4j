@@ -130,14 +130,10 @@ final class DeliveryQueue<T extends SignalData> {
                 splitter, storage, losses, stop);
     }
 
-    /// Queues what an earlier run left in the storage and starts the workers. Calling this more than once
-    /// is an error.
+    /// Queues what an earlier run left in the storage and starts the workers.
     ///
     /// @throws UncheckedIOException when the storage cannot be opened
-    synchronized void start() {
-        if (!workers.isEmpty()) {
-            throw new IllegalStateException("delivery queue already started");
-        }
+    void start() {
         recover();
         for (var i = 0; i < policy.consumers(); i++) {
             workers.add(Thread.ofVirtual().name("delivery-queue-" + id.exporter() + "-" + i)

@@ -117,9 +117,6 @@ final class SpanMetricsConnector implements Connector<TracesData> {
     public void shutdown(TimeBudget budget) throws InterruptedException {
         var allowance = budget.remaining();
         synchronized (series) {
-            if (closed) {
-                return;
-            }
             closed = true;
         }
         timer.shutdown();

@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.service.validation;
 
 import dev.nthings.otlp4j.core.component.ComponentId;
 import dev.nthings.otlp4j.core.pipeline.PipelineId;
-import java.util.Objects;
 import java.util.Optional;
 
 /// One problem in the wiring of a gateway.
@@ -13,14 +12,6 @@ import java.util.Optional;
 /// @param pipeline  the pipeline it is about, if any
 public record Diagnostic(
         DiagnosticCode code, String message, Optional<ComponentId> component, Optional<PipelineId> pipeline) {
-
-    /// Rejects nulls.
-    public Diagnostic {
-        Objects.requireNonNull(code, "code");
-        Objects.requireNonNull(message, "message");
-        Objects.requireNonNull(component, "component");
-        Objects.requireNonNull(pipeline, "pipeline");
-    }
 
     /// @return a problem with a component in one pipeline
     public static Diagnostic of(

@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.codec;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-import java.util.Objects;
 
 /// An encoded message: a part of an array that nobody changes any more, so that it can be passed on without a copy.
 ///
@@ -30,7 +29,6 @@ public final class WireBytes {
     }
 
     static WireBytes of(byte[] array, int offset, int size) {
-        Objects.checkFromIndexSize(offset, size, array.length);
         return new WireBytes(array, offset, size);
     }
 

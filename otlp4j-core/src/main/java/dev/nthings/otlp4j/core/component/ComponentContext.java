@@ -61,7 +61,7 @@ public final class ComponentContext {
     @SuppressWarnings("unchecked")
     public synchronized <S> S shared(Supplier<S> factory) {
         if (shared == null) {
-            shared = Objects.requireNonNull(factory.get(), "the factory returned null");
+            shared = factory.get();
         }
         return (S) shared;
     }

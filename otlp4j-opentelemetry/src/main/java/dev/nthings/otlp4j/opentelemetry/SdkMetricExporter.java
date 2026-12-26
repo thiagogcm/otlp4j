@@ -28,7 +28,6 @@ final class SdkMetricExporter extends InputExporter<MetricsData> implements Metr
 
     @Override
     public AggregationTemporality getAggregationTemporality(InstrumentType instrumentType) {
-        return temporalitySelector.getAggregationTemporality(
-                Objects.requireNonNull(instrumentType, "instrumentType"));
+        return temporalitySelector.getAggregationTemporality(instrumentType);
     }
 }

@@ -52,7 +52,7 @@ final class HttpWire implements Wire {
 
     HttpWire(ExporterSettings settings) {
         var tls = NettyTls.client(settings.tls(), UnaryOperator.identity());
-        var maxResponse = Math.toIntExact(settings.maxResponseBytes());
+        var maxResponse = (int) settings.maxResponseBytes();
         loops = new MultiThreadIoEventLoopGroup(
                 new DefaultThreadFactory("otlp-http-client", true), NioIoHandler.newFactory());
         var bootstrap = new Bootstrap()
@@ -75,9 +75,7 @@ final class HttpWire implements Wire {
             }
         });
         var defaultPort = tls == null ? 80 : 443;
-        var host = settings.host().contains(":") && !settings.host().startsWith("[")
-                ? "[" + settings.host() + "]"
-                : settings.host();
+        var host = settings.host().contains(":") ? "[" + settings.host() + "]" : settings.host();
         authority = new AsciiString(settings.port() == defaultPort ? host : host + ":" + settings.port());
         Signal.values().forEach(signal -> paths.put(signal, settings.path() + OtlpHttpPaths.of(signal)));
         gzip = settings.compression() == Compression.GZIP;

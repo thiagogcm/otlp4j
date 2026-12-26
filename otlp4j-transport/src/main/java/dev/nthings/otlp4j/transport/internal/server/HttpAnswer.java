@@ -75,7 +75,7 @@ record HttpAnswer(HttpResponseStatus status, Function<WireEncoding, byte[]> body
         if (retryAfter != null) {
             // Rounded up, since 0 asks the client to retry at once.
             headers.set(HttpHeaderNames.RETRY_AFTER,
-                    Math.max(1, Math.ceilDiv(retryAfter.toNanos(), Duration.ofSeconds(1).toNanos())));
+                    Math.ceilDiv(retryAfter.toNanos(), Duration.ofSeconds(1).toNanos()));
         }
         if (HttpResponseStatus.METHOD_NOT_ALLOWED.equals(status)) {
             headers.set(HttpHeaderNames.ALLOW, HttpMethod.POST);

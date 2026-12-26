@@ -137,7 +137,7 @@ final class ShopTraffic {
                 sample(line("dev.shop.Checkout.total", "Checkout.java", 77), handler),
                 sample(line("dev.shop.PaymentClient.charge", "PaymentClient.java", 31), handler));
         var profile = Profile.builder()
-                .profileId(new ProfileId(random.nextLong(), nonZero()))
+                .profileId(new ProfileId(random.nextLong(), random.nextLong()))
                 .epochNanos(now() - duration)
                 .durationNanos(duration)
                 .sampleType(new Profile.ValueType("cpu", "nanoseconds"))
@@ -182,16 +182,11 @@ final class ShopTraffic {
     }
 
     private TraceId traceId() {
-        return new TraceId(random.nextLong(), nonZero());
+        return new TraceId(random.nextLong(), random.nextLong());
     }
 
     private SpanId spanId() {
-        return new SpanId(nonZero());
-    }
-
-    /// A random number for an id, which must have a bit set.
-    private long nonZero() {
-        return random.nextLong() | 1;
+        return new SpanId(random.nextLong());
     }
 
     private long millis(int from, int to) {

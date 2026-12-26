@@ -35,7 +35,7 @@ public final class LoggingGatewayMetrics implements GatewayMetrics {
 
     @Override
     public LongCounter counter(String name, String unit, String description, Map<String, String> attributes) {
-        var series = new Series(name, Map.copyOf(attributes));
+        var series = new Series(name, attributes);
         var total = counters.computeIfAbsent(series, ignored -> new AtomicLong());
         return delta -> {
             var current = total.addAndGet(delta);
@@ -46,7 +46,7 @@ public final class LoggingGatewayMetrics implements GatewayMetrics {
     @Override
     public DurationHistogram durationHistogram(String name, String description, Map<String, String> attributes) {
         var durations = histograms.computeIfAbsent(
-                new Series(name, Map.copyOf(attributes)), ignored -> new Durations(new AtomicLong(), new AtomicLong()));
+                new Series(name, attributes), ignored -> new Durations(new AtomicLong(), new AtomicLong()));
         return nanos -> {
             durations.count().incrementAndGet();
             durations.totalNanos().addAndGet(nanos);
@@ -56,7 +56,7 @@ public final class LoggingGatewayMetrics implements GatewayMetrics {
     @Override
     public Registration gauge(
             String name, String unit, String description, Map<String, String> attributes, LongSupplier value) {
-        var series = new Series(name, Map.copyOf(attributes));
+        var series = new Series(name, attributes);
         gauges.put(series, value);
         return () -> gauges.remove(series, value);
     }

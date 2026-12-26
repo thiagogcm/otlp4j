@@ -44,7 +44,6 @@ public final class Attributes {
     }
 
     public static Attributes of(Map<String, AttributeValue> values) {
-        Objects.requireNonNull(values, "values");
         return new Builder().putAll(values).build();
     }
 

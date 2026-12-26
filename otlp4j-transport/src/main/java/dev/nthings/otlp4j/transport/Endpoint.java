@@ -28,14 +28,14 @@ record Endpoint(String host, int port, String path, boolean secure) {
             default -> throw new IllegalArgumentException("endpoint scheme must be http or https: " + url);
         };
         var host = uri.getHost();
-        if (host == null || host.isBlank()) {
+        if (host == null) {
             throw new IllegalArgumentException("endpoint has no host: " + url);
         }
         // An IPv6 address comes in brackets, which are not part of it.
-        if (host.startsWith("[") && host.endsWith("]")) {
+        if (host.startsWith("[")) {
             host = host.substring(1, host.length() - 1);
         }
         var port = uri.getPort() != -1 ? uri.getPort() : secure ? 443 : 80;
-        return new Endpoint(host, port, uri.getRawPath() == null ? "" : uri.getRawPath(), secure);
+        return new Endpoint(host, port, uri.getRawPath(), secure);
     }
 }

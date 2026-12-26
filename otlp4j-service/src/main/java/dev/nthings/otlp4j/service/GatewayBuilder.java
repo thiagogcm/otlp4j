@@ -160,19 +160,19 @@ public final class GatewayBuilder {
 
     /// Where the gateway reports its own metrics. The default reports none.
     public GatewayBuilder reportMetrics(GatewayMetrics metrics) {
-        this.metrics = Objects.requireNonNull(metrics, "metrics");
+        this.metrics = metrics;
         return this;
     }
 
     /// Where the gateway records a span for the work on each request. The default records none.
     public GatewayBuilder reportSpans(GatewayTracing tracing) {
-        this.tracing = Objects.requireNonNull(tracing, "tracing");
+        this.tracing = tracing;
         return this;
     }
 
     /// The clock its components use. The default is the system clock.
     public GatewayBuilder clock(Clock clock) {
-        this.clock = Objects.requireNonNull(clock, "clock");
+        this.clock = clock;
         return this;
     }
 

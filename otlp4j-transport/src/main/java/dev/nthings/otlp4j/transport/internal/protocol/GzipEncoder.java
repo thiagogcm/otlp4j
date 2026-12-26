@@ -38,9 +38,6 @@ public final class GzipEncoder {
 
     /// @param level from 1 for the fastest compression to 9 for the smallest result
     public GzipEncoder(int level) {
-        if (level < Deflater.BEST_SPEED || level > Deflater.BEST_COMPRESSION) {
-            throw new IllegalArgumentException("compression level must be between 1 and 9: " + level);
-        }
         this.level = level;
     }
 
@@ -62,11 +59,11 @@ public final class GzipEncoder {
         deflater.finish();
         while (!deflater.finished()) {
             if (end == out.length) {
-                out = Arrays.copyOf(out, Math.addExact(out.length, out.length >> 1));
+                out = Arrays.copyOf(out, out.length + (out.length >> 1));
             }
             end += deflater.deflate(out, end, Math.min(STEP_BYTES, out.length - end));
         }
-        var length = Math.addExact(end, TRAILER_BYTES);
+        var length = end + TRAILER_BYTES;
         // Kept for as long as the export is attempted, so without much room to spare.
         if (length > out.length || length < out.length / 2) {
             out = Arrays.copyOf(out, length);

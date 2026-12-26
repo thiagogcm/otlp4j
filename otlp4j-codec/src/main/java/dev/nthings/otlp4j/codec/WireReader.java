@@ -285,7 +285,6 @@ final class WireReader {
             var before = keyPositions[slot];
             // The length of the text is that of its bytes only for ASCII. Other keys are read every time.
             if (known.length() == length
-                    && before + length <= bytes.length
                     && Arrays.equals(bytes, before, before + length, bytes, from, from + length)) {
                 return known;
             }

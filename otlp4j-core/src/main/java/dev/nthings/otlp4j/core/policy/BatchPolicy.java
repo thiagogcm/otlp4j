@@ -3,7 +3,6 @@ package dev.nthings.otlp4j.core.policy;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -33,10 +32,9 @@ public record BatchPolicy(long minBytes, long maxBytes, Duration flushTimeout, S
         if (maxBytes < minBytes) {
             throw new IllegalArgumentException("maxBytes must be >= minBytes, got " + maxBytes + " < " + minBytes);
         }
-        if (flushTimeout == null || flushTimeout.isNegative() || flushTimeout.isZero()) {
+        if (flushTimeout.isNegative() || flushTimeout.isZero()) {
             throw new IllegalArgumentException("flushTimeout must be positive, got " + flushTimeout);
         }
-        Objects.requireNonNull(metadataKeys, "metadataKeys");
         metadataKeys = metadataKeys.stream()
                 .map(key -> key.toLowerCase(Locale.ROOT))
                 .collect(Collectors.toUnmodifiableSet());

@@ -19,7 +19,6 @@ import dev.nthings.otlp4j.core.telemetry.GatewayMetrics;
 import dev.nthings.otlp4j.model.SignalData;
 import java.time.Clock;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 
 /// Puts a queue in front of an exporter. The queue acknowledges a payload once it holds it, merges it with others,
@@ -44,7 +43,6 @@ public final class QueuedExporter<T extends SignalData> implements Exporter<T> {
     private final DeliveryQueue<T> queue;
     private final QueueMetrics metrics;
     private final Clock clock;
-    private final AtomicBoolean stopping = new AtomicBoolean();
 
     private volatile GatewayMetrics.@Nullable Registration size;
 
@@ -54,9 +52,8 @@ public final class QueuedExporter<T extends SignalData> implements Exporter<T> {
     public QueuedExporter(
             Exporter<T> delegate, ComponentContext ctx, Signal<T> signal, QueuePolicy policy, PayloadCodec<T> codec) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
-        Objects.requireNonNull(policy, "policy");
         Objects.requireNonNull(codec, "codec");
-        var id = new QueueId(ctx.id(), Objects.requireNonNull(signal, "signal"));
+        var id = new QueueId(ctx.id(), signal);
         this.metrics = new QueueMetrics(ctx.metrics(), id);
         this.clock = ctx.clock();
         this.queue = new DeliveryQueue<>(policy,
@@ -77,8 +74,6 @@ public final class QueuedExporter<T extends SignalData> implements Exporter<T> {
     /// delivery goes on.
     @Override
     public DeliveryResult consume(ConsumeContext context, Payload<T> data) {
-        Objects.requireNonNull(context, "context");
-        Objects.requireNonNull(data, "data");
         if (context.deadline().isExpired(clock)) {
             return DeliveryResult.timedOut("submission deadline elapsed");
         }
@@ -115,9 +110,6 @@ public final class QueuedExporter<T extends SignalData> implements Exporter<T> {
     /// @throws Exception when anything acknowledged was lost or the exporter could not shut down
     @Override
     public void shutdown(TimeBudget budget) throws Exception {
-        if (!stopping.compareAndSet(false, true)) {
-            return;
-        }
         // Closed in reverse order: the destination is released last, whatever fails before it.
         try (AutoCloseable _ = () -> delegate.shutdown(budget);
                 var _ = size) {

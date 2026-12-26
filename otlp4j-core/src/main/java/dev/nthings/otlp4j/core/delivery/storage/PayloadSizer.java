@@ -52,8 +52,8 @@ public interface PayloadSizer<T extends SignalData> {
     }
 
     private static long checked(long bytes, Payload<?> payload) {
-        if (bytes < 0 || bytes == 0 && payload.itemCount() > 0) {
-            throw new IllegalStateException("the payload sizer returned " + bytes + " for a "
+        if (bytes == 0 && payload.itemCount() > 0) {
+            throw new IllegalStateException("the payload sizer returned 0 for a "
                     + payload.signal().name() + " payload holding " + payload.itemCount() + " items");
         }
         return bytes;

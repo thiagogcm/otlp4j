@@ -68,7 +68,7 @@ final class SdkProfilesMapper {
                 attributes.units(),
                 dropped(profile.getTotalAttributeCount(), profile.getAttributeIndices().size()),
                 nullToEmpty(profile.getOriginalPayloadFormat()),
-                profile.getOriginalPayload() == null ? new byte[0] : SdkValues.bytesOf(profile.getOriginalPayload()));
+                SdkValues.bytesOf(profile.getOriginalPayload()));
     }
 
     private Profile.Sample sample(SampleData sample) {

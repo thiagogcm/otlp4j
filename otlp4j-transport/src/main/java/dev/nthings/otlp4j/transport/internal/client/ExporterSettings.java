@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
 
 /// What an [dev.nthings.otlp4j.transport.OtlpExporter] is set to.
 ///
-/// @param path             the prefix of the OTLP/HTTP request paths, such as `/otlp`; gRPC ignores it
+/// @param path             the prefix of the OTLP/HTTP request paths, such as `/otlp`, or empty; gRPC ignores it
 /// @param headers          the headers sent with every request, by lower-case name
 /// @param headerSupplier   called on every export for headers that win over `headers`, or null
 /// @param forwardedHeaders the lower-case names of the client's headers that are passed on
@@ -51,9 +51,7 @@ public record ExporterSettings(
 
     /// @throws IllegalArgumentException when a header cannot be sent over both protocols, and for a value out of range
     public ExporterSettings {
-        Objects.requireNonNull(protocol, "protocol");
-        Objects.requireNonNull(host, "host");
-        Objects.requireNonNull(path, "path");
+        // A null for one of these would show only when the exporter starts, if at all.
         Objects.requireNonNull(tls, "tls");
         Objects.requireNonNull(compression, "compression");
         Objects.requireNonNull(retry, "retry");
@@ -63,7 +61,8 @@ public record ExporterSettings(
         forwardedHeaders = forwardedHeaders.stream()
                 .map(ExporterSettings::lowerCase)
                 .collect(Collectors.toUnmodifiableSet());
-        path = withoutTrailingSlash(path);
+        // The request paths that follow it begin with a slash.
+        path = path.replaceAll("/+$", "");
         Ports.requireValid(port);
         if (compressionLevel < Deflater.BEST_SPEED || compressionLevel > Deflater.BEST_COMPRESSION) {
             throw new IllegalArgumentException("the compression level must be from 1 to 9: " + compressionLevel);
@@ -102,12 +101,6 @@ public record ExporterSettings(
 
     public static String lowerCase(String headerName) {
         return headerName.toLowerCase(Locale.ROOT);
-    }
-
-    /// The prefix with a slash before it and none after it, or an empty string for no prefix.
-    private static String withoutTrailingSlash(String path) {
-        var prefix = path.strip().replaceAll("/+$", "");
-        return prefix.isEmpty() || prefix.startsWith("/") ? prefix : "/" + prefix;
     }
 
     /// A message is one byte array, so a larger limit could not be honoured.

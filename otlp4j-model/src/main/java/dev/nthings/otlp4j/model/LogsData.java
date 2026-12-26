@@ -32,7 +32,6 @@ public record LogsData(List<ResourceLogs> resourceLogs) implements SignalData {
     }
 
     public void forEachLogRecord(Consumer<? super LogRecord> action) {
-        Objects.requireNonNull(action, "action");
         for (var resource : resourceLogs) {
             for (var scope : resource.scopeLogs()) {
                 for (var logRecord : scope.logRecords()) {
@@ -59,20 +58,17 @@ public record LogsData(List<ResourceLogs> resourceLogs) implements SignalData {
 
     /// Replaces every resource with `mapper`'s result, which must be non-null.
     public LogsData mapResources(UnaryOperator<Resource> mapper) {
-        Objects.requireNonNull(mapper, "mapper");
         return withResourceLogs(Rewrites.map(resourceLogs, group -> group.withResource(
                 Objects.requireNonNull(mapper.apply(group.resource()), "mapper returned null"))));
     }
 
     /// Keeps only the groups whose resource `keep` accepts. The log records of a rejected resource go with it.
     public LogsData filterResources(Predicate<? super Resource> keep) {
-        Objects.requireNonNull(keep, "keep");
         return withResourceLogs(Rewrites.filter(resourceLogs, group -> keep.test(group.resource())));
     }
 
     /// Replaces every log record with `mapper`'s result, which must be non-null.
     public LogsData mapLogRecords(UnaryOperator<LogRecord> mapper) {
-        Objects.requireNonNull(mapper, "mapper");
         return withResourceLogs(Rewrites.map(resourceLogs, resource -> resource.withScopeLogs(
                 Rewrites.map(resource.scopeLogs(), scope -> scope.withLogRecords(
                         Rewrites.map(scope.logRecords(), mapper))))));
@@ -80,7 +76,6 @@ public record LogsData(List<ResourceLogs> resourceLogs) implements SignalData {
 
     /// Keeps only the log records that `keep` accepts, and removes the groups that this leaves empty.
     public LogsData filterLogRecords(Predicate<? super LogRecord> keep) {
-        Objects.requireNonNull(keep, "keep");
         return withResourceLogs(Rewrites.prune(
                 resourceLogs,
                 resource -> resource.withScopeLogs(Rewrites.prune(

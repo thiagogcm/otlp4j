@@ -1,7 +1,6 @@
 package dev.nthings.otlp4j.model;
 
 import java.util.HexFormat;
-import java.util.Objects;
 
 /// Reads and writes ids as hexadecimal text.
 final class Ids {
@@ -16,7 +15,6 @@ final class Ids {
     /// @param name what to call it in a message
     /// @return whether there is an id, which an empty text is not
     static boolean check(String name, String hex, int length) {
-        Objects.requireNonNull(hex, name);
         if (!hex.isEmpty() && hex.length() != length) {
             throw new IllegalArgumentException(
                     name + " must be " + length + " hex characters (or empty), got length " + hex.length());

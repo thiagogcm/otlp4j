@@ -203,7 +203,7 @@ final class Segment {
     /// @return whether no payload waits in it and the segment is gone
     synchronized boolean seal() throws IOException {
         sealed = true;
-        return !closed && discardWhenFinished();
+        return discardWhenFinished();
     }
 
     private boolean discardWhenFinished() throws IOException {
