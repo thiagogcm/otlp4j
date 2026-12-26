@@ -46,6 +46,10 @@ import org.slf4j.LoggerFactory;
 /// and a successful retry must not later show up as a loss. `DROP_NEWEST` and `DROP_OLDEST` acknowledge
 /// the payload and discard data, so those drops are losses of the queue.
 ///
+/// A payload that goes to disk is written without the lock, so that no worker waits for the disk. Its room is
+/// reserved meanwhile. Others are evicted for it only once it is written, so that a payload that cannot be
+/// stored costs no other its place.
+///
 /// ## Redelivery
 ///
 /// A request that failed retryably waits in the queue for its next attempt, not in a worker, so that a
@@ -93,6 +97,8 @@ final class DeliveryQueue<T extends SignalData> {
     private final Backlog<T> backlog;
     /// Guarded by `lock`.
     private boolean accepting = true;
+    /// How many threads are removing payloads from the storage that no worker had. Guarded by `lock`.
+    private int discarding;
 
     /// @param policy      the capacity, consumer count, overflow behaviour, batching and redelivery
     /// @param entries     what tracking a payload costs
@@ -176,7 +182,7 @@ final class DeliveryQueue<T extends SignalData> {
     DeliveryResult offer(ConsumeContext context, Payload<T> payload) {
         List<WeighedPayload<T>> parts;
         try {
-            parts = splitter.split(WeighedPayload.of(payload, sizer));
+            parts = splitter.split(sizer.weigh(payload));
         } catch (RuntimeException unusable) {
             return DeliveryResult.permanentFrom("failed to queue the payload", unusable);
         }
@@ -192,75 +198,155 @@ final class DeliveryQueue<T extends SignalData> {
             return DeliveryResult.tooLarge("a payload of " + bytes + " bytes, queued as " + parts.size()
                     + ", does not fit the delivery queue capacity of " + policy.capacityBytes() + " bytes");
         }
-        var partition = partitionOf(context.metadata());
-        QueueStorage.Prepared<T> prepared;
-        try {
-            prepared = storage.prepare(parts, partition);
-        } catch (RuntimeException unusable) {
-            return DeliveryResult.permanentFrom("failed to store the payload", unusable);
-        }
-        try {
-            return admit(prepared, partition, context.origins(), parts, bytes);
-        } catch (IOException unstorable) {
-            return DeliveryResult.retryable(
-                    "the delivery queue could not store the payload: " + unstorable, unstorable);
-        }
+        var submission = new Submission<>(parts, bytes, partitionOf(context.metadata()), context.origins());
+        return storage.isDurable() ? store(submission) : admit(submission, parts, false);
     }
 
-    private DeliveryResult admit(
-            QueueStorage.Prepared<T> prepared, ClientMetadata partition, List<TraceContext> origins,
-            List<WeighedPayload<T>> parts, long bytes) throws IOException {
-        @Nullable List<? extends StoredPayload<T>> stored = null;
-        var evictedItems = 0L;
+    /// A payload on its way into the queue.
+    ///
+    /// @param parts     what it is admitted as, all or none
+    /// @param bytes     what the parts weigh together
+    /// @param partition the metadata they are delivered with
+    /// @param origins   the spans they come from
+    private record Submission<T extends SignalData>(
+            List<WeighedPayload<T>> parts, long bytes, ClientMetadata partition, List<TraceContext> origins) {}
+
+    /// Writes a payload to a durable storage and admits it. Its room is reserved while it is written.
+    private DeliveryResult store(Submission<T> submission) {
+        boolean reserved;
         lock.lock();
         try {
             if (!accepting) {
-                return DeliveryResult.shuttingDown("delivery queue is shutting down");
+                return closed();
             }
-            var fits = policy.overflow() == OverflowPolicy.DROP_OLDEST
-                    ? backlog.canMakeRoomFor(bytes, parts.size())
-                    : backlog.hasRoomFor(bytes, parts.size());
-            if (fits) {
-                // Before the eviction, so that a payload that cannot be stored costs no other its place.
-                stored = prepared.store();
-                evictedItems = evictFor(bytes, parts.size());
-                enqueue(stored, partition, origins);
-            } else if (policy.overflow() == OverflowPolicy.FAIL) {
-                return DeliveryResult.throttled(FULL_QUEUE_RETRY_AFTER, "delivery queue full");
-            } else {
-                losses.dropped(BatchDelivery.items(parts), DISCARDED);
+            reserved = fits(submission);
+            if (reserved) {
+                backlog.reserve(submission.bytes(), submission.parts().size());
             }
         } finally {
             lock.unlock();
         }
-        if (evictedItems > 0) {
-            losses.tell(evictedItems, EVICTED);
+        if (!reserved) {
+            return overflow(submission);
         }
-        if (stored == null) {
-            losses.tell(BatchDelivery.items(parts), DISCARDED);
-        } else {
-            // Outside the lock, so that waiting for the device holds up neither the workers nor the senders
-            // that will share the next wait. A worker may already be delivering the payload: if this fails,
-            // its sender is told to retry and the destination may see it twice.
-            storage.commit(stored);
+        @Nullable List<? extends StoredPayload<T>> stored = null;
+        try {
+            stored = storage.store(submission.parts(), submission.partition());
+            var answer = admit(submission, stored, true);
+            if (answer instanceof DeliveryResult.Accepted) {
+                // A worker may already be delivering the payload: if this fails, its sender is told to retry
+                // and the destination may see it twice.
+                storage.commit(stored);
+            }
+            return answer;
+        } catch (IOException unstorable) {
+            return DeliveryResult.retryable(
+                    "the delivery queue could not store the payload: " + unstorable, unstorable);
+        } catch (RuntimeException unusable) {
+            return DeliveryResult.permanentFrom("failed to store the payload", unusable);
+        } finally {
+            if (stored == null) {
+                lock.lock();
+                try {
+                    release(submission);
+                } finally {
+                    lock.unlock();
+                }
+            }
+        }
+    }
+
+    /// Admits a payload that the storage holds.
+    ///
+    /// @param reserved whether it was written with its room reserved
+    private DeliveryResult admit(
+            Submission<T> submission, List<? extends StoredPayload<T>> stored, boolean reserved) {
+        boolean admitted;
+        List<? extends StoredPayload<T>> evicted = List.of();
+        lock.lock();
+        try {
+            if (reserved) {
+                release(submission);
+            }
+            if (!accepting) {
+                // What has been written waits for the next start, like everything else that is not delivered.
+                return reserved ? DeliveryResult.accepted() : closed();
+            }
+            // With a reservation there is room, unless workers took what was to be evicted.
+            admitted = fits(submission);
+            if (admitted) {
+                evicted = backlog.makeRoomFor(submission.bytes(), submission.parts().size());
+                if (!evicted.isEmpty()) {
+                    // Recorded before the barrier moves, so a flush the eviction completes reports it.
+                    losses.dropped(BatchDelivery.items(evicted), EVICTED);
+                    progress.signalAll();
+                }
+                enqueue(stored, submission.partition(), submission.origins());
+            }
+            if (reserved && !(admitted && evicted.isEmpty())) {
+                discarding++;
+            }
+        } finally {
+            lock.unlock();
+        }
+        if (reserved && !(admitted && evicted.isEmpty())) {
+            discard(admitted ? evicted : stored);
+        }
+        if (!admitted) {
+            return overflow(submission);
+        }
+        if (!evicted.isEmpty()) {
+            losses.tell(BatchDelivery.items(evicted), EVICTED);
         }
         return DeliveryResult.accepted();
     }
 
-    /// Makes room by dropping the oldest waiting payloads. Called with the lock held.
-    ///
-    /// @return the items dropped
-    private long evictFor(long bytes, int payloads) {
-        var evicted = backlog.makeRoomFor(bytes, payloads);
-        if (evicted.isEmpty()) {
-            return 0;
+    /// Whether there is room for a payload, or can be made. Called with the lock held.
+    private boolean fits(Submission<T> submission) {
+        var bytes = submission.bytes();
+        var payloads = submission.parts().size();
+        return policy.overflow() == OverflowPolicy.DROP_OLDEST
+                ? backlog.canMakeRoomFor(bytes, payloads)
+                : backlog.hasRoomFor(bytes, payloads);
+    }
+
+    /// Gives up the room of a payload that is no longer being written. Called with the lock held.
+    private void release(Submission<T> submission) {
+        backlog.release(submission.bytes(), submission.parts().size());
+        if (!accepting) {
+            progress.signalAll();
         }
-        var items = BatchDelivery.items(evicted);
-        // Recorded before the barrier moves, so a flush the eviction completes reports it.
-        losses.dropped(items, EVICTED);
-        storage.remove(evicted);
-        progress.signalAll();
-        return items;
+    }
+
+    private static DeliveryResult closed() {
+        return DeliveryResult.shuttingDown("delivery queue is shutting down");
+    }
+
+    /// Does what the policy says about a payload there is no room for.
+    private DeliveryResult overflow(Submission<T> submission) {
+        if (policy.overflow() == OverflowPolicy.FAIL) {
+            return DeliveryResult.throttled(FULL_QUEUE_RETRY_AFTER, "delivery queue full");
+        }
+        var items = BatchDelivery.items(submission.parts());
+        losses.dropped(items, DISCARDED);
+        losses.tell(items, DISCARDED);
+        return DeliveryResult.accepted();
+    }
+
+    /// Removes payloads from a durable storage that are no longer in the queue and were not delivered. It has been
+    /// counted in `discarding`, for a shutdown to wait until they cannot come back with the next start.
+    private void discard(List<? extends StoredPayload<T>> payloads) {
+        try {
+            storage.remove(payloads);
+        } finally {
+            lock.lock();
+            try {
+                discarding--;
+                progress.signalAll();
+            } finally {
+                lock.unlock();
+            }
+        }
     }
 
     /// Called with the lock held.
@@ -446,6 +532,24 @@ final class DeliveryQueue<T extends SignalData> {
         }
     }
 
+    /// Waits until no sender uses the storage any more, once admission has closed.
+    ///
+    /// @return false when the budget ran out first
+    private boolean awaitSenders(TimeBudget budget) throws InterruptedException {
+        lock.lock();
+        try {
+            while (backlog.hasReservations() || discarding > 0) {
+                if (budget.isSpent()) {
+                    return false;
+                }
+                progress.awaitNanos(budget.remainingNanos());
+            }
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /// Stops admission, drains the queue as far as its storage calls for, and ends the workers.
     ///
     /// @throws TimeoutException when the budget ran out first; the batches still waiting for a worker are
@@ -468,7 +572,7 @@ final class DeliveryQueue<T extends SignalData> {
         finish(takeWaiting());
         var ended = false;
         try {
-            ended = awaitDelivery(budget);
+            ended = awaitDelivery(budget) && awaitSenders(budget);
         } finally {
             // Before the workers are interrupted, so that an attempt the interruption ends is not recorded.
             var kept = storage.close();

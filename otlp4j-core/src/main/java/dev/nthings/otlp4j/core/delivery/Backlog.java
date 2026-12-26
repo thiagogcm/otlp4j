@@ -79,6 +79,9 @@ final class Backlog<T extends SignalData> {
     private long waitingBytes;
     private long heldPayloads;
     private long waitingPayloads;
+    /// What the payloads that are being written to the storage will count.
+    private long reservedBytes;
+    private long reservedPayloads;
 
     Backlog(QueuePolicy policy, EntryLimits entries) {
         this.capacityBytes = policy.capacityBytes();
@@ -101,19 +104,36 @@ final class Backlog<T extends SignalData> {
     }
 
     boolean hasRoomFor(long bytes, int payloads) {
-        return entries.charge(bytes, payloads) <= capacityBytes - heldBytes
-                && payloads <= entries.most() - heldPayloads;
+        return entries.charge(bytes, payloads) <= capacityBytes - heldBytes - reservedBytes
+                && payloads <= entries.most() - heldPayloads - reservedPayloads;
     }
 
     /// Whether `payloads` payloads that weigh `bytes` together fit once enough waiting ones are evicted. They may
     /// not, because of the batches being delivered.
     boolean canMakeRoomFor(long bytes, int payloads) {
-        return entries.charge(bytes, payloads) <= capacityBytes - (heldBytes - waitingBytes)
-                && payloads <= entries.most() - (heldPayloads - waitingPayloads);
+        return entries.charge(bytes, payloads) <= capacityBytes - (heldBytes - waitingBytes) - reservedBytes
+                && payloads <= entries.most() - (heldPayloads - waitingPayloads) - reservedPayloads;
+    }
+
+    /// Keeps the room that was found for `payloads` payloads until they are stored. Nothing is evicted for them yet,
+    /// because storing them may fail.
+    void reserve(long bytes, int payloads) {
+        reservedBytes += entries.charge(bytes, payloads);
+        reservedPayloads += payloads;
+    }
+
+    /// Gives up what [#reserve] kept.
+    void release(long bytes, int payloads) {
+        reservedBytes -= entries.charge(bytes, payloads);
+        reservedPayloads -= payloads;
+    }
+
+    boolean hasReservations() {
+        return reservedPayloads > 0;
     }
 
     /// Evicts the oldest waiting payloads until `payloads` payloads that weigh `bytes` together fit, or nothing when
-    /// evicting them all would not make enough room.
+    /// evicting them all would not make enough room. Those that are being stored evict others themselves once they are.
     ///
     /// @return the evicted payloads, empty when none had to be or there is no room to be made
     List<StoredPayload<T>> makeRoomFor(long bytes, int payloads) {
@@ -121,7 +141,8 @@ final class Backlog<T extends SignalData> {
         if (!canMakeRoomFor(bytes, payloads)) {
             return evicted;
         }
-        while (!hasRoomFor(bytes, payloads)) {
+        var charge = entries.charge(bytes, payloads);
+        while (charge > capacityBytes - heldBytes || payloads > entries.most() - heldPayloads) {
             var batch = waiting.pollFirstEntry().getValue();
             var part = batch.removeOldest();
             evicted.add(part);

@@ -6,6 +6,7 @@ import dev.nthings.otlp4j.core.component.TimeBudget;
 import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.delivery.storage.DiskStorage;
 import dev.nthings.otlp4j.core.delivery.storage.MemoryStorage;
+import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
 import dev.nthings.otlp4j.core.delivery.storage.QueueId;
 import dev.nthings.otlp4j.core.delivery.storage.QueueStorage;
 import dev.nthings.otlp4j.core.policy.QueuePolicy;
@@ -57,7 +58,8 @@ public final class QueuedExporter<T extends SignalData> implements Exporter<T> {
         this.clock = ctx.clock();
         this.queue = new DeliveryQueue<>(policy,
                 policy.persistence() == null ? EntryLimits.inMemory() : EntryLimits.onDisk(),
-                codec::sizeOf, storage(policy, codec, id), delegate, id, metrics);
+                policy.persistence() == null ? codec::sizeOf : PayloadSizer.encoding(codec),
+                storage(policy, codec, id), delegate, id, metrics);
     }
 
     private static <T extends SignalData> QueueStorage<T> storage(

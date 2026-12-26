@@ -1,6 +1,8 @@
 package dev.nthings.otlp4j.core.delivery.storage;
 
 import dev.nthings.otlp4j.core.consumer.ClientMetadata;
+import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -38,21 +40,43 @@ record SegmentRecord(int payloadLength, long bytes, long items, int payloadCrc) 
     private static final int CHECKED = 1 + 4 + 4 + 8 + 8 + 4;
     static final int HEADER_LENGTH = CHECKED + 4;
 
-    /// Builds the whole record of a waiting payload.
-    static byte[] encode(byte[] metadata, ByteBuffer payload, long bytes, long items) {
-        var payloadStart = Math.addExact(HEADER_LENGTH, metadata.length);
-        var payloadLength = payload.remaining();
-        var out = ByteBuffer.allocate(Math.addExact(payloadStart, payloadLength));
-        out.put(payloadStart, payload, payload.position(), payloadLength);
-        out.put(WAITING)
+    private static final byte[] NO_METADATA = new byte[0];
+
+    /// A record that is not written yet. Its payload stays where it is, because a copy would take as much memory again.
+    ///
+    /// @param record  what the header says
+    /// @param head    the header and the metadata
+    /// @param payload a buffer over an array, with the encoded payload in what remains of it
+    record Unwritten(SegmentRecord record, byte[] head, ByteBuffer payload) {
+
+        void writeTo(RandomAccessFile file) throws IOException {
+            file.write(head);
+            file.write(payload.array(), payload.arrayOffset() + payload.position(), payload.remaining());
+        }
+
+        long length() {
+            return (long) head.length + payload.remaining();
+        }
+    }
+
+    /// Builds the record of a waiting payload.
+    static Unwritten encode(byte[] metadata, ByteBuffer payload, long bytes, long items) {
+        var data = payload.hasArray()
+                ? payload
+                : ByteBuffer.allocate(payload.remaining()).put(payload.duplicate()).flip();
+        var crc = new CRC32C();
+        crc.update(data.array(), data.arrayOffset() + data.position(), data.remaining());
+        var record = new SegmentRecord(data.remaining(), bytes, items, (int) crc.getValue());
+        var head = ByteBuffer.allocate(Math.addExact(HEADER_LENGTH, metadata.length))
+                .put(WAITING)
                 .putInt(metadata.length)
-                .putInt(payloadLength)
+                .putInt(record.payloadLength)
                 .putLong(bytes)
                 .putLong(items)
-                .putInt(crc(out.array(), payloadStart, payloadLength))
-                .putInt(headerCrc(out.array(), metadata))
-                .put(metadata);
-        return out.array();
+                .putInt(record.payloadCrc);
+        crc.reset();
+        head.putInt(headerCrc(crc, head.array(), metadata)).put(metadata);
+        return new Unwritten(record, head.array(), data);
     }
 
     /// The metadata length a header states, which is not yet known to be true.
@@ -63,30 +87,29 @@ record SegmentRecord(int payloadLength, long bytes, long items, int payloadCrc) 
     /// Reads a header an earlier run wrote, or returns null when it and its metadata are not what was
     /// written.
     static @Nullable SegmentRecord decode(byte[] header, byte[] metadata) {
-        return ByteBuffer.wrap(header).getInt(CHECKED) == headerCrc(header, metadata) ? read(header) : null;
+        var in = ByteBuffer.wrap(header).position(1 + 4);
+        var record = new SegmentRecord(in.getInt(), in.getLong(), in.getLong(), in.getInt());
+        return in.getInt() == headerCrc(new CRC32C(), header, metadata) ? record : null;
     }
 
-    /// Reads the header of a record this process built.
-    static SegmentRecord read(byte[] record) {
-        var in = ByteBuffer.wrap(record).position(1 + 4);
-        return new SegmentRecord(in.getInt(), in.getLong(), in.getLong(), in.getInt());
-    }
-
-    static int crc(byte[] data, int offset, int length) {
+    /// Whether `payload` is what the record was built from.
+    boolean isIntact(byte[] payload) {
         var crc = new CRC32C();
-        crc.update(data, offset, length);
-        return (int) crc.getValue();
+        crc.update(payload);
+        return (int) crc.getValue() == payloadCrc;
     }
 
-    private static int headerCrc(byte[] record, byte[] metadata) {
-        var crc = new CRC32C();
-        crc.update(record, 1, CHECKED - 1);
+    private static int headerCrc(CRC32C crc, byte[] header, byte[] metadata) {
+        crc.update(header, 1, CHECKED - 1);
         crc.update(metadata);
         return (int) crc.getValue();
     }
 
     /// Encodes the client headers.
     static byte[] encodeMetadata(ClientMetadata metadata) {
+        if (metadata.headers().isEmpty()) {
+            return NO_METADATA;
+        }
         var strings = new ArrayList<byte[]>();
         var length = 0;
         for (var header : metadata.headers().entrySet()) {

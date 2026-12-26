@@ -7,24 +7,11 @@ import java.util.List;
 
 /// Where a delivery queue keeps the payloads it has admitted and not finished with. The queue decides
 /// what is admitted, in which order it is delivered and when it is finished; the storage only holds it.
-///
-/// Storing takes two steps because the queue admits payloads under its lock: [#prepare] does the work
-/// that needs no lock, and [Prepared#store] what is left.
+/// Everything here may take as long as a disk does, so the queue calls none of it with its lock held.
 public interface QueueStorage<T extends SignalData> {
 
     /// A payload an earlier run admitted and did not finish.
     record Recovered<T extends SignalData>(StoredPayload<T> payload, ClientMetadata metadata) {}
-
-    /// The parts of one submission, ready to be stored.
-    @FunctionalInterface
-    interface Prepared<T extends SignalData> {
-
-        /// Stores every part, or none.
-        ///
-        /// @return the stored parts, in order
-        /// @throws IOException when they cannot be stored
-        List<? extends StoredPayload<T>> store() throws IOException;
-    }
 
     /// Whether what is stored outlives this process, so that the queue may leave payloads for the next
     /// start instead of losing them.
@@ -35,12 +22,16 @@ public interface QueueStorage<T extends SignalData> {
     /// @return what an earlier run left, oldest first
     List<Recovered<T>> open() throws IOException;
 
-    /// Prepares the parts of one submission. Throws when a part cannot be stored at all.
-    Prepared<T> prepare(List<WeighedPayload<T>> parts, ClientMetadata metadata);
+    /// Stores every part of one submission, or none. What several threads store at the same time is in any order.
+    ///
+    /// @return the stored parts, in order
+    /// @throws IOException      when they cannot be stored now
+    /// @throws RuntimeException when a part cannot be stored at all
+    List<? extends StoredPayload<T>> store(List<WeighedPayload<T>> parts, ClientMetadata metadata) throws IOException;
 
     /// Returns once the parts of one submission are as durable as the storage promises.
     ///
-    /// @param stored what [Prepared#store] returned
+    /// @param stored what [#store] returned
     /// @throws IOException when they may not be
     void commit(List<? extends StoredPayload<T>> stored) throws IOException;
 

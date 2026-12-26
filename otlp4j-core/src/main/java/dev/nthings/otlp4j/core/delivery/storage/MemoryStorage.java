@@ -18,8 +18,8 @@ public final class MemoryStorage<T extends SignalData> implements QueueStorage<T
     }
 
     @Override
-    public Prepared<T> prepare(List<WeighedPayload<T>> parts, ClientMetadata metadata) {
-        return () -> parts;
+    public List<WeighedPayload<T>> store(List<WeighedPayload<T>> parts, ClientMetadata metadata) {
+        return parts;
     }
 
     @Override

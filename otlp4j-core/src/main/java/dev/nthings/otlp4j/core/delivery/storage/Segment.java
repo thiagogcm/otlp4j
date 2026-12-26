@@ -10,7 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import org.jspecify.annotations.Nullable;
 
 /// One file of a [DiskStorage]: a run of [SegmentRecord]s, appended until the segment is sealed.
 ///
@@ -19,7 +21,8 @@ import java.util.concurrent.locks.ReentrantLock;
 ///
 /// The file is a [RandomAccessFile] because its operations ignore interruption. Interrupting a thread in
 /// the middle of a [java.nio.channels.FileChannel] operation closes the channel, and one interrupted
-/// sender would take the queue down with it.
+/// sender would take the queue down with it. An open file has one position, so threads that read at the
+/// same time each open it for themselves, and wait neither for each other nor for an append.
 ///
 /// Thread-safe.
 final class Segment {
@@ -35,12 +38,15 @@ final class Segment {
     }
 
     private final Path path;
+    /// For writing.
     private final RandomAccessFile file;
+    /// The file opened for reading and not in use, kept for the next read.
+    private final AtomicReference<@Nullable RandomAccessFile> idleReader = new AtomicReference<>();
     /// Where the next record goes.
     private long end;
     private int waiting;
     private boolean sealed;
-    private boolean closed;
+    private volatile boolean closed;
     /// Whether the file is gone, because nothing in it waits any more.
     private boolean discarded;
     /// How much of the file is known to be on the storage device.
@@ -48,9 +54,9 @@ final class Segment {
     /// Whether the device failed to take what was written after `forced`.
     private boolean unforceable;
 
-    /// Held while waiting for the device, never while appending or reading, and taken before `this`. It is
-    /// fair so that the sender served first cannot return and wait for the device again ahead of those it
-    /// could share that wait with.
+    /// Held while waiting for the device, never while appending, and taken before `this`. It is fair so that
+    /// the sender served first cannot return and wait for the device again ahead of those it could share that
+    /// wait with.
     private final ReentrantLock forcing = new ReentrantLock(true);
 
     private Segment(Path path, long end) throws IOException {
@@ -126,13 +132,13 @@ final class Segment {
     /// Appends records, all or none.
     ///
     /// @return where the first one starts
-    synchronized long append(List<byte[]> records) throws IOException {
+    synchronized long append(List<SegmentRecord.Unwritten> records) throws IOException {
         var start = end;
         try {
             file.seek(start);
             for (var record : records) {
-                file.write(record);
-                end += record.length;
+                record.writeTo(file);
+                end += record.length();
             }
         } catch (IOException failure) {
             end = start;
@@ -148,15 +154,34 @@ final class Segment {
         return start;
     }
 
-    synchronized byte[] read(long position, int length) throws IOException {
-        var data = new byte[length];
-        file.seek(position);
+    /// Reads what an append that has returned wrote.
+    byte[] read(long position, int length) throws IOException {
+        if (closed) {
+            throw new IOException(path + " is closed");
+        }
+        var kept = idleReader.getAndSet(null);
+        var reader = kept == null ? new RandomAccessFile(path.toFile(), "r") : kept;
         try {
-            file.readFully(data);
+            var data = new byte[length];
+            reader.seek(position);
+            reader.readFully(data);
+            return data;
         } catch (EOFException truncated) {
             throw new IOException(path + " is shorter than what was written to it", truncated);
+        } finally {
+            if (!idleReader.compareAndSet(null, reader)) {
+                reader.close();
+            } else if (closed) {
+                closeIdleReader();
+            }
         }
-        return data;
+    }
+
+    private void closeIdleReader() throws IOException {
+        var idle = idleReader.getAndSet(null);
+        if (idle != null) {
+            idle.close();
+        }
     }
 
     /// Records that the queue is finished with the payload whose record starts at `position`. A closed
@@ -194,8 +219,8 @@ final class Segment {
         return unforceable;
     }
 
-    /// Returns once the first `length` bytes are on the storage device. It does not hold up appends and
-    /// reads, and callers that arrive while one waits for the device are served together by the next wait.
+    /// Returns once the first `length` bytes are on the storage device. It does not hold up appends, and
+    /// callers that arrive while one waits for the device are served together by the next wait.
     ///
     /// After a failure the system may report the next attempt as successful without having written the
     /// data, so there is none: what was not on the device by then fails for good.
@@ -252,7 +277,11 @@ final class Segment {
 
     private synchronized void closeFile() throws IOException {
         closed = true;
-        file.close();
+        try {
+            closeIdleReader();
+        } finally {
+            file.close();
+        }
     }
 
     private void discard() throws IOException {

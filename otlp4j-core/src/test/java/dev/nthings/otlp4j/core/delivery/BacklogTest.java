@@ -121,6 +121,23 @@ class BacklogTest {
     }
 
     @Test
+    void reservedRoomIsTakenButNothingIsEvictedForIt() {
+        backlog.add(weighing(30), tenant("a"), List.of(), 0);
+        backlog.reserve(30, 1);
+
+        assertThat(backlog.hasRoomFor(1, 1)).isFalse();
+        // Of the first payload's room, which is the only one that could go.
+        assertThat(backlog.canMakeRoomFor(30, 1)).isTrue();
+        assertThat(backlog.canMakeRoomFor(31, 1)).isFalse();
+        assertThat(backlog.makeRoomFor(20, 1)).as("there is room besides the reservation").isEmpty();
+        assertThat(backlog.heldBytes()).isEqualTo(30);
+
+        backlog.release(30, 1);
+        assertThat(backlog.hasReservations()).isFalse();
+        assertThat(backlog.makeRoomFor(31, 1)).hasSize(1);
+    }
+
+    @Test
     void makingRoomEvictsPayloadsInTheOrderTheyArrivedWhateverTheirBatch() {
         backlog.add(weighing(10), tenant("a"), List.of(), 0);
         var inDelivery = backlog.take(0);

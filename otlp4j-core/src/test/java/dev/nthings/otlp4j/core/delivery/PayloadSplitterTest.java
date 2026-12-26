@@ -18,7 +18,7 @@ class PayloadSplitterTest {
     private static final PayloadSizer<TracesData> SIZER = payload -> 10L + 100L * payload.itemCount();
 
     private static List<WeighedPayload<TracesData>> split(int spans, long maxBytes, PayloadSizer<TracesData> sizer) {
-        return new PayloadSplitter<>(maxBytes, sizer).split(WeighedPayload.of(traces(spans), sizer));
+        return new PayloadSplitter<>(maxBytes, sizer).split(sizer.weigh(traces(spans)));
     }
 
     @Test

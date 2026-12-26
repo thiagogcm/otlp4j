@@ -48,7 +48,7 @@ record PayloadSplitter<T extends SignalData>(long maxBytes, PayloadSizer<T> size
         var fitting = (long) ((double) items * maxBytes / candidate.bytes());
         var remaining = budget;
         for (var data : payload.signal().split(payload.data(), Math.clamp(fitting, 1, items / 2))) {
-            var part = WeighedPayload.of(payload.withData(data), sizer);
+            var part = sizer.weigh(payload.withData(data));
             remaining = remaining < part.bytes() ? -1 : split(part, remaining - part.bytes(), parts);
             if (remaining < 0) {
                 return remaining;

@@ -180,25 +180,28 @@ public final class DiskStorage<T extends SignalData> implements QueueStorage<T> 
     }
 
     @Override
-    public Prepared<T> prepare(List<WeighedPayload<T>> parts, ClientMetadata metadata) {
+    public List<? extends StoredPayload<T>> store(List<WeighedPayload<T>> parts, ClientMetadata metadata)
+            throws IOException {
         var encodedMetadata = SegmentRecord.encodeMetadata(metadata);
-        var records = parts.stream()
-                .map(part -> SegmentRecord.encode(
-                        encodedMetadata, codec.encode(part.payload()), part.bytes(), part.items()))
-                .toList();
-        return () -> store(records, encodedMetadata.length);
+        var records = new ArrayList<SegmentRecord.Unwritten>(parts.size());
+        for (var part : parts) {
+            records.add(SegmentRecord.encode(encodedMetadata, part.encodedBy(codec), part.bytes(), part.items()));
+        }
+        return append(records, encodedMetadata.length);
     }
 
-    private synchronized List<OnDisk> store(List<byte[]> records, int metadataLength) throws IOException {
+    /// Senders wait for each other here, since they write to one file, and nobody else waits for them.
+    private synchronized List<OnDisk> append(List<SegmentRecord.Unwritten> records, int metadataLength)
+            throws IOException {
         try {
             var segment = activeSegment();
             var position = segment.append(records);
             var stored = new ArrayList<OnDisk>(records.size());
             for (var record : records) {
-                var payload = new OnDisk(segment, position, metadataLength, SegmentRecord.read(record));
+                var payload = new OnDisk(segment, position, metadataLength, record.record());
                 stored.add(payload);
                 items.addAndGet(payload.items());
-                position += record.length;
+                position += record.length();
             }
             if (failing) {
                 failing = false;
@@ -364,7 +367,7 @@ public final class DiskStorage<T extends SignalData> implements QueueStorage<T> 
         public Payload<T> load() throws IOException {
             var payload = segment.read(
                     position + SegmentRecord.HEADER_LENGTH + metadataLength, record.payloadLength());
-            if (SegmentRecord.crc(payload, 0, payload.length) != record.payloadCrc()) {
+            if (!record.isIntact(payload)) {
                 throw new IOException("a payload in " + segment + " is not what was written");
             }
             return codec.decode(ByteBuffer.wrap(payload), record.items());

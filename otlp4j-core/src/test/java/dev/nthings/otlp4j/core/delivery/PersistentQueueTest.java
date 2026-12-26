@@ -16,6 +16,10 @@ import dev.nthings.otlp4j.core.consumer.ConsumeContext;
 import dev.nthings.otlp4j.core.consumer.Deadline;
 import dev.nthings.otlp4j.core.consumer.SignalConsumer;
 import dev.nthings.otlp4j.core.delivery.storage.DiskStorage;
+import dev.nthings.otlp4j.core.delivery.storage.PayloadSizer;
+import dev.nthings.otlp4j.core.delivery.storage.QueueStorage;
+import dev.nthings.otlp4j.core.delivery.storage.StoredPayload;
+import dev.nthings.otlp4j.core.delivery.storage.WeighedPayload;
 import dev.nthings.otlp4j.core.policy.BackoffPolicy;
 import dev.nthings.otlp4j.core.policy.BatchPolicy;
 import dev.nthings.otlp4j.core.policy.OverflowPolicy;
@@ -133,6 +137,76 @@ class PersistentQueueTest {
         running.add(queue);
         queue.start();
         return queue;
+    }
+
+    /// A disk that takes until it is told to go on.
+    private static final class SlowDisk implements QueueStorage<TracesData> {
+
+        private final QueueStorage<TracesData> disk;
+        final CountDownLatch writing = new CountDownLatch(1);
+        final CountDownLatch goOn = new CountDownLatch(1);
+
+        SlowDisk(Path directory) {
+            this.disk = new DiskStorage<>(directory, true, ONE_SEGMENT, NAMES);
+        }
+
+        @Override
+        public boolean isDurable() {
+            return true;
+        }
+
+        @Override
+        public List<Recovered<TracesData>> open() throws IOException {
+            return disk.open();
+        }
+
+        @Override
+        public List<? extends StoredPayload<TracesData>> store(
+                List<WeighedPayload<TracesData>> parts, ClientMetadata metadata) throws IOException {
+            if (names(parts.getFirst().payload()).contains("slow")) {
+                writing.countDown();
+                try {
+                    goOn.await();
+                } catch (InterruptedException interrupted) {
+                    throw new IOException(interrupted);
+                }
+            }
+            return disk.store(parts, metadata);
+        }
+
+        @Override
+        public void commit(List<? extends StoredPayload<TracesData>> stored) throws IOException {
+            disk.commit(stored);
+        }
+
+        @Override
+        public void remove(List<? extends StoredPayload<TracesData>> finished) {
+            disk.remove(finished);
+        }
+
+        @Override
+        public boolean isClosed() {
+            return disk.isClosed();
+        }
+
+        @Override
+        public long close() {
+            return disk.close();
+        }
+    }
+
+    private DeliveryQueue<TracesData> queue(SlowDisk disk, QueuePolicy policy, Destination destination) {
+        var queue = new DeliveryQueue<>(
+                policy, EntryLimits.NONE, SPANS, disk, destination.consumer(), QUEUE, measured.metrics());
+        running.add(queue);
+        queue.start();
+        return queue;
+    }
+
+    private static CompletableFuture<DeliveryResult> offering(DeliveryQueue<TracesData> queue, String... names) {
+        var answer = new CompletableFuture<DeliveryResult>();
+        Thread.ofVirtual().start(() -> answer.complete(queue.offer(ANYONE, named(names))));
+        return answer;
     }
 
     private DeliveryQueue<TracesData> queue(Path directory, Destination destination) {
@@ -458,6 +532,146 @@ class PersistentQueueTest {
         flushed(queue);
         assertThat(destination.accepted).containsExactly("in-flight", "waiting");
         assertThat(measured.lost()).isZero();
+    }
+
+    @Test
+    void aSlowWriteHoldsUpNobodyElseAndKeepsItsRoom() throws Exception {
+        var disk = new SlowDisk(directory);
+        var destination = Destination.up();
+        var queue = queue(disk, unbatched(3, OverflowPolicy.FAIL), destination);
+        var slow = offering(queue, "slow", "b");
+        disk.writing.await();
+
+        assertThat(queue.offer(ANYONE, named("c", "d"))).isInstanceOf(DeliveryResult.Rejected.class);
+        accept(queue, "e");
+        assertThat(flushed(queue).isSuccess()).isTrue();
+        assertThat(destination.accepted).containsExactly("e");
+        assertThat(queue.heldBytes()).isZero();
+
+        disk.goOn.countDown();
+        assertThat(slow.get()).isInstanceOf(DeliveryResult.Accepted.class);
+        flushed(queue);
+        accept(queue, "f", "g", "h");
+        flushed(queue);
+        assertThat(destination.accepted).containsExactly("e", "slow", "b", "f", "g", "h");
+    }
+
+    @Test
+    void aPayloadEvictsOthersOnlyOnceItIsWritten() throws Exception {
+        var disk = new SlowDisk(directory);
+        var destination = new Destination();
+        var queue = queue(disk, unbatched(3, OverflowPolicy.DROP_OLDEST), destination);
+        accept(queue, "in-flight");
+        await().until(() -> destination.attempts.get() > 0);
+        accept(queue, "oldest");
+        accept(queue, "newer");
+        var slow = offering(queue, "slow");
+        disk.writing.await();
+        assertThat(measured.lost()).isZero();
+        assertThat(queue.heldBytes()).isEqualTo(3);
+
+        disk.goOn.countDown();
+        assertThat(slow.get()).isInstanceOf(DeliveryResult.Accepted.class);
+        assertThat(measured.lost()).isEqualTo(1);
+        assertThat(queue.heldBytes()).isEqualTo(3);
+        destination.up.set(true);
+        flushed(queue);
+        assertThat(destination.accepted).containsExactly("in-flight", "newer", "slow");
+    }
+
+    @Test
+    void aPayloadIsDiscardedWhenWorkersTookWhatItWasToEvict() throws Exception {
+        var disk = new SlowDisk(directory);
+        var hung = new CompletableFuture<DeliveryResult>();
+        var taken = new AtomicLong();
+        var policy = new QueuePolicy(2, 1, OverflowPolicy.DROP_OLDEST,
+                new BatchPolicy(2, 2, Duration.ofHours(1), Set.of()), PATIENT, null);
+        var queue = new DeliveryQueue<>(policy, EntryLimits.NONE, SPANS, disk, (context, payload) -> {
+            taken.incrementAndGet();
+            return hung.join();
+        }, QUEUE, measured.metrics());
+        running.add(queue);
+        queue.start();
+        accept(queue, "filling");
+        var slow = offering(queue, "slow", "too");
+        disk.writing.await();
+        // Closes the batch.
+        Thread.ofVirtual().start(() -> flushed(queue));
+        await().until(() -> taken.get() == 1);
+
+        disk.goOn.countDown();
+        assertThat(slow.get()).isInstanceOf(DeliveryResult.Accepted.class);
+        assertThat(measured.lost()).isEqualTo(2);
+        var up = Destination.up();
+        flushed(queue(crash(), up));
+        assertThat(up.accepted).containsExactly("filling");
+        hung.complete(ACCEPTED);
+        flushed(queue);
+    }
+
+    @Test
+    void whatIsBeingWrittenAtTheShutdownIsLeftToTheNextStart() throws Exception {
+        var disk = new SlowDisk(directory);
+        var queue = queue(disk, unbatched(10, OverflowPolicy.FAIL), Destination.up());
+        var slow = offering(queue, "slow");
+        disk.writing.await();
+        var stopping = Thread.ofVirtual().start(() -> stopped(queue));
+        await().until(() -> queue.offer(ANYONE, named("late")) instanceof DeliveryResult.Rejected);
+        assertThat(stopping.isAlive()).isTrue();
+
+        disk.goOn.countDown();
+        assertThat(slow.get()).isInstanceOf(DeliveryResult.Accepted.class);
+        assertThat(stopping.join(FIVE_SECONDS)).isTrue();
+        assertThat(measured.lost()).isZero();
+
+        var up = Destination.up();
+        flushed(queue(directory, up));
+        assertThat(up.accepted).contains("slow");
+    }
+
+    @Test
+    void aPayloadIsEncodedOnceToBeWeighedAndWritten() {
+        var encoded = new AtomicLong();
+        var codec = new PayloadCodec<TracesData>() {
+            @Override
+            public ByteBuffer encode(Payload<TracesData> payload) {
+                encoded.incrementAndGet();
+                // What is not backed by an array that can be reached is written as well.
+                return NAMES.encode(payload).asReadOnlyBuffer();
+            }
+
+            @Override
+            public Payload<TracesData> decode(ByteBuffer bytes, long itemCount) {
+                return NAMES.decode(bytes, itemCount);
+            }
+        };
+        var destination = Destination.up();
+        var queue = new DeliveryQueue<>(unbatched(1000, OverflowPolicy.FAIL), EntryLimits.NONE,
+                PayloadSizer.encoding(codec), new DiskStorage<>(directory, false, ONE_SEGMENT, codec),
+                destination.consumer(), QUEUE, measured.metrics());
+        running.add(queue);
+        queue.start();
+
+        accept(queue, "a", "b");
+        flushed(queue);
+
+        assertThat(destination.accepted).containsExactly("a", "b");
+        assertThat(encoded).hasValue(1);
+    }
+
+    @Test
+    void anInterruptedSenderDamagesNothing() throws Exception {
+        var destination = Destination.up();
+        var queue = queue(directory, unbatched(1000, OverflowPolicy.FAIL), 1, destination.consumer());
+        accept(queue, "first");
+        Thread.currentThread().interrupt();
+        var answer = queue.offer(ANYONE, named("interrupted"));
+        assertThat(Thread.interrupted()).isTrue();
+        accept(queue, "after");
+        flushed(queue);
+
+        assertThat(destination.accepted).startsWith("first").endsWith("after")
+                .hasSize(answer instanceof DeliveryResult.Accepted ? 3 : 2);
     }
 
     @Test
