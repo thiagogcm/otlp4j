@@ -107,7 +107,15 @@ final class HttpWire implements Wire {
         pool.acquire().addListener(acquired -> {
             if (acquired.isSuccess()) {
                 var channel = (Channel) acquired.getNow();
-                channel.eventLoop().execute(() -> channel.pipeline().get(PooledConnection.class).carry(exchange));
+                channel.eventLoop().execute(() -> {
+                    var connection = channel.pipeline().get(PooledConnection.class);
+                    if (connection == null) {
+                        // It closed just as the pool handed it out, which empties its pipeline.
+                        dispatch(exchange);
+                    } else {
+                        connection.carry(exchange);
+                    }
+                });
             } else {
                 exchange.fail(acquired.cause());
             }
