@@ -28,6 +28,16 @@ class OtlpMessagesTest {
                         String.valueOf(field.isRepeated()), String.valueOf(tag(field)))).toList());
     }
 
+    @DisplayName("know which fields exclude each other")
+    @ParameterizedTest
+    @MethodSource("messages")
+    void sameAlternatives(Descriptor generated) {
+        assertThat(generated.getRealOneofs()).hasSizeLessThanOrEqualTo(1);
+        assertThat(generated.getFields()).allSatisfy(field ->
+                assertThat(MessageTypes.of(generated).isAlternative(field.getNumber()))
+                        .isEqualTo(field.getRealContainingOneof() != null));
+    }
+
     private static String kind(MessageType.Field field) {
         return switch (field.kind()) {
             case ID -> "BYTES";

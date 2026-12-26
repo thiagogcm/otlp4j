@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.codec;
 
 import com.google.protobuf.Parser;
 import dev.nthings.otlp4j.core.signal.Signal;
-import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
@@ -12,7 +11,6 @@ import io.opentelemetry.proto.trace.v1.Span.Event;
 import io.opentelemetry.proto.trace.v1.Span.Link;
 import io.opentelemetry.proto.trace.v1.Span.SpanKind;
 import java.util.ArrayList;
-import java.util.List;
 
 final class TraceMapper implements RequestMapper<TracesData, ExportTraceServiceRequest> {
 
@@ -34,24 +32,6 @@ final class TraceMapper implements RequestMapper<TracesData, ExportTraceServiceR
     @Override
     public boolean concatenates() {
         return true;
-    }
-
-    @Override
-    public long itemCount(ExportTraceServiceRequest request) {
-        long count = 0;
-        for (var rs : request.getResourceSpansList()) {
-            for (var ss : rs.getScopeSpansList()) {
-                count += ss.getSpansCount();
-            }
-        }
-        return count;
-    }
-
-    @Override
-    public List<Attributes> resourceAttributes(ExportTraceServiceRequest request) {
-        return request.getResourceSpansList().stream()
-                .map(rs -> CommonMapper.attributes(rs.getResource().getAttributesList()))
-                .toList();
     }
 
     @Override

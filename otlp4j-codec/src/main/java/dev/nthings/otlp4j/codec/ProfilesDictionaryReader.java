@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.IntFunction;
-import org.jspecify.annotations.Nullable;
 
 /// Resolves the references of one profiles request against its `ProfilesDictionary`, so the domain
 /// holds values rather than indices.
@@ -83,19 +82,13 @@ final class ProfilesDictionaryReader {
 
     /// The string at `index`, which is also how attribute references to the string table resolve.
     String string(int index) {
-        var string = stringOrNull(dictionary, index);
-        if (string == null) {
-            throw outside(index, dictionary.getStringTableCount(), "string");
-        }
-        return string;
-    }
-
-    /// The string at `index` of `dictionary`, or `null` outside its string table.
-    static @Nullable String stringOrNull(ProfilesDictionary dictionary, int index) {
         if (index == 0 && dictionary.getStringTableCount() == 0) {
             return "";
         }
-        return index >= 0 && index < dictionary.getStringTableCount() ? dictionary.getStringTable(index) : null;
+        if (index < 0 || index >= dictionary.getStringTableCount()) {
+            throw outside(index, dictionary.getStringTableCount(), "string");
+        }
+        return dictionary.getStringTable(index);
     }
 
     Profile.ValueType valueType(ValueType valueType) {

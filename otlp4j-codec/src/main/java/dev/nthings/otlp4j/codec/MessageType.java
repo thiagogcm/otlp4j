@@ -59,6 +59,8 @@ final class MessageType {
 
     private List<Field> fields = List.of();
     private @Nullable Field[] byNumber = {};
+    /// One bit for each number of [#oneOf].
+    private long alternatives;
 
     static Field field(int number, String name, Kind kind) {
         return new Field(number, name, kind, false, null);
@@ -69,7 +71,7 @@ final class MessageType {
     }
 
     /// Gives this type its fields. It is apart from the constructor because types refer to each other in circles.
-    void define(Field... fields) {
+    MessageType define(Field... fields) {
         this.fields = List.of(fields);
         var highest = 0;
         for (var field : fields) {
@@ -79,6 +81,21 @@ final class MessageType {
         for (var field : fields) {
             byNumber[field.number()] = field;
         }
+        return this;
+    }
+
+    /// Declares that a message has at most one of the fields with these numbers: a `oneof`. The last one that is
+    /// written counts.
+    MessageType oneOf(int... numbers) {
+        for (var number : numbers) {
+            alternatives |= 1L << number;
+        }
+        return this;
+    }
+
+    /// Whether the field with this number belongs to the `oneof` of this type.
+    boolean isAlternative(int number) {
+        return number < Long.SIZE && (alternatives & 1L << number) != 0;
     }
 
     List<Field> fields() {

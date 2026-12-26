@@ -1,37 +1,30 @@
 package dev.nthings.otlp4j.codec;
 
-import com.google.protobuf.InvalidProtocolBufferException;
-import com.google.protobuf.MessageLite;
 import dev.nthings.otlp4j.core.signal.Payload;
 import dev.nthings.otlp4j.core.signal.PayloadCodec;
 import dev.nthings.otlp4j.core.signal.Signal;
 import dev.nthings.otlp4j.model.SignalData;
 import java.nio.ByteBuffer;
 
-/// Converts between payloads and the OTLP export requests that carry them. No caller sees a protobuf message.
+/// Converts between payloads and the OTLP export requests that carry them.
 public final class ExportRequests {
 
     private ExportRequests() {}
 
-    /// Reads a received request. Its payload is sent on with every field the sender wrote, unless a component
-    /// changes its data.
+    /// Checks a received request. Its payload is sent on as the bytes that arrived, unless a component changes its
+    /// data. It keeps `request`, which the caller hands over.
     ///
     /// @throws InvalidRequestException when `request` is not an export request of `signal` in `encoding`
     public static <T extends SignalData> Payload<T> decode(Signal<T> signal, byte[] request, WireEncoding encoding)
             throws InvalidRequestException {
-        return decode(RequestMapper.of(signal), request, encoding);
-    }
-
-    private static <T extends SignalData, REQ extends MessageLite> Payload<T> decode(
-            RequestMapper<T, REQ> mapper, byte[] request, WireEncoding encoding) throws InvalidRequestException {
+        var mapper = RequestMapper.of(signal);
         var protobuf = switch (encoding) {
             case PROTOBUF -> WireBytes.of(request);
             case JSON -> JsonRequests.toProtobuf(request, mapper.type());
         };
         try {
-            return new ProtoRequestPayload<>(
-                    mapper, mapper.parser().parseFrom(protobuf.array(), protobuf.offset(), protobuf.size()));
-        } catch (InvalidProtocolBufferException e) {
+            return new ReceivedRequestPayload<>(mapper, WireValidator.check(protobuf, mapper.type()));
+        } catch (MalformedMessageException e) {
             throw new InvalidRequestException(e.getMessage(), e);
         }
     }
@@ -48,15 +41,13 @@ public final class ExportRequests {
 
     /// The exact size of the encoded request.
     public static long size(Payload<?> payload) {
-        return payload instanceof ProtoRequestPayload<?, ?> received
-                ? received.request().getSerializedSize()
-                : encode(payload).bytes().size();
+        return bytes(payload).size();
     }
 
     private static <T extends SignalData> EncodedRequestPayload<T> encode(Payload<T> payload) {
         return switch (payload) {
             case EncodedRequestPayload<T> encoded -> encoded;
-            case ProtoRequestPayload<T, ?> received -> received.encoded();
+            case ReceivedRequestPayload<T> received -> received.encoded();
             case DomainRequestPayload<T> replaced -> replaced.encoded();
             default -> EncodedRequestPayload.encode(RequestMapper.of(payload.signal()), payload.data());
         };

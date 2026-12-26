@@ -66,7 +66,7 @@ class PayloadItemCountParityTest {
     private static <T extends SignalData, REQ extends MessageLite> void assertParity(
             RequestMapper<T, REQ> mapper, T batch, long expected) {
         var request = mapper.toProto(batch);
-        var proto = new ProtoRequestPayload<>(mapper, request);
+        var proto = new ReceivedRequestPayload<>(mapper, WireBytes.of(request.toByteArray()));
         var domain = new DomainRequestPayload<>(mapper, batch);
 
         assertThat(proto.itemCount()).as("proto-backed item count").isEqualTo(expected);

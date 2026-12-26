@@ -40,7 +40,7 @@ final class OtlpMessages {
                 field(5, "arrayValue", arrayValue),
                 field(6, "kvlistValue", keyValueList),
                 field(7, "bytesValue", BYTES),
-                field(8, "stringValueStrindex", INT32));
+                field(8, "stringValueStrindex", INT32)).oneOf(1, 2, 3, 4, 5, 6, 7, 8);
         arrayValue.define(field(1, "values", anyValue).many());
         keyValueList.define(field(1, "values", keyValue).many());
         keyValue.define(
@@ -114,7 +114,7 @@ final class OtlpMessages {
                 field(4, "spanId", ID),
                 field(5, "traceId", ID),
                 field(6, "asInt", SFIXED64),
-                field(7, "filteredAttributes", keyValue).many());
+                field(7, "filteredAttributes", keyValue).many()).oneOf(3, 6);
         var number = new MessageType();
         number.define(
                 field(2, "startTimeUnixNano", FIXED64),
@@ -123,7 +123,7 @@ final class OtlpMessages {
                 field(5, "exemplars", exemplar).many(),
                 field(6, "asInt", SFIXED64),
                 field(7, "attributes", keyValue).many(),
-                field(8, "flags", UINT32));
+                field(8, "flags", UINT32)).oneOf(4, 6);
         var histogram = new MessageType();
         histogram.define(
                 field(2, "startTimeUnixNano", FIXED64),
@@ -197,7 +197,7 @@ final class OtlpMessages {
                 field(9, "histogram", histograms),
                 field(10, "exponentialHistogram", exponentialHistograms),
                 field(11, "summary", summaries),
-                field(12, "metadata", keyValue).many());
+                field(12, "metadata", keyValue).many()).oneOf(5, 7, 9, 10, 11);
         METRICS.define(field(1, "resourceMetrics", group(
                 "resource", resource, "scopeMetrics", group("scope", scope, "metrics", metric))).many());
 

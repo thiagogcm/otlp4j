@@ -20,7 +20,7 @@ class ExportRequestsTest {
     @DisplayName("a received request is sent on byte for byte, unknown fields included")
     void preservesProtoPassThrough() {
         var request = requestWithUnknownField();
-        Payload<TracesData> payload = new ProtoRequestPayload<>(TRACES, request);
+        Payload<TracesData> payload = new ReceivedRequestPayload<>(TRACES, WireBytes.of(request.toByteArray()));
 
         assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
         assertThat(ExportRequests.size(payload)).isEqualTo(request.getSerializedSize());
@@ -29,7 +29,7 @@ class ExportRequestsTest {
     @Test
     @DisplayName("exporters that share a payload share its encoding")
     void encodesOncePerPayload() {
-        var payload = new ProtoRequestPayload<>(TRACES, requestWithUnknownField());
+        var payload = new ReceivedRequestPayload<>(TRACES, WireBytes.of(requestWithUnknownField().toByteArray()));
 
         assertThat(ExportRequests.encoded(payload)).isSameAs(ExportRequests.encoded(payload));
     }
@@ -38,7 +38,7 @@ class ExportRequestsTest {
     @DisplayName("an item-level transform forwards the received request unless it changes an item")
     void itemTransformKeepsTheReceivedRequestUnlessItChangesAnItem() throws InvalidProtocolBufferException {
         var request = requestWithUnknownField();
-        Payload<TracesData> payload = new ProtoRequestPayload<>(TRACES, request);
+        Payload<TracesData> payload = new ReceivedRequestPayload<>(TRACES, WireBytes.of(request.toByteArray()));
 
         var untouched = payload.withData(payload.data().mapSpans(span -> rename(span, "absent", "renamed")));
         assertThat(ExportRequests.bytes(untouched)).isEqualTo(WireBytes.of(request.toByteArray()));

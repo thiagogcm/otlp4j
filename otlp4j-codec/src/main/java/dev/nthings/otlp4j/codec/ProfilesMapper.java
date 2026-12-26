@@ -3,7 +3,6 @@ package dev.nthings.otlp4j.codec;
 import com.google.protobuf.Parser;
 import com.google.protobuf.UnsafeByteOperations;
 import dev.nthings.otlp4j.core.signal.Signal;
-import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Profile;
 import dev.nthings.otlp4j.model.ProfilesData;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
@@ -11,9 +10,6 @@ import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
 import io.opentelemetry.proto.profiles.v1development.Sample;
 import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
 import java.util.ArrayList;
-import java.util.List;
-import java.util.function.IntFunction;
-import org.jspecify.annotations.Nullable;
 
 /// Decoding resolves every reference into the dictionary of the request, and encoding builds a new dictionary with
 /// only what the batch refers to. So a batch keeps its meaning but not its indices.
@@ -37,27 +33,6 @@ final class ProfilesMapper implements RequestMapper<ProfilesData, ExportProfiles
     @Override
     public boolean concatenates() {
         return false;
-    }
-
-    @Override
-    public long itemCount(ExportProfilesServiceRequest request) {
-        long count = 0;
-        for (var rp : request.getResourceProfilesList()) {
-            for (var sp : rp.getScopeProfilesList()) {
-                count += sp.getProfilesCount();
-            }
-        }
-        return count;
-    }
-
-    @Override
-    public List<Attributes> resourceAttributes(ExportProfilesServiceRequest request) {
-        // A reference outside the dictionary reads as absent: a request that is only passed on must not fail here.
-        var dictionary = request.getDictionary();
-        IntFunction<@Nullable String> strings = index -> ProfilesDictionaryReader.stringOrNull(dictionary, index);
-        return request.getResourceProfilesList().stream()
-                .map(rp -> CommonMapper.attributes(rp.getResource().getAttributesList(), strings))
-                .toList();
     }
 
     @Override

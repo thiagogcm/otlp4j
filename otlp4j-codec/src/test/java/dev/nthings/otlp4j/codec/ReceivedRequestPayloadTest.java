@@ -18,7 +18,6 @@ import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
 import dev.nthings.otlp4j.testing.Fixtures;
 import io.opentelemetry.proto.collector.profiles.v1development.ExportProfilesServiceRequest;
-import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.profiles.v1development.ResourceProfiles;
 import io.opentelemetry.proto.profiles.v1development.Sample;
 import io.opentelemetry.proto.profiles.v1development.ScopeProfiles;
@@ -27,12 +26,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 @DisplayName("Proto-backed payload")
-class ProtoRequestPayloadTest {
+class ReceivedRequestPayloadTest {
 
-    private static ProtoRequestPayload<TracesData, ExportTraceServiceRequest> tracePayload() {
+    private static ReceivedRequestPayload<TracesData> tracePayload() {
         var batch = Fixtures.traceData(
                 Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.CLIENT));
-        return new ProtoRequestPayload<>(TRACES, TRACES.toProto(batch));
+        return new ReceivedRequestPayload<>(TRACES, WireBytes.of(TRACES.toProto(batch).toByteArray()));
     }
 
     @Test
@@ -41,22 +40,22 @@ class ProtoRequestPayloadTest {
         var batch = Fixtures.traceData(
                 Fixtures.span("a", Span.Kind.SERVER), Fixtures.span("b", Span.Kind.CLIENT));
         var request = TRACES.toProto(batch);
-        var payload = new ProtoRequestPayload<>(TRACES, request);
+        var payload = new ReceivedRequestPayload<>(TRACES, WireBytes.of(request.toByteArray()));
 
         assertThat(payload.signal()).isEqualTo(Signal.TRACES);
         assertThat(payload.itemCount()).isEqualTo(2L);
         assertThat(ExportRequests.size(payload)).isEqualTo(request.getSerializedSize());
         assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));
-        assertThat(payload.isMapped()).isFalse();
+        assertThat(payload.isDecoded()).isFalse();
     }
 
     @Test
     @DisplayName("data decodes lazily and withData creates a domain-backed replacement")
     void decodesLazily() throws InvalidProtocolBufferException {
         var payload = tracePayload();
-        assertThat(payload.isMapped()).isFalse();
+        assertThat(payload.isDecoded()).isFalse();
         assertThat(payload.data().spans()).extracting(Span::name).containsExactly("a", "b");
-        assertThat(payload.isMapped()).isTrue();
+        assertThat(payload.isDecoded()).isTrue();
         var replacement = Fixtures.traceData(Fixtures.span("c", Span.Kind.CLIENT));
         Payload<TracesData> replaced = payload.withData(replacement);
         assertThat(sent(TRACES, replaced)
@@ -69,10 +68,10 @@ class ProtoRequestPayloadTest {
     void droppingAResourceGroupReencodesOnlyTheKeptGroup() throws InvalidProtocolBufferException {
         var batch = new TracesData(List.of(resourceSpans("checkout", "a"), resourceSpans("billing", "b")));
         var request = TRACES.toProto(batch);
-        var payload = new ProtoRequestPayload<>(TRACES, request);
+        var payload = new ReceivedRequestPayload<>(TRACES, WireBytes.of(request.toByteArray()));
 
         var kept = payload.withData(
-                Signal.TRACES.filterResources(payload.data(), ProtoRequestPayloadTest::isBilling));
+                Signal.TRACES.filterResources(payload.data(), ReceivedRequestPayloadTest::isBilling));
 
         var encoded = sent(TRACES, kept);
         assertThat(encoded.getResourceSpansCount()).isEqualTo(1);
@@ -92,10 +91,10 @@ class ProtoRequestPayloadTest {
                 resourceProfiles("checkout", "0102030405060708090a0b0c0d0e0f10", "reserveStock"),
                 resourceProfiles("billing", "1112131415161718191a1b1c1d1e1f20", "chargeCard")));
         var request = PROFILES.toProto(batch);
-        var payload = new ProtoRequestPayload<>(PROFILES, request);
+        var payload = new ReceivedRequestPayload<>(PROFILES, WireBytes.of(request.toByteArray()));
 
         var kept = payload.withData(
-                Signal.PROFILES.filterResources(payload.data(), ProtoRequestPayloadTest::isBilling));
+                Signal.PROFILES.filterResources(payload.data(), ReceivedRequestPayloadTest::isBilling));
 
         var encoded = sent(PROFILES, kept);
         assertThat(encoded.getDictionary().getStringTableList()).contains("chargeCard").doesNotContain("reserveStock");
@@ -111,7 +110,7 @@ class ProtoRequestPayloadTest {
                         .addProfiles(io.opentelemetry.proto.profiles.v1development.Profile.newBuilder()
                                 .addSamples(Sample.newBuilder().setStackIndex(9).addValues(1L)))))
                 .build();
-        var payload = new ProtoRequestPayload<>(PROFILES, request);
+        var payload = new ReceivedRequestPayload<>(PROFILES, WireBytes.of(request.toByteArray()));
 
         assertThat(payload.itemCount()).isEqualTo(1);
         assertThat(ExportRequests.bytes(payload)).isEqualTo(WireBytes.of(request.toByteArray()));

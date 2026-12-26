@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.codec;
 
 import com.google.protobuf.Parser;
 import dev.nthings.otlp4j.core.signal.Signal;
-import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Metric;
 import dev.nthings.otlp4j.model.MetricsData;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
@@ -38,37 +37,6 @@ final class MetricsMapper implements RequestMapper<MetricsData, ExportMetricsSer
     @Override
     public boolean concatenates() {
         return true;
-    }
-
-    @Override
-    public long itemCount(ExportMetricsServiceRequest request) {
-        long count = 0;
-        for (var rm : request.getResourceMetricsList()) {
-            for (var sm : rm.getScopeMetricsList()) {
-                for (var metric : sm.getMetricsList()) {
-                    count += dataPointCount(metric);
-                }
-            }
-        }
-        return count;
-    }
-
-    @Override
-    public List<Attributes> resourceAttributes(ExportMetricsServiceRequest request) {
-        return request.getResourceMetricsList().stream()
-                .map(rm -> CommonMapper.attributes(rm.getResource().getAttributesList()))
-                .toList();
-    }
-
-    private static long dataPointCount(io.opentelemetry.proto.metrics.v1.Metric metric) {
-        return switch (metric.getDataCase()) {
-            case GAUGE -> metric.getGauge().getDataPointsCount();
-            case SUM -> metric.getSum().getDataPointsCount();
-            case HISTOGRAM -> metric.getHistogram().getDataPointsCount();
-            case EXPONENTIAL_HISTOGRAM -> metric.getExponentialHistogram().getDataPointsCount();
-            case SUMMARY -> metric.getSummary().getDataPointsCount();
-            case DATA_NOT_SET -> 0L;
-        };
     }
 
     @Override

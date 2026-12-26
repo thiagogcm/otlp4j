@@ -54,6 +54,13 @@ final class ProtobufWriter {
         count += value.length;
     }
 
+    /// Writes what is encoded already.
+    void raw(byte[] source, int from, int to) {
+        reserve(to - from);
+        System.arraycopy(source, from, bytes, count, to - from);
+        count += to - from;
+    }
+
     /// Writes text as UTF-8, with `?` in place of an unpaired surrogate.
     void string(char[] chars, int offset, int length) {
         var start = count;

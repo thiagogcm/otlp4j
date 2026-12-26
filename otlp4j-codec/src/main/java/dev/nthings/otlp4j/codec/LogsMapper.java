@@ -2,7 +2,6 @@ package dev.nthings.otlp4j.codec;
 
 import com.google.protobuf.Parser;
 import dev.nthings.otlp4j.core.signal.Signal;
-import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.LogRecord;
 import dev.nthings.otlp4j.model.LogsData;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
@@ -10,7 +9,6 @@ import io.opentelemetry.proto.logs.v1.ResourceLogs;
 import io.opentelemetry.proto.logs.v1.ScopeLogs;
 import io.opentelemetry.proto.logs.v1.SeverityNumber;
 import java.util.ArrayList;
-import java.util.List;
 
 final class LogsMapper implements RequestMapper<LogsData, ExportLogsServiceRequest> {
 
@@ -32,24 +30,6 @@ final class LogsMapper implements RequestMapper<LogsData, ExportLogsServiceReque
     @Override
     public boolean concatenates() {
         return true;
-    }
-
-    @Override
-    public long itemCount(ExportLogsServiceRequest request) {
-        long count = 0;
-        for (var rl : request.getResourceLogsList()) {
-            for (var sl : rl.getScopeLogsList()) {
-                count += sl.getLogRecordsCount();
-            }
-        }
-        return count;
-    }
-
-    @Override
-    public List<Attributes> resourceAttributes(ExportLogsServiceRequest request) {
-        return request.getResourceLogsList().stream()
-                .map(rl -> CommonMapper.attributes(rl.getResource().getAttributesList()))
-                .toList();
     }
 
     @Override
