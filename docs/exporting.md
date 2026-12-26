@@ -107,6 +107,8 @@ The server can say how long to wait before the next attempt:
 - **HTTP:** `Retry-After`, in seconds or as a date.
 - **gRPC:** `RetryInfo` first, then a positive `grpc-retry-pushback-ms`. A negative one stops the retries, also when the exporter is configured to ignore the server's hints.
 
+A wait of more than a year counts as one year.
+
 ## Export outcomes
 
 The [`DeliveryResult`](delivery.md#submission-results) of an export describes the last attempt:

@@ -27,10 +27,19 @@ final class RetryRules {
 
     private static final Set<Integer> RETRYABLE_HTTP = Set.of(408, 429, 502, 503, 504);
 
+    /// A server can ask for a wait of any length, and one of centuries does not fit where it is counted in nanoseconds.
+    private static final Duration LONGEST_WAIT = Duration.ofDays(365);
+
     private RetryRules() {}
 
-    /// @param serverWait the wait the server asked for, or null to use the policy's backoff
+    /// @param serverWait the wait the server asked for, cut to a year, or null to use the policy's backoff
     record Decision(boolean retryable, @Nullable Duration serverWait) {
+
+        Decision {
+            if (serverWait != null && serverWait.compareTo(LONGEST_WAIT) > 0) {
+                serverWait = LONGEST_WAIT;
+            }
+        }
 
         static final Decision PERMANENT = new Decision(false, null);
 

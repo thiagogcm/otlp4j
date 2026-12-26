@@ -62,4 +62,11 @@ class RetryRulesTest {
     void unusableRetryAfter(String value) {
         assertThat(RetryRules.http(503, value, true)).isEqualTo(Decision.RETRY);
     }
+
+    @DisplayName("a Retry-After of centuries can be counted in nanoseconds, as a receiver does that passes it on")
+    @ParameterizedTest
+    @ValueSource(strings = {"99999999999", "9223372036854775807"})
+    void endlessRetryAfter(String value) {
+        assertThat(RetryRules.http(503, value, true).serverWait().toNanos()).isPositive();
+    }
 }
