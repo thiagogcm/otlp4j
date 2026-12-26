@@ -6,7 +6,6 @@ import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
 import java.util.Collection;
-import java.util.List;
 
 final class SdkSpanExporter extends InputExporter<TracesData> implements SpanExporter {
 
@@ -16,6 +15,6 @@ final class SdkSpanExporter extends InputExporter<TracesData> implements SpanExp
 
     @Override
     public CompletableResultCode export(Collection<SpanData> spans) {
-        return submit(() -> SdkTracesMapper.map(List.copyOf(spans)));
+        return submit(() -> SdkTracesMapper.map(spans));
     }
 }

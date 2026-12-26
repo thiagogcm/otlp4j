@@ -17,13 +17,11 @@ import java.util.function.Function;
 /// each item names its own.
 final class SdkGroups {
 
-    /// Builds the group of `owner`, which is a resource or a scope.
+    /// Builds the group of `owner`, which is a resource or a scope. Its schema URL is not a part of it in the model.
     @FunctionalInterface
     interface Grouping<O, C, G> {
         G of(O owner, String schemaUrl, List<C> children);
     }
-
-    private record Owner<O>(O value, String schemaUrl) {}
 
     private SdkGroups() {}
 
@@ -37,31 +35,42 @@ final class SdkGroups {
             Function<I, V> item,
             Grouping<InstrumentationScope, V, S> scopeGroup,
             Grouping<Resource, S, R> resourceGroup) {
-        var groups = new LinkedHashMap<Owner<Resource>, Map<Owner<InstrumentationScope>, List<V>>>();
+        var groups = new LinkedHashMap<
+                io.opentelemetry.sdk.resources.Resource, Map<InstrumentationScopeInfo, List<V>>>();
+        // A provider has one resource, and items that follow each other often have the same scope.
+        io.opentelemetry.sdk.resources.Resource lastResource = null;
+        InstrumentationScopeInfo lastScope = null;
+        Map<InstrumentationScopeInfo, List<V>> scopes = Map.of();
+        List<V> values = List.of();
         for (var sdkItem : items) {
-            groups.computeIfAbsent(resourceOf(resource.apply(sdkItem)), _ -> new LinkedHashMap<>())
-                    .computeIfAbsent(scopeOf(scope.apply(sdkItem)), _ -> new ArrayList<>())
-                    .add(item.apply(sdkItem));
+            var itsResource = resource.apply(sdkItem);
+            var itsScope = scope.apply(sdkItem);
+            if (itsResource != lastResource) {
+                scopes = groups.computeIfAbsent(itsResource, _ -> new LinkedHashMap<>());
+                lastResource = itsResource;
+                lastScope = null;
+            }
+            if (itsScope != lastScope) {
+                values = scopes.computeIfAbsent(itsScope, _ -> new ArrayList<>());
+                lastScope = itsScope;
+            }
+            values.add(item.apply(sdkItem));
         }
         var resourceGroups = new ArrayList<R>(groups.size());
-        groups.forEach((resourceOwner, scopes) -> {
-            var scopeGroups = new ArrayList<S>(scopes.size());
-            scopes.forEach((scopeOwner, values) ->
-                    scopeGroups.add(scopeGroup.of(scopeOwner.value(), scopeOwner.schemaUrl(), values)));
-            resourceGroups.add(resourceGroup.of(resourceOwner.value(), resourceOwner.schemaUrl(), scopeGroups));
+        groups.forEach((sdkResource, itsScopes) -> {
+            var scopeGroups = new ArrayList<S>(itsScopes.size());
+            itsScopes.forEach((sdkScope, itsValues) ->
+                    scopeGroups.add(scopeGroup.of(scopeOf(sdkScope), nullToEmpty(sdkScope.getSchemaUrl()), itsValues)));
+            resourceGroups.add(resourceGroup.of(
+                    new Resource(attributesOf(sdkResource.getAttributes()), 0),
+                    nullToEmpty(sdkResource.getSchemaUrl()),
+                    scopeGroups));
         });
         return resourceGroups;
     }
 
-    private static Owner<Resource> resourceOf(io.opentelemetry.sdk.resources.Resource resource) {
-        return new Owner<>(
-                new Resource(attributesOf(resource.getAttributes()), 0), nullToEmpty(resource.getSchemaUrl()));
-    }
-
-    private static Owner<InstrumentationScope> scopeOf(InstrumentationScopeInfo scope) {
-        return new Owner<>(
-                new InstrumentationScope(
-                        scope.getName(), nullToEmpty(scope.getVersion()), attributesOf(scope.getAttributes()), 0),
-                nullToEmpty(scope.getSchemaUrl()));
+    private static InstrumentationScope scopeOf(InstrumentationScopeInfo scope) {
+        return new InstrumentationScope(
+                scope.getName(), nullToEmpty(scope.getVersion()), attributesOf(scope.getAttributes()), 0);
     }
 }

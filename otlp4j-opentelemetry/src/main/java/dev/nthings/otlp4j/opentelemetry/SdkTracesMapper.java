@@ -7,6 +7,7 @@ import static dev.nthings.otlp4j.opentelemetry.SdkContexts.traceId;
 import static dev.nthings.otlp4j.opentelemetry.SdkContexts.traceState;
 import static dev.nthings.otlp4j.opentelemetry.SdkValues.attributesOf;
 import static dev.nthings.otlp4j.opentelemetry.SdkValues.dropped;
+import static dev.nthings.otlp4j.opentelemetry.SdkValues.mapped;
 
 import dev.nthings.otlp4j.model.Span;
 import dev.nthings.otlp4j.model.TracesData;
@@ -43,9 +44,9 @@ final class SdkTracesMapper {
                 span.getEndEpochNanos(),
                 attributesOf(span.getAttributes()),
                 dropped(span.getTotalAttributeCount(), span.getAttributes().size()),
-                span.getEvents().stream().map(SdkTracesMapper::event).toList(),
+                mapped(span.getEvents(), SdkTracesMapper::event),
                 dropped(span.getTotalRecordedEvents(), span.getEvents().size()),
-                span.getLinks().stream().map(SdkTracesMapper::link).toList(),
+                mapped(span.getLinks(), SdkTracesMapper::link),
                 dropped(span.getTotalRecordedLinks(), span.getLinks().size()),
                 status(span.getStatus()));
     }
@@ -80,11 +81,13 @@ final class SdkTracesMapper {
     }
 
     private static Span.Status status(StatusData status) {
-        var code = switch (status.getStatusCode()) {
-            case UNSET -> Span.Status.Code.UNSET;
-            case OK -> Span.Status.Code.OK;
-            case ERROR -> Span.Status.Code.ERROR;
+        var description = status.getDescription();
+        return switch (status.getStatusCode()) {
+            case UNSET -> description.isEmpty()
+                    ? Span.Status.UNSET
+                    : new Span.Status(Span.Status.Code.UNSET, description);
+            case OK -> description.isEmpty() ? Span.Status.OK : new Span.Status(Span.Status.Code.OK, description);
+            case ERROR -> Span.Status.error(description);
         };
-        return new Span.Status(code, status.getDescription());
     }
 }

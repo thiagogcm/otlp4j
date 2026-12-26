@@ -9,7 +9,6 @@ import io.opentelemetry.sdk.metrics.data.MetricData;
 import io.opentelemetry.sdk.metrics.export.AggregationTemporalitySelector;
 import io.opentelemetry.sdk.metrics.export.MetricExporter;
 import java.util.Collection;
-import java.util.List;
 import java.util.Objects;
 
 final class SdkMetricExporter extends InputExporter<MetricsData> implements MetricExporter {
@@ -24,7 +23,7 @@ final class SdkMetricExporter extends InputExporter<MetricsData> implements Metr
 
     @Override
     public CompletableResultCode export(Collection<MetricData> metrics) {
-        return submit(() -> SdkMetricsMapper.map(List.copyOf(metrics)));
+        return submit(() -> SdkMetricsMapper.map(metrics));
     }
 
     @Override

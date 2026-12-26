@@ -3,6 +3,7 @@ package dev.nthings.otlp4j.opentelemetry;
 import static dev.nthings.otlp4j.opentelemetry.SdkContexts.spanId;
 import static dev.nthings.otlp4j.opentelemetry.SdkContexts.traceId;
 import static dev.nthings.otlp4j.opentelemetry.SdkValues.attributesOf;
+import static dev.nthings.otlp4j.opentelemetry.SdkValues.mapped;
 
 import dev.nthings.otlp4j.model.Attributes;
 import dev.nthings.otlp4j.model.Exemplar;
@@ -156,7 +157,7 @@ final class SdkMetricsMapper {
     }
 
     private static List<Exemplar> exemplars(PointData point) {
-        return point.getExemplars().stream().map(SdkMetricsMapper::exemplar).toList();
+        return mapped(point.getExemplars(), SdkMetricsMapper::exemplar);
     }
 
     private static Exemplar exemplar(ExemplarData exemplar) {

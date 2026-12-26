@@ -7,6 +7,7 @@ import io.opentelemetry.api.common.Value;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /// Maps the values that all signals of the SDK share.
@@ -61,6 +62,11 @@ final class SdkValues {
         var copy = new byte[buffer.remaining()];
         buffer.get(buffer.position(), copy);
         return copy;
+    }
+
+    /// Maps every item of a list, which is empty more often than not.
+    static <S, V> List<V> mapped(List<S> items, Function<? super S, V> mapper) {
+        return items.isEmpty() ? List.of() : items.stream().map(mapper).toList();
     }
 
     /// How many items the SDK dropped of `total` to keep `kept`.

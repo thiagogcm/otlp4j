@@ -1,7 +1,7 @@
 package dev.nthings.otlp4j.opentelemetry;
 
 import io.opentelemetry.api.trace.SpanContext;
-import java.util.stream.Collectors;
+import java.util.StringJoiner;
 
 /// Maps what a span context carries.
 final class SdkContexts {
@@ -22,9 +22,12 @@ final class SdkContexts {
     }
 
     static String traceState(SpanContext context) {
-        return context.getTraceState().asMap().entrySet().stream()
-                .map(entry -> entry.getKey() + "=" + entry.getValue())
-                .collect(Collectors.joining(","));
+        if (context.getTraceState().isEmpty()) {
+            return "";
+        }
+        var text = new StringJoiner(",");
+        context.getTraceState().forEach((key, value) -> text.add(key + "=" + value));
+        return text.toString();
     }
 
     static long traceFlags(SpanContext context) {

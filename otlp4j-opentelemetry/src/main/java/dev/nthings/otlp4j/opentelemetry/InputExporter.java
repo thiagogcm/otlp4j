@@ -31,8 +31,8 @@ abstract class InputExporter<T extends SignalData> {
         this.input = Objects.requireNonNull(input, "input");
     }
 
-    /// Submits the batch `snapshot` takes of the SDK's data, unless it holds no items. A partial success is
-    /// a success to the SDK, which must not send the batch again.
+    /// Submits the batch `snapshot` takes of the SDK's data, unless it holds no items. The SDK may reuse its data once
+    /// this method returns. A partial success is a success to the SDK, which must not send the batch again.
     final CompletableResultCode submit(Supplier<T> snapshot) {
         var result = new CompletableResultCode();
         synchronized (this) {

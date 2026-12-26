@@ -6,7 +6,6 @@ import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.profiles.ProfileExporter;
 import io.opentelemetry.sdk.profiles.data.ProfileData;
 import java.util.Collection;
-import java.util.List;
 
 final class SdkProfileExporter extends InputExporter<ProfilesData> implements ProfileExporter {
 
@@ -16,6 +15,6 @@ final class SdkProfileExporter extends InputExporter<ProfilesData> implements Pr
 
     @Override
     public CompletableResultCode export(Collection<ProfileData> profiles) {
-        return submit(() -> SdkProfilesMapper.map(List.copyOf(profiles)));
+        return submit(() -> SdkProfilesMapper.map(profiles));
     }
 }
